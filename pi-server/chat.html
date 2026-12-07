@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge Lab Chat</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --text:#1d2330; --muted:#6b7385; --line:#e3e6ec; --me:#2f6fde; --meText:#fff; --bot:#eef1f5; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --panel:#1c2027; --text:#e6e9ef; --muted:#8a93a5; --line:#2b313b; --me:#3b7cf0; --meText:#fff; --bot:#252a33; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header b { margin-right:auto; }
+  select, button, textarea { font:inherit; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  button { cursor:pointer; }
+  button.primary { background:var(--me); color:var(--meText); border-color:var(--me); }
+  label { color:var(--muted); font-size:13px; display:flex; gap:4px; align-items:center; }
+  #log { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px; max-width:860px; width:100%; margin:0 auto; }
+  .msg { padding:8px 12px; border-radius:12px; max-width:85%; white-space:pre-wrap; word-wrap:break-word; }
+  .me { align-self:flex-end; background:var(--me); color:var(--meText); }
+  .bot { align-self:flex-start; background:var(--bot); }
+  .stats { font-size:12px; color:var(--muted); margin-top:4px; }
+  form { display:flex; gap:8px; padding:12px 16px; background:var(--panel); border-top:1px solid var(--line); max-width:860px; width:100%; margin:0 auto; }
+  textarea { flex:1; resize:none; height:44px; }
+  .empty { color:var(--muted); text-align:center; margin-top:15vh; }
+  details.think { font-size:13px; color:var(--muted); border-left:3px solid var(--line); padding-left:8px; margin-bottom:6px; }
+  details.think summary { cursor:pointer; }
+  details.think div { white-space:pre-wrap; max-height:220px; overflow-y:auto; }
+  .answer:empty::before { content:'…'; }
+  .warn { color:#c27c0e; font-size:13px; margin-top:4px; }
+</style>
+</head>
+<body>
+<header>
+  <b>Edge Lab Chat</b>
+  <select id="model" aria-label="Model"></select>
+  <label><input type="checkbox" id="rag"> use my docs</label>
+  <label title="Search the internet (Wikipedia or your SearXNG) and answer from the results. Sends your question to the search engine."><input type="checkbox" id="web"> use internet</label>
+  <label title="Reasoning mode: better on hard questions, but MUCH slower on small CPUs (can take minutes)"><input type="checkbox" id="think"> think (slow)</label>
+  <button id="clear" type="button">Clear</button>
+</header>
+<div id="log"><div class="empty">Pick a model and ask something.<br>Speed shows under each reply.</div></div>
+<form id="f">
+  <textarea id="q" placeholder="Type a message… (Enter to send, Shift+Enter for new line)"></textarea>
+  <button class="primary" id="send">Send</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+let history = [];
+
+async function loadModels() {
+  try {
+    const r = await fetch('/api/tags'); const j = await r.json();
+    const models = (j.models || []).filter(m => !/embed/i.test(m.name)).sort((a, b) => a.size - b.size);  // embedding models can't chat
+    const names = models.map(m => m.name);
+    $('model').innerHTML = models.map(m => `<option value="${m.name}">${m.name} (${(m.size / 1e9).toFixed(1)} GB)</option>`).join('') || '<option disabled>No models</option>';
+    let saved = null; try { saved = localStorage.getItem('model'); } catch (e) {}
+    if (saved && names.includes(saved)) $('model').value = saved;
+  } catch (e) { $('model').innerHTML = '<option disabled>Ollama not reachable</option>'; }
+}
+$('model').onchange = () => { try { localStorage.setItem('model', $('model').value); } catch (e) {} };
+
+function add(cls, text) {
+  const e = document.querySelector('.empty'); if (e) e.remove();
+  const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight; return d;
+}
+
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
+$('clear').onclick = () => { history = []; $('log').innerHTML = ''; };
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim(); if (!q) return;
+  $('q').value = ''; $('send').disabled = true;
+  add('me', q); history.push({ role: 'user', content: q });
+  const box = add('bot', ''); let text = '', thought = '', first = null, firstThought = null; const t0 = performance.now();
+  // reasoning ("think") streams in its own field: show it live in a collapsible box above the answer
+  const thinkBox = document.createElement('details'); thinkBox.className = 'think'; thinkBox.open = true;
+  thinkBox.innerHTML = '<summary>Thinking…</summary><div></div>';
+  const ans = document.createElement('div'); ans.className = 'answer'; box.appendChild(ans);
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: $('model').value, messages: history, stream: true, think: $('think').checked, rag: $('rag').checked, web: $('web').checked }) });
+    const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '', last = null, sources = null;
+    while (true) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+        const j = JSON.parse(line);
+        if (j.sources) { sources = j.sources; continue; }
+        if (j.error) { text += '[error] ' + j.error; }
+        const th = j.message && j.message.thinking;
+        if (th) {
+          if (firstThought === null) { firstThought = performance.now(); box.insertBefore(thinkBox, ans); }
+          thought += th; thinkBox.lastChild.textContent = thought;
+          thinkBox.lastChild.scrollTop = thinkBox.lastChild.scrollHeight;
+        }
+        const c = j.message && j.message.content;
+        if (c) {
+          if (first === null) { first = performance.now(); if (thought) { thinkBox.open = false;
+            thinkBox.firstChild.textContent = `Thought for ${((first - firstThought) / 1000).toFixed(1)}s (click to show)`; } }
+          text += c;
+        }
+        ans.textContent = text; $('log').scrollTop = $('log').scrollHeight;
+        if (j.done) last = j;
+      }
+    }
+    if (text) history.push({ role: 'assistant', content: text });  // reasoning is not sent back
+    if (last && last.done_reason === 'length') {
+      const w = document.createElement('div'); w.className = 'warn';
+      w.textContent = text ? '⚠ Answer cut off at the token limit (raise CHAT_MAX_TOKENS in .env).'
+        : '⚠ The model used its whole token budget thinking and never answered. Untick "think" for a fast answer, or raise THINK_MAX_TOKENS in .env.';
+      box.appendChild(w);
+    }
+    const s = document.createElement('div'); s.className = 'stats';
+    const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
+    const srcList = sources;
+    sources = null;  // rendered as links below
+    s.textContent = (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(2)}s · ` : '') +
+      `first word ${first ? ((first - t0) / 1000).toFixed(2) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s` + (sources ? ` · sources: ${sources.join(', ')}` : '');
+    if (srcList && srcList.length) {
+      const sp = document.createElement('div'); sp.className = 'stats'; sp.append('sources: ');
+      srcList.forEach((x, i) => {
+        if (i) sp.append(' · ');
+        if (/^https?:/.test(x)) { const a = document.createElement('a'); a.href = x; a.target = '_blank';
+          a.rel = 'noopener'; a.textContent = `[${i + 1}] ` + new URL(x).hostname; sp.append(a); }
+        else sp.append(`[${i + 1}] ` + x);
+      });
+      box.appendChild(s); box.appendChild(sp);
+    } else box.appendChild(s);
+  } catch (err) { box.textContent = 'Error: ' + err.message; }
+  $('send').disabled = false; $('q').focus();
+};
+loadModels();
+</script>
+</body>
+</html>

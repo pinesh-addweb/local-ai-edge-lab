@@ -1,0 +1,111 @@
+# AI Edge Lab home server: local AI + Jellyfin + Home Assistant + Tailscale
+# Works on this laptop (x86) and on a Raspberry Pi 5 (arm64): same file.
+#
+#   docker compose up -d                          # AI only (Ollama + chat/docs server)
+#   docker compose --profile media up -d          # + Jellyfin
+#   docker compose --profile home up -d           # + Home Assistant
+#   docker compose --profile vpn up -d            # + Tailscale (remote access)
+#   docker compose --profile search up -d         # + SearXNG private web search ("use internet")
+#   docker compose --profile all up -d            # everything (Pi 5 8GB+ recommended)
+#
+# Settings live in .env (copy .env.example → .env first).
+
+services:
+  # ── AI engine ────────────────────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    volumes:
+      - ${MODELS_DIR:-../models}:/root/.ollama/models   # reuse already-downloaded models
+    environment:
+      - OLLAMA_MAX_LOADED_MODELS=2      # chat + embed only (more = freezes small machines)
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_KEEP_ALIVE=5m
+      - OLLAMA_CONTEXT_LENGTH=4096
+    mem_limit: ${OLLAMA_MEM_LIMIT:-6g}  # protect the rest of the system
+
+  # ── Chat page + ESP32 /ask + "answer from my docs" (RAG) ────────────────
+  edge-lab:
+    image: python:3.12-slim
+    container_name: edge-lab
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"    # files it writes (doc index) stay owned by you, not root
+    depends_on: [ollama]
+    working_dir: /lab
+    command: python3 pi-server/server.py
+    ports: ["${CHAT_PORT:-8080}:8080"]
+    volumes:
+      - ..:/lab                          # project folder (code + rag-index.json)
+      - ${DOCS_DIR:-../docs}:/docs:ro    # your documents (read-only)
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - MODEL=${MODEL:-qwen3:1.7b}
+      - RAG=${RAG:-1}
+      - RAG_DOCS=/docs
+      - KEEP_ALIVE=5m
+      - WEB_SEARCH=${WEB_SEARCH:-wikipedia}
+      - SEARXNG_URL=http://searxng:8080
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ── Private web search for the "use internet" option ─────────────────────
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    profiles: ["search", "all"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8888:8080"]      # only reachable from this machine
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      - SEARXNG_SECRET=${SEARXNG_SECRET:-change-me}
+      - SEARXNG_BASE_URL=http://localhost:8888/
+
+  # ── Media server ─────────────────────────────────────────────────────────
+  jellyfin:
+    image: jellyfin/jellyfin:latest
+    container_name: jellyfin
+    profiles: ["media", "all"]
+    restart: unless-stopped
+    ports: ["8096:8096"]
+    volumes:
+      - ./data/jellyfin/config:/config
+      - ./data/jellyfin/cache:/cache
+      - ${MEDIA_DIR:-./media}:/media:ro
+
+  # ── Smart home (can use Ollama as its voice/chat assistant) ──────────────
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    profiles: ["home", "all"]
+    restart: unless-stopped
+    network_mode: host                   # needed for device discovery; UI on :8123
+    volumes:
+      - ./data/homeassistant:/config
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - TZ=${TZ:-Asia/Kolkata}
+
+  # ── Secure remote access from phone/laptop anywhere (no port forwarding) ──
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: tailscale
+    profiles: ["vpn", "all"]
+    restart: unless-stopped
+    network_mode: host                   # makes every service above reachable over Tailscale
+    cap_add: [NET_ADMIN, NET_RAW]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    volumes:
+      - ./data/tailscale:/var/lib/tailscale
+    environment:
+      - TS_AUTHKEY=${TS_AUTHKEY:-}
+      - TS_HOSTNAME=${TS_HOSTNAME:-edge-lab}
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=false

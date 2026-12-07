@@ -1,0 +1,459 @@
+{
+ "docs": "docs/examples",
+ "about": "Fictional Lumora Robotics dataset: tables, code identifiers, versions, reasoning, multiple file formats, and questions whose answer is NOT in the docs.",
+ "questions": [
+  {
+   "type": "fact",
+   "q": "How long does the R2 battery take to charge from empty?",
+   "facts": [
+    [
+     "3.5 hour",
+     "3.5h",
+     "3,5 hour",
+     "three and a half"
+    ]
+   ]
+  },
+  {
+   "type": "fact",
+   "q": "What is the minimum password length?",
+   "facts": [
+    [
+     "14"
+    ]
+   ]
+  },
+  {
+   "type": "fact",
+   "q": "How many days of paid annual leave do full-time employees get?",
+   "facts": [
+    [
+     "24"
+    ]
+   ]
+  },
+  {
+   "type": "fact",
+   "q": "Which password manager is the company standard?",
+   "facts": [
+    [
+     "bitwarden"
+    ]
+   ]
+  },
+  {
+   "type": "fact",
+   "q": "Which VPN must be used for remote access?",
+   "facts": [
+    [
+     "wireguard"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "q": "What is the suction power of the R2?",
+   "facts": [
+    [
+     "4000"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "q": "How long does the R2 run in Turbo mode?",
+   "facts": [
+    [
+     "95"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "q": "What does error code E04 mean?",
+   "facts": [
+    [
+     "battery"
+    ],
+    [
+     "temperature",
+     "hot",
+     "heat"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "q": "How do I fix error E02?",
+   "facts": [
+    [
+     "cliff sensor"
+    ],
+    [
+     "wipe",
+     "clean",
+     "cloth"
+    ]
+   ]
+  },
+  {
+   "type": "table",
+   "q": "What is the battery warranty in the USA?",
+   "facts": [
+    [
+     "6 month",
+     "six month",
+     "6-month"
+    ]
+   ],
+   "evidence": "region: USA"
+  },
+  {
+   "type": "table",
+   "q": "Who is the service partner in India?",
+   "facts": [
+    [
+     "servetech"
+    ]
+   ]
+  },
+  {
+   "type": "identifier",
+   "q": "Which header carries the API key?",
+   "facts": [
+    [
+     "x-lumora-key"
+    ]
+   ]
+  },
+  {
+   "type": "identifier",
+   "q": "Which endpoint sends a command to a device?",
+   "facts": [
+    [
+     "/v2/devices/{id}/commands",
+     "devices/{id}/commands"
+    ]
+   ]
+  },
+  {
+   "type": "identifier",
+   "q": "What HTTP status code is returned when the rate limit is exceeded?",
+   "facts": [
+    [
+     "429"
+    ]
+   ]
+  },
+  {
+   "type": "identifier",
+   "q": "Which header contains the webhook signature?",
+   "facts": [
+    [
+     "x-lumora-signature"
+    ]
+   ]
+  },
+  {
+   "type": "identifier",
+   "q": "Which webhook event is sent when cleaning finishes?",
+   "facts": [
+    [
+     "cleaning.finished"
+    ]
+   ]
+  },
+  {
+   "type": "multi",
+   "q": "Which three disk encryption tools are required for Linux, macOS and Windows?",
+   "facts": [
+    [
+     "luks"
+    ],
+    [
+     "filevault"
+    ],
+    [
+     "bitlocker"
+    ]
+   ]
+  },
+  {
+   "type": "multi",
+   "q": "After how many minutes are failed webhook deliveries retried?",
+   "facts": [
+    [
+     "1"
+    ],
+    [
+     "5"
+    ],
+    [
+     "30"
+    ]
+   ]
+  },
+  {
+   "type": "multi",
+   "q": "Which voice assistants does the R2 support?",
+   "facts": [
+    [
+     "alexa"
+    ],
+    [
+     "google"
+    ]
+   ]
+  },
+  {
+   "type": "reasoning",
+   "q": "I want to claim a 700 EUR expense. Who has to approve it?",
+   "facts": [
+    [
+     "manager"
+    ],
+    [
+     "finance director"
+    ]
+   ]
+  },
+  {
+   "type": "reasoning",
+   "q": "My R2 is stuck in the hallway showing E07. What should I check?",
+   "facts": [
+    [
+     "laser",
+     "turret",
+     "sensor"
+    ]
+   ]
+  },
+  {
+   "type": "reasoning",
+   "q": "I am on day 30 of my probation. Can I work from home without asking?",
+   "facts": [
+    [
+     "no",
+     "not",
+     "approval",
+     "approve"
+    ]
+   ]
+  },
+  {
+   "type": "reasoning",
+   "q": "My home Wi-Fi is only 5 GHz. Can I set up the R2?",
+   "facts": [
+    [
+     "no",
+     "not",
+     "2.4"
+    ]
+   ]
+  },
+  {
+   "type": "reasoning",
+   "q": "I was sick for 3 days in a row. Do I need a doctor's note?",
+   "facts": [
+    [
+     "yes",
+     "required",
+     "need"
+    ]
+   ]
+  },
+  {
+   "type": "version",
+   "q": "In which firmware version was the false E05 alarm fixed?",
+   "facts": [
+    [
+     "3.2.1"
+    ]
+   ]
+  },
+  {
+   "type": "version",
+   "q": "Which firmware version added Carpet Boost?",
+   "facts": [
+    [
+     "3.2.0"
+    ]
+   ]
+  },
+  {
+   "type": "version",
+   "q": "Which firmware removed the legacy API v1?",
+   "facts": [
+    [
+     "3.3.0"
+    ]
+   ]
+  },
+  {
+   "type": "version",
+   "q": "How many maps could the R2 save before firmware 3.1.0?",
+   "facts": [
+    [
+     "2",
+     "two"
+    ]
+   ]
+  },
+  {
+   "type": "meeting",
+   "q": "What is the new launch date of the Lumora R3?",
+   "facts": [
+    [
+     "15 march 2027",
+     "march 15, 2027",
+     "2027-03-15",
+     "15th march 2027",
+     "15 march"
+    ]
+   ]
+  },
+  {
+   "type": "meeting",
+   "q": "Why was the R3 launch moved?",
+   "facts": [
+    [
+     "lidar"
+    ],
+    [
+     "late",
+     "delay",
+     "supplier"
+    ]
+   ]
+  },
+  {
+   "type": "meeting",
+   "q": "Who owns the R3 lidar driver task?",
+   "facts": [
+    [
+     "priya"
+    ]
+   ]
+  },
+  {
+   "type": "meeting",
+   "q": "How much of the R3 budget is reserved for certification?",
+   "facts": [
+    [
+     "40,000",
+     "40000",
+     "40 000",
+     "40k"
+    ]
+   ]
+  },
+  {
+   "type": "format-txt",
+   "q": "What fixed the E07 error in support ticket SUP-20417?",
+   "facts": [
+    [
+     "sticker"
+    ]
+   ]
+  },
+  {
+   "type": "format-json",
+   "q": "Which device in the Amsterdam inventory is offline?",
+   "facts": [
+    [
+     "r2-ams-002"
+    ]
+   ]
+  },
+  {
+   "type": "format-json",
+   "q": "What is the last error of device R2-AMS-002?",
+   "facts": [
+    [
+     "e06"
+    ]
+   ]
+  },
+  {
+   "type": "format-html",
+   "q": "Can the R2 mop floors?",
+   "facts": [
+    [
+     "no",
+     "not",
+     "only vacuum"
+    ]
+   ]
+  },
+  {
+   "type": "format-yml",
+   "q": "Which Wi-Fi network must the R2 test robots join?",
+   "facts": [
+    [
+     "lumora-iot"
+    ]
+   ]
+  },
+  {
+   "type": "format-yml",
+   "q": "How many days are backups kept?",
+   "facts": [
+    [
+     "35"
+    ]
+   ]
+  },
+  {
+   "type": "format-docx",
+   "q": "Where must lithium batteries be charged in the lab?",
+   "facts": [
+    [
+     "fire-safe cabinet",
+     "fire safe cabinet",
+     "cabinet"
+    ]
+   ]
+  },
+  {
+   "type": "format-docx",
+   "q": "What time is the lab locked?",
+   "facts": [
+    [
+     "19:00",
+     "7 pm",
+     "7pm"
+    ]
+   ]
+  },
+  {
+   "type": "unanswerable",
+   "q": "What is the price of the R2?",
+   "unanswerable": true
+  },
+  {
+   "type": "unanswerable",
+   "q": "Which colours is the R2 available in?",
+   "unanswerable": true
+  },
+  {
+   "type": "unanswerable",
+   "q": "What is the CEO's name?",
+   "unanswerable": true
+  },
+  {
+   "type": "unanswerable",
+   "q": "How many employees does Lumora have?",
+   "unanswerable": true
+  },
+  {
+   "type": "unanswerable",
+   "q": "What is the warranty in Canada?",
+   "unanswerable": true
+  },
+  {
+   "type": "unanswerable",
+   "q": "When will the R3 mopping module ship?",
+   "unanswerable": true
+  }
+ ]
+}

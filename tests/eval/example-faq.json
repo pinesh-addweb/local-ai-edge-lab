@@ -1,0 +1,164 @@
+{
+ "docs": "docs/examples",
+ "questions": [
+  {
+   "q": "When does the guest Wi-Fi password change?",
+   "facts": [
+    [
+     "monday"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "Which Wi-Fi network must ESP32 boards and sensors use?",
+   "facts": [
+    [
+     "office-iot"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "Which meeting room is the biggest?",
+   "facts": [
+    [
+     "everest"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "What time do the lights turn off automatically?",
+   "facts": [
+    [
+     "20:00",
+     "8 pm",
+     "8pm",
+     "8:00 pm"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "What is the heating temperature at night?",
+   "facts": [
+    [
+     "16"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "When are we not allowed to deploy?",
+   "facts": [
+    [
+     "friday"
+    ],
+    [
+     "15:00",
+     "3 pm",
+     "3pm"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "What is the IT help desk extension?",
+   "facts": [
+    [
+     "201"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "What are the office hours on Saturday?",
+   "facts": [
+    [
+     "10"
+    ],
+    [
+     "14",
+     "2 pm",
+     "2pm"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "I need a room for a meeting with 8 people and a projector. Which room should I book?",
+   "facts": [
+    [
+     "everest"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "Can I deploy to production at 16:00 on a Friday?",
+   "facts": [
+    [
+     "no",
+     "not",
+     "never",
+     "cannot",
+     "can't"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "I am a visitor. What do I have to do when I arrive?",
+   "facts": [
+    [
+     "sign in",
+     "sign-in"
+    ],
+    [
+     "badge"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "The heating in Fuji is broken. Which extension do I call?",
+   "facts": [
+    [
+     "305"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "What are the three steps of the deployment procedure?",
+   "facts": [
+    [
+     "test"
+    ],
+    [
+     "review"
+    ],
+    [
+     "staging"
+    ]
+   ],
+   "type": "faq"
+  },
+  {
+   "q": "How much does parking cost?",
+   "unanswerable": true,
+   "type": "unanswerable"
+  },
+  {
+   "q": "Who is the CEO of the company?",
+   "unanswerable": true,
+   "type": "unanswerable"
+  },
+  {
+   "q": "What is the Wi-Fi password for the staff network?",
+   "unanswerable": true,
+   "type": "unanswerable"
+  }
+ ]
+}

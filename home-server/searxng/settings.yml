@@ -1,0 +1,13 @@
+# SearXNG: self-hosted meta search used by the "use internet" option (WEB_SEARCH=searxng)
+use_default_settings: true
+general:
+  instance_name: "edge-lab-search"
+search:
+  safe_search: 1
+  formats: [html, json]        # json is required by pi-server/web.py
+server:
+  secret_key: "change-me-in-production"   # replaced at startup from SEARXNG_SECRET
+  limiter: false               # private instance on localhost: no bot limiter
+  image_proxy: false
+ui:
+  default_locale: en

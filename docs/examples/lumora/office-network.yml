@@ -1,0 +1,21 @@
+# Lumora Amsterdam office network (fictional example data for testing)
+site: amsterdam
+wifi:
+  - ssid: Lumora-Staff
+    band: 5GHz
+    auth: WPA3-Enterprise
+  - ssid: Lumora-IoT
+    band: 2.4GHz          # robots only work on 2.4 GHz
+    vlan: 40
+    note: all R2 test robots must join this network
+  - ssid: Lumora-Guest
+    band: 2.4GHz+5GHz
+    vlan: 90
+    bandwidth_limit_mbps: 20
+printers:
+  - name: PRN-3F-01
+    floor: 3
+    model: Brother HL-L8360
+backup:
+  schedule: "daily 02:00"
+  retention_days: 35

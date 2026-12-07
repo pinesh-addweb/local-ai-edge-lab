@@ -1,0 +1,30 @@
+# Downloaded / generated: re-created by `make setup`
+/ollama/
+/models/
+/rag-index.json
+/.run/
+*.log
+__pycache__/
+*.pyc
+
+# Private settings
+.env
+home-server/.env
+home-server/data/
+home-server/media/
+
+# Your own documents: only the examples are committed
+/docs/*
+!/docs/examples/
+
+# Benchmark output: only examples are committed
+/results/*
+!/results/examples/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Private eval question sets (about your own docs)
+/tests/eval/private/

@@ -1,0 +1,11 @@
+{
+  "_note": "Fictional example data for testing",
+  "office": "Lumora Robotics Amsterdam lab",
+  "updated": "2026-11-30",
+  "devices": [
+    {"id": "R2-AMS-001", "model": "R2", "firmware": "3.3.0", "location": "Lab A", "status": "online", "battery_pct": 87},
+    {"id": "R2-AMS-002", "model": "R2", "firmware": "3.2.1", "location": "Lab A", "status": "offline", "last_error": "E06"},
+    {"id": "R2-AMS-003", "model": "R2", "firmware": "3.3.0", "location": "Kitchen", "status": "cleaning", "battery_pct": 54},
+    {"id": "R3-AMS-P01", "model": "R3 prototype", "firmware": "4.0.0-beta2", "location": "Lab B", "status": "testing", "owner": "Priya Raman"}
+  ]
+}

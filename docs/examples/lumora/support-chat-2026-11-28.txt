@@ -1,0 +1,12 @@
+Support chat transcript (fictional example data for testing)
+Ticket: SUP-20417   Date: 28 November 2026   Agent: Maya   Customer: Mr. Daniel Brooks (Australia)
+
+Customer: My R2 keeps stopping in the hallway and shows E07.
+Agent: E07 means the laser distance sensor on top is blocked. Is anything covering the turret?
+Customer: There was a sticker on it from the box. I removed it.
+Agent: Great. Please also check the robot runs firmware 3.3.0 or newer.
+Customer: It says 3.2.0.
+Agent: Please update in the app. Your 2.4 GHz network is needed for the update; 5 GHz will not work.
+Customer: Update done, no more errors. Is my battery still under warranty? I bought it 10 months ago.
+Agent: Yes. In Australia the battery warranty is 12 months, so you are covered for 2 more months.
+Resolution: sticker removed + firmware updated to 3.3.0. Ticket closed.
