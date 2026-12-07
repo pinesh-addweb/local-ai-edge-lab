@@ -39,7 +39,7 @@ Optional Docker home server adds Jellyfin, Home Assistant and Tailscale.
 ## 1. Quick start
 
 ```bash
-git clone <this-repo> ai-edge-lab && cd ai-edge-lab
+git clone https://github.com/pinesh-addweb/local-ai-edge-lab.git ai-edge-lab && cd ai-edge-lab
 make setup      # creates .env, installs Ollama (no sudo), downloads models, indexes example docs, runs tests
 make start      # starts Ollama + chat server
 ```
