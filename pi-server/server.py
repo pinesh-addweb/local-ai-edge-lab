@@ -176,6 +176,13 @@ def build_context(question, use_docs, use_web, auto_web=False):
     return now_note() + "\n\n" + "\n\n".join(parts), sources, instructions, info
 
 
+def _headlines(q):
+    try:
+        return web.headlines(q)
+    except RuntimeError:
+        return []  # search failed: the normal path reports it
+
+
 def live_answer(q, use_web):
     """Weather / currency / crypto / time from a live service, or None. Network trouble → None (web search instead)."""
     if not (use_web or AUTO_WEB) and not live.CLOCK.search(q):
@@ -315,6 +322,13 @@ class H(BaseHTTPRequestHandler):
                 info = {"asof": as_of(lv.get("asof")), "auto": not use_web, "live": lv["kind"]}
             if lv and not lv.get("think"):  # exact numbers straight from the service: no model needed, ~1 s
                 return self._direct(lv["answer"], [lv["source"]] if lv.get("source") else [], info)
+            news = [] if lv or not (use_web or AUTO_WEB) else _headlines(last)
+            if news:  # "top news today": the headlines themselves, exact and in ~2 s (no model)
+                lines = [f"**Top headlines** ({len(news)})"] + [
+                    f"{i}. {r['title']} — {urllib.parse.urlparse(r['url']).hostname.replace('www.', '')} [{i}]"
+                    for i, r in enumerate(news, 1)]
+                return self._direct("\n".join(lines), [r["url"] for r in news],
+                                    {"asof": as_of(), "auto": not use_web, "live": "news"})
             if lv:  # "should I take an umbrella?": the model reasons over the live numbers
                 sources, use_docs, use_web = [lv["source"]] if lv.get("source") else [], False, False
                 ctx = now_note() + f"\n\n[1] (live {lv['kind']} data)\n" + lv["facts"]

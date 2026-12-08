@@ -183,6 +183,26 @@ def _cut(text, n=SNIPPET_CHARS):
     return cut[:end + 1] if end > n * 0.6 else cut.rsplit(" ", 1)[0] + "…"
 
 
+# news questions that want the headlines themselves ("top news today") get them listed exactly, without the model
+_NEWS_THINK = re.compile(r"(?i)\b(why|explain|summari[sz]e|analy[sz]e|impact|opinion|mean|means|affect|cause)\b")
+
+
+def headlines(q, n=5):
+    """Current headlines for a news question, newest first ([] when it is not a plain headlines question)."""
+    if not is_news(q) or _NEWS_THINK.search(q):
+        return []
+    want = re.search(r"(?i)\btop\s+(\d{1,2})\b", q)
+    n = min(int(want[1]), 10) if want else n
+    tr = recency(q)
+    seen, out = set(), []
+    for r in fresh(search(news_query(clean_query(q)), 20, news=True), days=2 if tr == "day" else 7):
+        key = re.sub(r"\W+", " ", r["title"].lower()).strip()[:50]
+        if r["title"] and key not in seen:
+            seen.add(key)
+            out.append(r)
+    return out[:n]
+
+
 def context(q, start=1, limit=None):
     """Numbered web context block (numbering continues after doc chunks) + result list.
     Off-topic results are dropped: they only confuse a small model."""

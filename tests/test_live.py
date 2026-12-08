@@ -109,6 +109,18 @@ class FreshWebTest(unittest.TestCase):
         self.assertTrue(results[0]["older"])
 
 
+class HeadlinesTest(unittest.TestCase):
+    def test_plain_news_lists_headlines_once(self):
+        res = [{"title": "Big storm hits coast", "url": "https://a.example/1", "snippet": "Our newsletter..."},
+               {"title": "Big storm hits coast!", "url": "https://b.example/1", "snippet": ""},
+               {"title": "Team wins final", "url": "https://c.example/2", "snippet": ""}]
+        with mock.patch.object(web, "search", return_value=res):
+            self.assertEqual([r["url"] for r in web.headlines("top 5 news today")], ["https://a.example/1", "https://c.example/2"])
+            self.assertEqual(len(web.headlines("top 1 news")), 1)
+            self.assertEqual(web.headlines("why is the storm news important"), [])   # needs the model
+            self.assertEqual(web.headlines("capital of australia"), [])
+
+
 class ServerLiveTest(unittest.TestCase):
     def test_auto_web_only_when_docs_found_nothing(self):
         import server
