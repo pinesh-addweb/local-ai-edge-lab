@@ -125,3 +125,5 @@ More: [GUIDE.md](GUIDE.md) (every detail) · [home-server/README.md](home-server
 ## License
 
 [MIT](LICENSE): free to use, change and share.
+
+The chat page uses the [Inter](https://rsms.me/inter/) font, bundled under the [SIL Open Font License](pi-server/fonts/Inter-LICENSE.txt).

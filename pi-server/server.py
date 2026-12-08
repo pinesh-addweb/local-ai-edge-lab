@@ -169,6 +169,13 @@ class H(BaseHTTPRequestHandler):
         if self.path in ("/", "/index.html"):
             with open(CHAT_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/fonts/([\w.-]+\.woff2)", self.path)
+        if m:  # optional local font (e.g. Inter): the page stays offline-capable
+            f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", m[1])
+            if os.path.isfile(f):
+                with open(f, "rb") as fh:
+                    return self._send(200, fh.read(), "font/woff2")
+            return self.send_error(404)
         if self.path == "/api/tags":
             try:
                 with ollama("/api/tags", timeout=15) as r:
