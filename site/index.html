@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Edge Lab</title>
+<meta name="claude:search" content="Project website for AI Edge Lab, an offline AI helper that answers questions from your own documents and first tests which AI model works best on your computer. Drawn like a metro map: your files, read, test, best model, ask. Has a 3-step start, measured results from an old laptop, usage table and FAQ.">
+<meta name="description" content="Private, offline AI that answers from your documents and measures which model works best on your own computer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday explainer, plain words a child can follow
+   IDEA a metro map: the journey from your files to an answer, one line, stations in order
+   PICTURE the line across the first screen: Your files → Read → Test → Best model → Ask
+   COLOUR white, ink, metro red / blue / green / amber; night #0e1116
+   TYPE Figtree 800 + Figtree
+   LAYOUT title across the top, the line full width under it; on phones the line runs downward */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#4a5260,#a9b1bd);--rule:light-dark(#e3e6ea,#262b33);--soft:light-dark(#f4f6f8,#161a21);--red:#e6261f;--blue:#0a5cff;--green:#00a05a;--amber:#ffb400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding:clamp(36px,5vw,72px) max(5vw,16px)}
+.wrap{max-width:1140px;margin:0 auto}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+nav .wrap{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);max-width:none;overflow-x:auto}
+nav .logo{font-weight:800;text-decoration:none;white-space:nowrap;display:flex;align-items:center;gap:8px}
+nav .logo i{width:14px;height:14px;border-radius:50%;border:4px solid var(--blue);display:inline-block}
+nav .links{display:flex;gap:18px;margin-left:auto}
+nav .links a{text-decoration:none;color:var(--mute);white-space:nowrap;font-size:15px}
+nav .links a:hover,nav .links a:focus-visible{color:var(--ink)}
+h1{font-weight:800;font-size:clamp(34px,5.2vw,56px);line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;max-width:16em;text-wrap:balance}
+h2{font-weight:800;font-size:clamp(28px,3.4vw,38px);line-height:1.1;letter-spacing:-.02em;margin:0 0 12px}
+h3{font-size:19px;margin:0 0 4px}
+.lead{font-size:clamp(18px,1.6vw,21px);color:var(--mute);max-width:40em;margin:0}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.btn{display:inline-flex;align-items:center;min-height:46px;padding:0 20px;border-radius:999px;font-weight:600;text-decoration:none;border:2px solid var(--ink)}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn:hover{transform:translateY(-1px)}
+/* metro line */
+.line{list-style:none;margin:44px 0 0;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:relative}
+.line li{position:relative;padding-top:46px}
+.line li::before{content:"";position:absolute;top:12px;left:0;right:0;height:10px;background:var(--c)}
+.line li:first-child::before{left:13px}.line li:last-child::before{right:calc(100% - 26px)}
+.line li::after{content:"";position:absolute;top:2px;left:0;width:30px;height:30px;border-radius:50%;background:var(--bg);border:7px solid var(--ink)}
+.line li:last-child::after{border-color:var(--green);width:34px;height:34px;top:0}
+.line b{display:block;font-size:19px;padding-right:12px}
+.line span{display:block;color:var(--mute);font-size:15px;padding-right:16px}
+.r{--c:var(--red)}.bl{--c:var(--blue)}.g{--c:var(--green)}
+/* chat mock */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.steps{margin:18px 0 0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--rule)}
+.steps li::before{content:counter(s);width:34px;height:34px;border-radius:50%;background:var(--blue);color:#fff;font-weight:800;display:grid;place-items:center}
+.chat{background:var(--soft);border:1px solid var(--rule);border-radius:18px;padding:18px;display:grid;gap:12px}
+.msg{padding:12px 16px;border-radius:16px;max-width:88%}
+.me{background:var(--blue);color:#fff;justify-self:end;border-bottom-right-radius:4px}
+.ai{background:var(--bg);border:1px solid var(--rule);border-bottom-left-radius:4px}
+.src{display:block;font-size:13px;color:var(--mute);margin-top:6px}
+.chat small{color:var(--mute);font-size:13px}
+/* how */
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin-top:28px}
+.how div{border-top:10px solid var(--c);padding-top:16px}
+.how p{margin:6px 0 0;color:var(--mute)}
+.alt{background:var(--soft)}
+/* code */
+.code{position:relative;background:#0e1116;color:#e8ecf1;border-radius:14px;margin-top:22px}
+.code pre{margin:0;padding:20px 20px 20px;overflow-x:auto;font:15px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace}
+.code .c{color:#8b95a3}
+.copy{position:absolute;top:10px;right:10px;min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #3a414c;background:#1b2028;color:#e8ecf1;font:600 14px Figtree,sans-serif;cursor:pointer}
+.copy:focus-visible,.btn:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.note{color:var(--mute);font-size:15px;margin-top:12px}
+/* tables */
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:20px;font-size:16px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.win td{font-weight:600}
+tr.win td:first-child{box-shadow:inset 5px 0 var(--green)}
+.tag{display:inline-block;background:var(--green);color:#fff;font-size:13px;font-weight:600;border-radius:999px;padding:1px 9px;margin-left:6px}
+.qs{margin:16px 0 0;padding-left:20px;color:var(--mute)}
+.qs li{margin:4px 0}
+.qs b{color:var(--ink);font-weight:600}
+/* faq */
+details{border-top:1px solid var(--rule);padding:14px 0}
+details:last-child{border-bottom:1px solid var(--rule)}
+summary{font-weight:600;font-size:18px;cursor:pointer;list-style-position:outside}
+details p{margin:8px 0 0;color:var(--mute);max-width:46em}
+footer{border-top:1px solid var(--rule)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between;color:var(--mute);font-size:15px}
+code{font:0.92em ui-monospace,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+@media(max-width:860px){nav .links{gap:14px}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:640px){
+ nav .links a.opt{display:none}
+ .line{grid-template-columns:minmax(0,1fr);margin-top:32px}
+ .line li{padding:0 0 22px 52px;min-height:64px}
+ .line li::before{top:0;bottom:0;left:10px;right:auto;width:10px;height:auto}
+ .line li:first-child::before{left:10px;top:13px}.line li:last-child::before{right:auto;bottom:calc(100% - 26px)}
+ .line li::after{left:0}.line li:last-child::after{left:-2px}
+ .how{grid-template-columns:minmax(0,1fr)}
+ table{font-size:14px}th,td{padding:8px 6px}
+ .hide-s{display:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn:hover{transform:none}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="logo" href="#top"><i></i>AI Edge Lab</a>
+  <div class="links">
+    <a href="#what">What it does</a>
+    <a href="#how">How it works</a>
+    <a href="#start">Start</a>
+    <a class="opt" href="#results">Results</a>
+    <a class="opt" href="#use">Use it</a>
+    <a class="opt" href="#faq">FAQ</a>
+    <a href="https://github.com/pinesh-addweb/local-ai-edge-lab">GitHub</a>
+  </div>
+</div></nav>
+
+<header class="band" id="top"><div class="wrap">
+  <h1>Ask your documents. Get answers from an AI on your own computer.</h1>
+  <p class="lead">AI Edge Lab reads your files and answers your questions, fully offline. First it tests which AI model works best on <em>your</em> machine, so even an old laptop or a Raspberry Pi gives good answers.</p>
+  <div class="btns"><a class="btn main" href="#start">Start in 3 steps</a><a class="btn" href="https://github.com/pinesh-addweb/local-ai-edge-lab">View on GitHub</a></div>
+  <ol class="line" aria-label="How a question gets answered">
+    <li class="r"><b>Your files</b><span>notes, manuals, sheets, web pages, code</span></li>
+    <li class="r"><b>Read</b><span>cut into small pieces and indexed</span></li>
+    <li class="bl"><b>Test</b><span>questions from your files, every model that fits</span></li>
+    <li class="g"><b>Best model</b><span>right answers, no made-up ones, fast enough</span></li>
+    <li class="g"><b>Ask</b><span>in the browser, phone, terminal or ESP32</span></li>
+  </ol>
+</div></header>
+
+<section class="band alt" id="what"><div class="wrap two">
+  <div>
+    <h2>What it does</h2>
+    <p class="lead">Like a helper who has read all your papers and only tells you what is really in them.</p>
+    <ol class="steps">
+      <li><div><h3>You give it your files</h3>Notes, manuals, policies, spreadsheets, web pages, code.</div></li>
+      <li><div><h3>You ask a question</h3>In normal words, in the browser.</div></li>
+      <li><div><h3>It finds the right part and answers</h3>And shows which file the answer came from.</div></li>
+      <li><div><h3>If it is not in your files, it says so</h3>It does not make things up.</div></li>
+    </ol>
+  </div>
+  <div class="chat" aria-label="Example chat">
+    <div class="msg me">What should I do when the robot shows error E04?</div>
+    <div class="msg ai">When the robot shows error E04 (Battery temperature too high), you should let the robot cool for 30 minutes in a room below 35 °C. [1]<span class="src">[1] lumora/product-manual.md</span></div>
+    <div class="msg me">What is the fax number of the Antarctica office?</div>
+    <div class="msg ai">I don't find that in your documents.</div>
+    <small>Real answers by qwen3:1.7b from the example files that come with the project.</small>
+  </div>
+</div></section>
+
+<section class="band" id="how"><div class="wrap">
+  <h2>How it works</h2>
+  <p class="lead">Three stops. Nothing leaves your computer.</p>
+  <div class="how">
+    <div class="r"><h3>1. Read</h3><p>Your files are cut into small pieces. Each piece gets a "meaning fingerprint", so the search finds the right piece by meaning <em>and</em> by exact words like codes and names.</p></div>
+    <div class="bl"><h3>2. Test</h3><p><code>make fit</code> checks your free memory, writes test questions from your own files, adds trick questions that are not in them, and scores every model that fits.</p></div>
+    <div class="g"><h3>3. Answer</h3><p>When you ask, only the 2 best pieces go to the winning model. Small prompts keep answers quick, even on a 2011 laptop.</p></div>
+  </div>
+  <p class="note">Most "which model can I run?" tools guess from your computer's specs. AI Edge Lab measures answer quality on your documents, on your machine.</p>
+</div></section>
+
+<section class="band alt" id="start"><div class="wrap">
+  <h2>Start in 3 steps</h2>
+  <p class="lead">Linux or a Raspberry Pi (64-bit), Python 3.8+, about 4 GB of free memory and 5 GB of disk.</p>
+  <div class="code"><button class="copy" id="copy" type="button">Copy</button><pre id="cmds">git clone https://github.com/pinesh-addweb/local-ai-edge-lab.git ai-edge-lab && cd ai-edge-lab
+make setup     <span class="c"># 1. install everything (no sudo, no Python packages)</span>
+make fit       <span class="c"># 2. find the best model for your files on this machine</span>
+make start     <span class="c"># 3. open http://localhost:8080</span></pre></div>
+  <p class="note">It comes with example files, so you can try it at once. For your own files: set <code>RAG_DOCS=/path/to/files</code> in <code>.env</code>, then <code>make index</code> and <code>make fit</code>.</p>
+</div></section>
+
+<section class="band" id="results"><div class="wrap">
+  <h2>Measured on a 2011 laptop</h2>
+  <p class="lead">ThinkPad W520 (Intel i7-2760QM, no graphics card, 3.7 GB free memory). <code>make fit</code> wrote 10 questions from the example files, added 2 trick questions, and tested both installed models in 6 minutes.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Model</th><th class="n">Score</th><th class="n">Right answers</th><th class="n">Said "not found"</th><th class="n hide-s">First word</th><th class="n">Memory</th></tr></thead>
+    <tbody><tr class="win"><td>qwen3.5:0.8b <span class="tag">winner</span></td><td class="n">100%</td><td class="n">10/10</td><td class="n">2/2</td><td class="n hide-s">9.3 s</td><td class="n">2.4 GB</td></tr>
+      <tr><td>qwen3:1.7b</td><td class="n">100%</td><td class="n">10/10</td><td class="n">2/2</td><td class="n hide-s">13.0 s</td><td class="n">2.3 GB</td></tr></tbody>
+  </table></div>
+  <p class="note">Both were perfect, so the faster one won. For general chat without documents qwen3:1.7b is clearly better, so a fresh setup starts with it.</p>
+  <p class="note">Some of the questions it wrote by itself from the example files:</p>
+  <ul class="qs">
+    <li><b>How many requests per minute are allowed per API key?</b> → 120</li>
+    <li><b>What is the minimum password length in the IT security policy?</b> → 14 characters</li>
+    <li><b>What is the name of the printer on floor 3?</b> → PRN-3F-01</li>
+    <li><b>What is the fax number of the Antarctica branch office?</b> → trick question, the right answer is "not found"</li>
+  </ul><p hidden></p>
+</div></section>
+
+<section class="band alt" id="use"><div class="wrap">
+  <h2>Use it anywhere at home</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Where</th><th>How</th></tr></thead>
+    <tbody>
+      <tr><td><b>Browser</b></td><td><code>make start</code>, open http://localhost:8080, tick "use my docs"</td></tr>
+      <tr><td><b>Phone or other PC</b></td><td>same Wi-Fi, open http://&lt;computer-IP&gt;:8080</td></tr>
+      <tr><td><b>Terminal</b></td><td><code>make ask Q="How do we deploy?"</code></td></tr>
+      <tr><td><b>ESP32 board</b></td><td>sends <code>{"q": "..."}</code> to <code>/ask</code> over Wi-Fi and gets a short answer back</td></tr>
+      <tr><td><b>Internet</b> (optional)</td><td>tick "use internet": only the question is sent, to Wikipedia or your own SearXNG</td></tr>
+      <tr><td><b>Home server</b></td><td>Docker setup with Home Assistant, Jellyfin and Tailscale</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section class="band" id="faq"><div class="wrap">
+  <h2>Questions</h2>
+  <details><summary>Does it really work without internet?</summary><p>Yes. The models run on your computer. Internet is only used to download them once, and for the optional "use internet" box.</p></details>
+  <details><summary>Does it learn or train on my files?</summary><p>No. It reads the matching pieces at the moment you ask. Add or change a file, run <code>make index</code>, and the next answer uses it.</p></details>
+  <details><summary>Which computers work?</summary><p>Linux laptops and desktops (even without a graphics card) and the Raspberry Pi 5. It was built and measured on a 2011 ThinkPad with about 4 GB of free memory.</p></details>
+  <details><summary>Can an ESP32 run the AI itself?</summary><p>No, it has far too little memory. The ESP32 asks the computer or Pi over Wi-Fi and shows or speaks the answer.</p></details>
+  <details><summary>Can the test questions be wrong?</summary><p>They are written by a small model, so <code>make fit</code> keeps only questions whose answer is copied word for word from your files, and adds trick questions that are not in them. The questions are saved as a file you can read and edit.</p></details>
+  <details><summary>Will it freeze my computer?</summary><p>No. A memory guard refuses to load a model that would leave less than 700 MB free, and only one answer is made at a time.</p></details>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <span><b>AI Edge Lab</b> · private, offline document AI for modest hardware · <a href="https://github.com/pinesh-addweb/local-ai-edge-lab/blob/main/LICENSE">MIT license</a></span>
+  <a href="https://github.com/pinesh-addweb/local-ai-edge-lab">github.com/pinesh-addweb/local-ai-edge-lab</a>
+</div></footer>
+
+<script>
+{
+  const b = document.getElementById('copy');
+  b.addEventListener('click', async () => {
+    const text = document.getElementById('cmds').innerText.split('\n').map(l => l.replace(/\s+#.*$/, '')).join('\n');
+    try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+    catch (e) { b.textContent = 'Select and copy'; }
+    setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+  });
+}
+</script>
+</body>
+</html>

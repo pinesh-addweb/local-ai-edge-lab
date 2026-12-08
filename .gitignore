@@ -9,6 +9,7 @@ __pycache__/
 
 # Private settings
 .env
+.env.bak
 home-server/.env
 home-server/data/
 home-server/media/

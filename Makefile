@@ -47,6 +47,9 @@ smoke: ## End-to-end test against running services (make start first)
 compare: ## Live: same question to each model, answers stream + speed/RAM  (make compare Q="..." [COMPARE_MODELS="a b"] [DOCS=0])
 	@source scripts/lib.sh && python3 scripts/compare.py "$(Q)"
 
+fit: ## Best model for YOUR docs on THIS machine → .env  (DOCS=path N=12 PULL=1 CLEAN=1 FIT_MODELS="a b")
+	@source scripts/lib.sh && { ollama_up || bash scripts/lab.sh ollama; } && python3 scripts/fit.py $(if $(DOCS),--docs "$(DOCS)") $(if $(N),-n $(N)) $(if $(PULL),--pull) $(if $(CLEAN),--clean) $(if $(FIT_MODELS),--models "$(FIT_MODELS)")
+
 eval: ## Accuracy+speed+RAM test of models on your docs  (EVAL_MODELS="a b" EVAL=tests/eval/x.json)
 	@source scripts/lib.sh && python3 scripts/eval_models.py -m "$${EVAL_MODELS:-$$MODELS}" $(if $(EVAL),-e $(EVAL),$$(ls tests/eval/*.json tests/eval/private/*.json 2>/dev/null | sed 's/^/-e /'))
 
@@ -65,4 +68,4 @@ docker-down: ## Stop the Docker home server
 clean: ## Remove generated files (.run/, index, caches): keeps models, Ollama, .env
 	rm -rf .run rag-index.json pi-server/__pycache__ tests/__pycache__
 
-.PHONY: help setup start stop restart status logs models index search ask chat test smoke compare eval bench check docker-up docker-down clean
+.PHONY: help setup start stop restart status logs models index search ask chat test smoke compare fit eval bench check docker-up docker-down clean

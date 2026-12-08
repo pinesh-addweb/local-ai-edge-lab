@@ -214,7 +214,7 @@ def build_index():
         print(f"No documents found. Put files in {DOCS} and run again.")
         return
     partial = INDEX + ".partial"
-    known = _old_vectors(INDEX, partial)
+    known = _old_vectors(INDEX, partial, *REUSE_FROM)
     todo = []
     for it in items:
         vec = known.get(_key(it["src"], it["text"]))
@@ -238,6 +238,8 @@ def build_index():
         os.remove(partial)
     print(f"\nSaved index: {INDEX} ({len(items)} chunks)")
 
+
+REUSE_FROM = []  # other index files whose vectors may be reused (same text = same vector)
 
 _cache = {"mtime": None, "items": [], "idf": {}}
 

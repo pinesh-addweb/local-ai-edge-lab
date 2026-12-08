@@ -54,6 +54,11 @@ def mem_available_mb():
     return None  # not Linux: guard disabled
 
 
+def ram_need_mb(size_bytes):
+    """RAM a model needs once loaded: weights + runtime/KV overhead (measured ~1.1-1.25x on CPU)."""
+    return int(size_bytes / 1e6 * 1.15) + 150
+
+
 def ram_check(model):
     """None if OK, else a human-readable reason. Already-loaded models are always OK."""
     free = mem_available_mb()
@@ -66,7 +71,7 @@ def ram_check(model):
     size = sizes.get(model) or sizes.get(model + ":latest")
     if size is None:
         return f"Model '{model}' is not downloaded. Run: ollama pull {model}"
-    need = int(size / 1e6 * 1.15) + 150  # weights + runtime/KV overhead (measured ~1.1-1.25x)
+    need = ram_need_mb(size)
     # models Ollama will unload to make room (it keeps at most OLLAMA_MAX_LOADED_MODELS)
     if free - need < MIN_FREE_MB:
         return (f"Not enough free RAM for {model}: needs ~{need} MB, {free} MB available "
