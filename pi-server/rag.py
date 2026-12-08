@@ -31,7 +31,7 @@ KEYWORD_WEIGHT = float(os.environ.get("RAG_KEYWORD_WEIGHT", "0.15"))  # hybrid s
 # Low temperature = sticks to the documents; num_predict caps answer length (= time)
 GEN_OPTIONS = {"temperature": float(os.environ.get("RAG_TEMPERATURE", "0.1")),
                "num_predict": int(os.environ.get("RAG_MAX_TOKENS", "200"))}
-KEEP_ALIVE = os.environ.get("KEEP_ALIVE", "5m")          # unload idle models (RAM is tight here)
+KEEP_ALIVE = os.environ.get("KEEP_ALIVE", "30m")         # unload idle models after this (reload costs 3-7 s)
 INSTRUCTIONS = ("You answer questions from the user's documents. Read the CONTEXT and answer the QUESTION "
                 "in 1-3 short sentences, in the language of the question (English if unclear), "
                 "quoting commands, names and numbers exactly and citing sources like [1]. "

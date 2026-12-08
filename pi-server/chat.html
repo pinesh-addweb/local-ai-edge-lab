@@ -132,9 +132,11 @@ textarea{flex:1;resize:none;height:36px;max-height:160px;overflow-y:hidden;borde
 textarea:focus{outline:none}
 textarea::placeholder{color:var(--mute)}
 select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blue) 40%,transparent);outline-offset:0}
-#send{flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:0;cursor:pointer;display:grid;place-items:center}
-#send::before{content:"";width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+#send{flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:0;line-height:0;color:transparent;position:relative;cursor:pointer;transition:filter .15s,transform .1s,opacity .15s}
+#send::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:14px;background:#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
 #send:hover{filter:brightness(1.08)}
+#send:active{transform:scale(.94)}
+#send:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 40%,transparent);outline-offset:2px}
 #send:disabled{opacity:.35;cursor:wait}
 .hint{max-width:760px;margin:0 auto;padding:6px 4px 0;font-size:11px;color:var(--mute);text-align:center}
 .shade{display:none}
@@ -184,7 +186,7 @@ select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blu
 
 <footer>
   <form id="f">
-    <textarea id="q" placeholder="Ask a question…" aria-label="Your question"></textarea>
+    <textarea id="q" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" placeholder="Ask a question…" aria-label="Your question"></textarea>
     <button id="send" aria-label="Send" title="Send (Enter)">Send</button>
   </form>
   <div class="hint">Enter to send · Shift+Enter for a new line · runs on this computer</div>
@@ -290,12 +292,14 @@ async function loadModels() {
     const r = await fetch('/api/tags'); const j = await r.json();
     const models = (j.models || []).filter(m => !/embed/i.test(m.name)).sort((a, b) => a.size - b.size);  // embedding models can't chat
     const names = models.map(m => m.name);
-    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB</option>`).join('') || '<option disabled>No models: run make models</option>';
+    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · fastest' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
     const saved = store.get('model');
     if (saved && names.includes(saved)) $('model').value = saved;
   } catch (e) { $('model').innerHTML = '<option disabled>AI engine not reachable: run make start</option>'; }
 }
-$('model').onchange = () => store.set('model', $('model').value);
+const warmUp = () => fetch('/api/warm', {method: 'POST', headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({model: $('model').value, web: $('web').checked})}).catch(() => {});
+$('model').onchange = () => { store.set('model', $('model').value); warmUp(); };
 for (const id of ['rag', 'web', 'think']) {
   if (store.get(id) === '1') $(id).checked = true;
   $(id).onchange = () => store.set(id, $(id).checked ? '1' : '0');
@@ -491,7 +495,12 @@ async function ask(question, isToday = false, title = null) {
       let i; while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         const j = JSON.parse(line);
-        if (j.sources) { sources = j.sources; continue; }
+        if (j.sources) {
+          sources = j.sources;
+          const n = sources.filter(x => !x.startsWith('(') && !x.startsWith('nothing')).length;
+          if (!text && n) { const st = document.createElement('div'); st.className = 'meta status'; st.textContent = `Reading ${n} source${n > 1 ? 's' : ''}…`; box.append(st); }
+          continue;
+        }
         if (j.error) { text += 'Error: ' + j.error; error = true; }
         const th = j.message && j.message.thinking;
         if (th) {
@@ -501,6 +510,7 @@ async function ask(question, isToday = false, title = null) {
         }
         const c = j.message && j.message.content;
         if (c) {
+          const st = box.querySelector('.status'); if (st) st.remove();
           if (first === null) { first = performance.now(); if (thought) { thinkBox.open = false;
             thinkBox.firstChild.textContent = `Thought for ${((first - firstThought) / 1000).toFixed(1)}s (click to show)`; } }
           text += c;
@@ -511,6 +521,7 @@ async function ask(question, isToday = false, title = null) {
     }
   } catch (err) { text = 'Error: ' + err.message; error = true; ans.textContent = text; }
   if (!text) { text = 'No answer.'; error = true; ans.textContent = text; }
+  { const st = box.querySelector('.status'); if (st) st.remove(); }
   if (thinkBox.isConnected) thinkBox.remove();  // finish() redraws it, collapsed
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
@@ -526,7 +537,7 @@ async function ask(question, isToday = false, title = null) {
   if (cur === chat) { q.focus(); scrollDown(); }
 }
 
-loadModels();
+loadModels().then(warmUp);  // load the chosen model now, not on your first question
 openChat(null);
 }
 </script>

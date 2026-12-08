@@ -121,7 +121,8 @@ def build_context(question, use_docs, use_web):
             sources.append("(your docs: nothing related)" if rag._load() else "(no doc index: run make index)")
     if use_web:
         try:
-            wctx, results = web.context(question, start=len(hits) + 1)
+            # your docs already matched: 2 web results are enough (each one costs ~3 s of reading on a CPU)
+            wctx, results = web.context(question, start=len(hits) + 1, limit=2 if hits else None)
             if wctx:
                 parts.append(wctx)
                 sources += [r["url"] for r in results if r["snippet"]]
@@ -152,6 +153,34 @@ def ask(q):
         return json.load(r)["message"]["content"].strip()
 
 
+_warm = {"model": None, "want": None}
+
+
+def warm(model=None, web=False):
+    """Load the model and let it read the fixed instructions now, so the first real question skips both
+    (Ollama reuses an identical prompt start from its cache). Runs in the background; the latest request wins."""
+    _warm["want"] = (model or MODEL, web)
+
+    def run():
+        with GEN_LOCK:  # waits while an answer is being written, never interrupts it
+            want = _warm["want"]
+            if not want or _warm["model"] == want:
+                return
+            model, web = want
+            try:
+                if ram_check(model):
+                    return
+                msgs = rag.build_messages("ping", "(none)", (), rag.WEB_INSTRUCTIONS if web else rag.INSTRUCTIONS)
+                with ollama("/api/chat", {"model": model, "stream": False, "think": False, "keep_alive": rag.KEEP_ALIVE,
+                                          "messages": msgs, "options": {"num_predict": 1}}, timeout=300) as r:
+                    r.read()
+                rag.embed(["warm"], "search_query: ")  # embedding model too (doc search)
+                _warm["model"] = want
+            except Exception:
+                pass
+    threading.Thread(target=run, daemon=True).start()
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -179,7 +208,9 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/tags":
             try:
                 with ollama("/api/tags", timeout=15) as r:
-                    return self._send(200, r.read())
+                    tags = json.load(r)
+                tags["recommended"] = MODEL  # the .env model (chosen by make fit): marked "fastest" in the page
+                return self._send(200, json.dumps(tags).encode())
             except Exception as e:
                 return self._err(502, str(e))
         if self.path == "/api/today/status":
@@ -207,6 +238,10 @@ class H(BaseHTTPRequestHandler):
             return self.today(raw)
         if self.path == "/api/settings":
             return self.save_settings(raw)
+        if self.path == "/api/warm":  # the chat page calls this when you pick a model
+            b = json.loads(raw)
+            warm(b.get("model") or MODEL, bool(b.get("web")))
+            return self._send(200, b'{"ok": true}')
         if self.path in ("/api/send/draft", "/api/send"):
             return self.send_msg(raw, final=self.path == "/api/send")
         self.send_error(404)
@@ -252,16 +287,20 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:
             return self._err(502, str(e))
 
+        # headers and sources go out at once: the page shows "Reading N sources…" while the model reads
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+        if sources is not None:
+            self.wfile.write((json.dumps({"sources": sources}) + "\n").encode())
+            self.wfile.flush()
         with GEN_LOCK:  # one generation at a time on small hardware
             try:
                 r = with_think_fallback(body)
             except Exception as e:
-                return self._err(502, str(e))
-            self.send_response(200)
-            self.send_header("Content-Type", "application/x-ndjson")
-            self.end_headers()
-            if sources is not None:
-                self.wfile.write((json.dumps({"sources": sources}) + "\n").encode())
+                self.wfile.write((json.dumps({"error": str(e), "done": True}) + "\n").encode())
+                return
+            _warm["model"], _warm["want"] = None, None  # this question loaded the model: no warm-up needed
             with r:
                 for line in r:  # stream tokens to the browser as they arrive
                     try:
@@ -358,4 +397,5 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print(f"Edge Lab server on http://0.0.0.0:{PORT}  (chat page: http://localhost:{PORT}/)  ESP32 model: {MODEL}  "
           f"RAM guard: keep {MIN_FREE_MB} MB free", flush=True)
+    warm(MODEL)  # load the model in the background so the first question is not slowed by it
     ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()

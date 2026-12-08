@@ -15,7 +15,8 @@ from html import unescape
 
 PROVIDER = os.environ.get("WEB_SEARCH", "wikipedia").lower()
 SEARXNG_URL = os.environ.get("SEARXNG_URL", "http://localhost:8888").rstrip("/")
-WEB_RESULTS = int(os.environ.get("WEB_RESULTS", "4"))           # results given to the model
+WEB_RESULTS = int(os.environ.get("WEB_RESULTS", "3"))           # results given to the model
+SNIPPET_CHARS = int(os.environ.get("WEB_SNIPPET_CHARS", "300"))  # per result: every token costs reading time on a CPU
 WEB_FETCH = int(os.environ.get("WEB_FETCH", "0"))               # also read the text of the top N pages (slower)
 WEB_PAGE_CHARS = int(os.environ.get("WEB_PAGE_CHARS", "1200"))  # chars kept per fetched page
 WEB_LANG = os.environ.get("WEB_LANG", "en")
@@ -145,7 +146,17 @@ def clean_query(q):
     return re.sub(r"\s+", " ", _FILLER.sub(" ", q)).strip(" ,.") or q
 
 
-def context(q, start=1):
+def _cut(text, n=SNIPPET_CHARS):
+    """Shorten at a sentence or word end."""
+    text = " ".join(text.split())
+    if len(text) <= n:
+        return text
+    cut = text[:n]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > n * 0.6 else cut.rsplit(" ", 1)[0] + "…"
+
+
+def context(q, start=1, limit=None):
     """Numbered web context block (numbering continues after doc chunks) + result list.
     Off-topic results are dropped: they only confuse a small model."""
     news = is_news(q)
@@ -154,8 +165,9 @@ def context(q, start=1):
         results = fresh(search(news_query(q), 20, news=True))[:max(WEB_RESULTS, 5)]
     else:
         results = [r for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
-    parts = [f"[{start + i}] (web: {r['title']} - {r['url']})\n{r['snippet']}" for i, r in enumerate(results)
-             if r["snippet"]]
+    # no URLs in the prompt (shown to you as sources instead): they cost many tokens and help a small model nothing
+    results = [r for r in results if r["snippet"]][:limit or None]
+    parts = [f"[{start + i}] (web: {r['title'][:80]})\n{_cut(r['snippet'])}" for i, r in enumerate(results)]
     return "\n\n".join(parts), results
 
 
