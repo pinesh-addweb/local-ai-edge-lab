@@ -36,6 +36,15 @@ class ServerTest(unittest.TestCase):
             with mock.patch.object(server, "mem_available_mb", lambda: 300):
                 self.assertIn("Not enough free RAM", server.ram_check("small"))
 
+    def test_small_talk_gets_an_instant_friendly_reply(self):
+        for q in ["Hi", "hiii", "Hello!", "hey there", "hi how are you?", "how are you", "thanks", "bye"]:
+            self.assertTrue(server.small_talk(q), q)
+        self.assertIn("How may I help you", server.small_talk("Hi"))
+        self.assertTrue(server.small_talk("good evening").startswith("Good evening!"))
+        for q in ["Hi, what is the password length?", "hire a developer", "hello world program in python",
+                  "What is the capital of Australia?"]:
+            self.assertIsNone(server.small_talk(q), q)
+
 
 if __name__ == "__main__":
     unittest.main()

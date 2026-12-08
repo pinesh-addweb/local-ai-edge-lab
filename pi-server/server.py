@@ -183,6 +183,39 @@ def _headlines(q):
         return []  # search failed: the normal path reports it
 
 
+# small talk gets a friendly instant reply: no model, no document or web search
+_HELLO = r"(?:hi+|hello+|hey+|hiya|helo|hlo|howdy|namaste|namaskar|yo|greetings|good (?:morning|afternoon|evening|day))"
+_NAME = r"(?:\s+(?:there|all|everyone|buddy|bot|assistant|ai))?"
+SMALL_TALK = [
+    (re.compile(rf"(?i)^\W*{_HELLO}{_NAME}\W*(?:how are (?:you|u)|how r u|how's it going)\W*$"),
+     "{hello}! I'm doing great, thank you for asking. 😊 I hope you're doing well too. How may I help you today?"),
+    (re.compile(rf"(?i)^\W*{_HELLO}{_NAME}\W*$"),
+     "{hello}! 👋 Welcome, it's nice to hear from you. I hope you're doing well. How may I help you today?"),
+    (re.compile(r"(?i)^\W*(?:how are (?:you|u)|how r u|how's it going|how do you do|what'?s up|wassup|sup)\W*$"),
+     "I'm doing great, thank you for asking! 😊 I hope you're doing well too. How may I help you today?"),
+    (re.compile(r"(?i)^\W*(?:thanks?(?: you)?(?: so much| a lot| very much)?|thx|ty|thank u|great,? thanks?)\W*$"),
+     "You're most welcome! 😊 I'm glad I could help. Is there anything else I can do for you?"),
+    (re.compile(r"(?i)^\W*(?:ok(?:ay)?|cool|nice|great|good|fine|i'?m (?:fine|good|ok|well)|all good)\W*$"),
+     "Wonderful! 😊 Please let me know whenever you need anything. I'm happy to help."),
+    (re.compile(r"(?i)^\W*(?:good ?night|gn)\W*$"), "Good night! 🌙 Rest well, and I'll be here whenever you need me."),
+    (re.compile(r"(?i)^\W*(?:bye+|goodbye|see (?:you|ya)|cya|tata)\W*$"),
+     "Goodbye, and thank you for stopping by! 👋 Have a wonderful day."),
+]
+
+
+def small_talk(q):
+    """Friendly reply to 'Hi', 'hello how are you', 'thanks', 'bye'… or None for a real question."""
+    if len(q) > 60:
+        return None
+    for rx, reply in SMALL_TALK:
+        if rx.match(q.strip()):
+            h = time.localtime().tm_hour
+            m = re.search(r"(?i)good (morning|afternoon|evening|day)", q)
+            part = m[1].lower() if m else "morning" if 4 <= h < 12 else "afternoon" if h < 17 else "evening"
+            return reply.format(hello=f"Good {part}" if m or 4 <= h else "Hello")
+    return None
+
+
 def live_answer(q, use_web):
     """Weather / currency / crypto / time from a live service, or None. Network trouble → None (web search instead)."""
     if not (use_web or AUTO_WEB) and not live.CLOCK.search(q):
@@ -197,6 +230,9 @@ def ask(q):
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": q + "\n\n(" + now_note() + ")"}]
     options = {"num_predict": 120}
     use_docs, use_web = os.environ.get("RAG") == "1", os.environ.get("WEB") == "1"
+    hi = small_talk(q)
+    if hi:
+        return re.sub(r"[^\x00-\x7f]", "", hi).replace("  ", " ").strip()  # ESP32 screen: no emoji
     lv = live_answer(q, use_web)
     if lv and not lv.get("think"):
         return lv["answer"].replace("**", "")
@@ -317,6 +353,9 @@ class H(BaseHTTPRequestHandler):
             last = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
             use_docs, use_web = body.pop("rag", False), body.pop("web", False)
             no_results_note, info = "", {}
+            hi = small_talk(last)
+            if hi:
+                return self._direct(hi, [], {"live": "greeting"})
             lv = live_answer(last, use_web)
             if lv and lv.get("source"):
                 info = {"asof": as_of(lv.get("asof")), "auto": not use_web, "live": lv["kind"]}
