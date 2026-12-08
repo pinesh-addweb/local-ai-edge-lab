@@ -525,7 +525,7 @@ async function ask(question, isToday = false, title = null) {
   if (thinkBox.isConnected) thinkBox.remove();  // finish() redraws it, collapsed
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
-    meta: (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
+    meta: error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
       `first word ${first ? ((first - t0) / 1000).toFixed(1) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s · ${$('model').value}`};
   if (thought) { m.thought = thought; m.thoughtLabel = thinkBox.firstChild.textContent; }
   if (last && last.done_reason === 'length') m.warn = text && !error ? 'Answer cut off at the length limit (raise CHAT_MAX_TOKENS in .env).'

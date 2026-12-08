@@ -1,5 +1,6 @@
 """Offline tests for the chat server helpers (no Ollama needed)."""
-import os, sys, unittest
+import os, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pi-server"))
 import server  # noqa: E402
@@ -16,6 +17,24 @@ class ServerTest(unittest.TestCase):
 
     def test_ram_need(self):
         self.assertEqual(server.ram_need_mb(1e9), 1300)
+
+    def test_ram_check_uses_real_loaded_size_and_counts_unloads(self):
+        # qwen3.5:0.8b: 1.32 GB on disk (image weights), 545 MB once loaded for text
+        tags = {"models": [{"name": "small", "size": 1322e6}, {"name": "big", "size": 1359e6}, {"name": "embed", "size": 274e6}]}
+        def fake(path):
+            return {"/api/tags": tags, "/api/ps": {"models": self.ps}}[path]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "_SIZES_FILE", os.path.join(d, "r.json")), \
+                mock.patch.object(server, "ollama_json", fake), mock.patch.object(server, "mem_available_mb", lambda: 1600), \
+                mock.patch.dict(os.environ, {"OLLAMA_MAX_LOADED_MODELS": "2"}):
+            self.ps = [{"name": "small", "size": 545e6}]
+            self.assertIsNone(server.ram_check("small"))           # loaded: always fine, size remembered
+            self.ps = [{"name": "big", "size": 1500e6}]
+            self.assertIsNone(server.ram_check("small"))           # 777 MB needed, not ~1670 from disk size
+            self.ps = [{"name": "big", "size": 1500e6}, {"name": "embed", "size": 389e6}]
+            with mock.patch.object(server, "mem_available_mb", lambda: 1100):
+                self.assertIsNone(server.ram_check("small"))       # Ollama unloads one model to make room
+            with mock.patch.object(server, "mem_available_mb", lambda: 300):
+                self.assertIn("Not enough free RAM", server.ram_check("small"))
 
 
 if __name__ == "__main__":

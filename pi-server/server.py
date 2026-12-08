@@ -61,20 +61,46 @@ def ram_need_mb(size_bytes):
     return int(size_bytes / 1e6 * 1.15) + 150
 
 
+_SIZES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".run", "model_ram.json")
+
+
+def _seen_sizes(loaded=()):
+    """RAM each model really used when Ollama last had it loaded (disk size can be far off: qwen3.5 ships
+    image weights it never loads for text). Remembered in .run/ so a restart keeps it."""
+    try:
+        seen = json.load(open(_SIZES_FILE))
+    except (OSError, ValueError):
+        seen = {}
+    new = {m["name"]: m["size"] for m in loaded if m.get("size")}
+    if new and any(seen.get(k) != v for k, v in new.items()):
+        seen.update(new)
+        try:
+            os.makedirs(os.path.dirname(_SIZES_FILE), exist_ok=True)
+            with open(_SIZES_FILE, "w") as f:
+                json.dump(seen, f)
+        except OSError:
+            pass
+    return seen
+
+
 def ram_check(model):
     """None if OK, else a human-readable reason. Already-loaded models are always OK."""
     free = mem_available_mb()
     if free is None:
         return None
-    loaded = {m["name"]: m for m in ollama_json("/api/ps").get("models", [])}
-    if model in loaded or model + ":latest" in loaded:
+    loaded = ollama_json("/api/ps").get("models", [])
+    seen = _seen_sizes(loaded)
+    names = {m["name"] for m in loaded}
+    if model in names or model + ":latest" in names:
         return None
     sizes = {m["name"]: m["size"] for m in ollama_json("/api/tags").get("models", [])}
     size = sizes.get(model) or sizes.get(model + ":latest")
     if size is None:
         return f"Model '{model}' is not downloaded. Run: ollama pull {model}"
-    need = ram_need_mb(size)
-    # models Ollama will unload to make room (it keeps at most OLLAMA_MAX_LOADED_MODELS)
+    need = ram_need_mb(seen.get(model) or seen.get(model + ":latest") or size)
+    # Ollama keeps at most OLLAMA_MAX_LOADED_MODELS: when full it unloads one, and that RAM comes back
+    if loaded and len(loaded) >= int(os.environ.get("OLLAMA_MAX_LOADED_MODELS") or 2):
+        free += int(min(m.get("size", 0) for m in loaded) / 1e6)
     if free - need < MIN_FREE_MB:
         return (f"Not enough free RAM for {model}: needs ~{need} MB, {free} MB available "
                 f"(keeping {MIN_FREE_MB} MB for the system). Close some apps or pick a smaller model.")
