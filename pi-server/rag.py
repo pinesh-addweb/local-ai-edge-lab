@@ -24,6 +24,9 @@ OVERLAP = int(os.environ.get("RAG_OVERLAP", "100"))
 TOP_K = int(os.environ.get("RAG_K", "2"))               # chunks sent to the model
 MAX_CHARS = int(os.environ.get("RAG_MAX_CHARS", "1400"))  # hard cap on context size
 SCORE_GAP = float(os.environ.get("RAG_SCORE_GAP", "0.08"))
+# Below this a chunk is unrelated to the question (measured with nomic-embed-text: questions about the docs
+# score 0.71-0.95, unrelated ones 0.50-0.64). Unrelated chunks only make the model answer "not found".
+MIN_SCORE = float(os.environ.get("RAG_MIN_SCORE", "0.65"))
 KEYWORD_WEIGHT = float(os.environ.get("RAG_KEYWORD_WEIGHT", "0.15"))  # hybrid search: 0 = embeddings only  # drop chunks much worse than the best
 # Low temperature = sticks to the documents; num_predict caps answer length (= time)
 GEN_OPTIONS = {"temperature": float(os.environ.get("RAG_TEMPERATURE", "0.1")),
@@ -36,7 +39,8 @@ INSTRUCTIONS = ("You answer questions from the user's documents. Read the CONTEX
 WEB_INSTRUCTIONS = ("Answer the QUESTION using the CONTEXT: numbered extracts from the user's documents and/or "
                     "web search results. Answer in 1-4 short sentences, in the language of the question (English if "
                     "unclear), quoting names and numbers exactly and citing sources like [1]. Web results can be "
-                    "outdated or wrong: if sources disagree, say so and prefer the user's documents. Only if the "
+                    "outdated or wrong: if sources disagree, say so and prefer the user's documents. Never add names, numbers "
+                    "or facts that are not in the CONTEXT, even ones you think you know. Only if the "
                     "context has nothing related, reply: \"I couldn't find that.\"")
 TEXT_EXT = {".txt", ".md", ".rst", ".csv", ".json", ".yml", ".yaml", ".html", ".htm", ".xml",
             ".php", ".module", ".inc", ".theme", ".install", ".twig", ".js", ".ts", ".py", ".css",
@@ -307,7 +311,7 @@ def search(query, k=TOP_K):
 
 def context(query, k=TOP_K):
     """Best-matching chunks as one compact context string (small = fast first word)."""
-    hits = search(query, k)
+    hits = [h for h in search(query, k) if h["score"] >= MIN_SCORE]
     if not hits:
         return None, []
     best = hits[0]["score"]

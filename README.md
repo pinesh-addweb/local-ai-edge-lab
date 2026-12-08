@@ -84,6 +84,8 @@ The questions are saved in `.run/`: you can read and edit them.
 | **Terminal** | `make ask Q="How do we deploy?"` |
 | **ESP32 board** | send `{"q": "..."}` to `http://<IP>:8080/ask` ([example](esp32/pi_bridge_client/pi_bridge_client.ino)) |
 | **Internet search** (optional) | tick **use internet** in the chat (only the question is sent) |
+| **Plan my day** (optional) | button in the chat: today's to-do list from your mail, team chat, calendar and notes (read-only, this computer only). Connect them in `.env` or **⚙ Connections**: [guide](GUIDE.md#7b-plan-my-day) |
+| **Send a chat message** (optional) | type `send sam: build is ready` or `ask sam if the PR is merged`: the AI drafts it, **you click Send** |
 | **Always-on home server** | Docker, with Home Assistant, Jellyfin and Tailscale: [home-server/README.md](home-server/README.md) |
 
 ## Settings

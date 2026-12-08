@@ -10,7 +10,7 @@ New here? Start with the short [README](README.md).
 4. [Answer from your documents (RAG)](#4-answer-from-your-documents-rag) · [Internet search](#4b-internet-search-optional)
 5. [Models: which one and why](#5-models-which-one-and-why)
 6. [Limited hardware: what is protected and tuned](#6-limited-hardware-what-is-protected-and-tuned)
-7. [ESP32](#7-esp32)
+7. [ESP32](#7-esp32) · [Plan my day](#7b-plan-my-day)
 8. [Home server (Docker): Jellyfin, Home Assistant, Tailscale](#8-home-server-docker)
 9. [Testing](#9-testing)
 10. [All commands](#10-all-commands)
@@ -241,6 +241,41 @@ curl -X POST http://localhost:8080/ask -d '{"q":"Hello, who are you?"}'     # si
 Planned voice pipeline: `ESP32 mic → whisper.cpp (speech-to-text) → Ollama → Piper (text-to-speech) → ESP32 speaker`.
 
 ---
+
+## 7b. Plan my day
+
+The **Plan my day** button in the chat page writes today's to-do list (Meetings, Reply to, Do) from your mail,
+chats, calendar and notes. It works only on this computer itself (`http://localhost:8080`), because it reads your mail.
+
+Set any of these in `.env`, then `make restart`:
+
+| Setting | Example | What it reads |
+|---|---|---|
+| `TODAY_NOTES` | `~/todo.md` | your own to-do or notes file: the quickest way to try it |
+| `TODAY_ICS` | `~/calendar.ics` or a private iCal link | today's meetings (single, daily and weekly events) |
+| `IMAP_HOST` `IMAP_USER` `IMAP_PASSWORD` | `imappro.zoho.in`, `you@company.com`, app password | mail from the last 2 days (`TODAY_MAIL_DAYS`) |
+| `TODAY_MBOX` | Thunderbird `INBOX` file | mail stored on this computer, no password needed |
+| `ROCKETCHAT_URL` `ROCKETCHAT_USER_ID` `ROCKETCHAT_TOKEN` | `https://chat.yourcompany.com` + token | your direct messages and messages that @mention you |
+
+**Zoho Mail:** Settings → Mail Accounts → IMAP Access → enable. With two-step login, create an app-specific
+password and use that. Use the exact server name Zoho shows on that page (organization accounts: `imappro.zoho.…`).
+**Rocket.Chat:** your avatar → Profile → **Personal Access Tokens** → Add. Copy the token and user ID it shows
+(only once) into `.env`. If the option is missing, your admin has to allow personal access tokens.
+**Gmail:** turn on 2-step verification, create an app password, `IMAP_HOST=imap.gmail.com`.
+
+**Send chat messages:** with Rocket.Chat connected, type for example `send sam: build is ready`, `tell sam that …`
+or `ask sam if the PR is merged`. Simple wordings are understood instantly, others by the local model. A card shows
+the person and the text, both editable: **nothing is sent until you click Send**. Only direct messages to one person.
+
+**⚙ Connections** (chat page, this computer only): a fallback form for what is not in `.env` yet. It saves into `.env`;
+anything already set in `.env` is shown read-only there (edit `.env`, then `make restart`).
+
+Safety:
+- **Read-only:** Plan my day opens mail read-only (nothing marked as read) and never sends, deletes or runs anything. Messages are only sent by your own click on Send.
+- **Phishing never reaches the AI:** mails that ask for passwords or money, or try to give an AI instructions,
+  are hidden from the model and listed as "possible phishing, check it yourself".
+- **Private:** everything stays on this computer. Other devices are refused unless `TODAY_ALLOW_LAN=1`.
+- Terminal version: `python3 pi-server/today.py`.
 
 ## 8. Home server (Docker)
 

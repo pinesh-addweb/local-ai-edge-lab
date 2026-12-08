@@ -49,11 +49,14 @@ def wikipedia(q, n):
     return parse_wikipedia(json.loads(_get(f"https://{WEB_LANG}.wikipedia.org/w/api.php?{params}")))[:n]
 
 
-def searxng(q, n):
-    data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode({"q": q, "format": "json",
-                                                                               "language": WEB_LANG})))
-    return [{"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("content", "")}
-            for r in data.get("results", [])][:n]
+def searxng(q, n, news=False):
+    params = {"q": q, "format": "json", "language": WEB_LANG}
+    if news:
+        params["categories"] = "news"   # news engines: current headlines with dates
+    data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode(params)))
+    return [{"title": r.get("title", ""), "url": r.get("url", ""),
+             "snippet": ((r.get("publishedDate") or "")[:10] + " " if news and r.get("publishedDate") else "")
+             + r.get("content", "")} for r in data.get("results", [])][:n]
 
 
 PROVIDERS = {"wikipedia": wikipedia, "searxng": searxng}
@@ -71,17 +74,50 @@ def fetch_text(url):
     return _html_to_text(html)[:WEB_PAGE_CHARS]
 
 
+NEWS = re.compile(r"(?i)\b(news|headlines?|breaking|trending|happening|current events)\b")
+
+
+def is_news(q):
+    return bool(NEWS.search(q))
+
+
+_NEWS_WORDS = re.compile(r"(?i)\b(toda?y'?s?|tonight|latest|hot|top|best|biggest|main|breaking|trending|"
+                         r"news|headlines?|stories|happening|current events|now|right|what|whats|what's|are|is|the|"
+                         r"of|in|on|for|\d+)\b")
+
+
+def news_query(q):
+    """'todays hot news top 5' → 'news'; 'latest cricket news' → 'cricket news' (the topic, if any)."""
+    topic = re.sub(r"[^\w\s-]", " ", _NEWS_WORDS.sub(" ", clean_query(q)))
+    topic = re.sub(r"\s+", " ", topic).strip()
+    return f"{topic} news" if topic else "news"
+
+
+def fresh(results, days=7):
+    """Newest first; drop dated results older than `days` (undated ones go last)."""
+    import datetime
+    cutoff = (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+    dated = [r for r in results if re.match(r"\d{4}-\d\d-\d\d", r["snippet"])]
+    undated = [r for r in results if r not in dated]
+    return sorted((r for r in dated if r["snippet"][:10] >= cutoff), key=lambda r: r["snippet"][:10], reverse=True) + undated
+
+
 @functools.lru_cache(maxsize=64)
-def _search_cached(q, n, provider):
+def _search_cached(q, n, provider, news, hour):  # hour: news results are cached for at most an hour
+    if provider == "searxng":
+        return tuple(searxng(q, n, news))
     return tuple(PROVIDERS[provider](q, n))
 
 
-def search(q, n=WEB_RESULTS):
+def search(q, n=WEB_RESULTS, news=False):
     """Search results (cached). Raises RuntimeError with a readable message on failure."""
     if PROVIDER not in PROVIDERS:
         raise RuntimeError(f"Unknown WEB_SEARCH={PROVIDER} (use: {', '.join(PROVIDERS)})")
+    if news and PROVIDER != "searxng":
+        raise RuntimeError("news needs WEB_SEARCH=searxng (Wikipedia has no current news)")
     try:
-        results = [dict(r) for r in _search_cached(q.strip(), n, PROVIDER)]
+        import time
+        results = [dict(r) for r in _search_cached(q.strip(), n, PROVIDER, news, int(time.time() // 3600) if news else 0)]
     except Exception as e:
         raise RuntimeError(f"Web search ({PROVIDER}) failed: {e}")
     for r in results[:WEB_FETCH]:
@@ -101,7 +137,7 @@ def relevance(q, r):
 
 _FILLER = re.compile(r"(?i)\b(please|kindly|can you|could you|let me k\w*|tell me|i want to know|"
                      r"(use|using|search|check|look up|find)( (on|in|the))* (internet|web|online|google)( and| for)?|"
-                     r"on the (internet|web))\b[,:]?")
+                     r"on (the )?(internet|web))\b[,:?]?")
 
 
 def clean_query(q):
@@ -112,8 +148,12 @@ def clean_query(q):
 def context(q, start=1):
     """Numbered web context block (numbering continues after doc chunks) + result list.
     Off-topic results are dropped: they only confuse a small model."""
+    news = is_news(q)
     q = clean_query(q)
-    results = [r for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
+    if news:  # headlines rarely repeat the question's words ("hot", "top 5"): search the topic, keep recent ones
+        results = fresh(search(news_query(q), 20, news=True))[:max(WEB_RESULTS, 5)]
+    else:
+        results = [r for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
     parts = [f"[{start + i}] (web: {r['title']} - {r['url']})\n{r['snippet']}" for i, r in enumerate(results)
              if r["snippet"]]
     return "\n\n".join(parts), results

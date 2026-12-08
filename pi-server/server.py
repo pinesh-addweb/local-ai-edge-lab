@@ -11,12 +11,13 @@ Limited-hardware protections:
   - chat history trimmed to the last MAX_HISTORY messages (prompt time stays flat in long chats)
   - one generation at a time (a second request waits instead of doubling RAM/CPU)
 """
-import json, os, sys, threading, time, urllib.error, urllib.request
+import json, urllib.parse, os, re, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rag  # noqa: E402  (local file rag.py)
 import web  # noqa: E402  (local file web.py: optional internet search)
+import send, settings, today  # noqa: E402  (local file today.py: to-do list from mail/calendar/notes)
 
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("MODEL", "qwen3:1.7b")
@@ -27,7 +28,8 @@ MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages se
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a helpful assistant. Reply in the same language as the user; "
                              "if unclear, reply in English. Be concise and accurate.")
-THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))  # "think" mode: reasoning + answer
+THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
+TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 GEN_LOCK = threading.Lock()
 
@@ -97,6 +99,16 @@ def now_note():
     return time.strftime("Current local date and time: %A, %d %B %Y, %H:%M (%Z).")
 
 
+_FOLLOW_UP = re.compile(r"(?i)\b(it|its|it's|that|this|those|these|they|them|their|he|she|him|her|there|"
+                        r"same|above|previous|more|else|also|what about|how about|and why|why not)\b")
+
+
+def is_follow_up(question):
+    """Does the question refer back to the conversation? Short or pronoun-led questions usually do."""
+    words = re.sub(r"\b[A-Z]{2,}\b", "", question)  # "IT security", "US office" are not pronouns
+    return len(question.split()) <= 4 or bool(_FOLLOW_UP.search(words))
+
+
 def build_context(question, use_docs, use_web):
     """Context from your docs and/or the web. Returns (ctx or None, sources, instructions)."""
     parts, sources, hits = [], [], []
@@ -106,7 +118,7 @@ def build_context(question, use_docs, use_web):
             parts.append(ctx)
             sources += sorted({h["src"] for h in hits})
         else:
-            sources.append("(no doc index: run make index)")
+            sources.append("(your docs: nothing related)" if rag._load() else "(no doc index: run make index)")
     if use_web:
         try:
             wctx, results = web.context(question, start=len(hits) + 1)
@@ -163,6 +175,13 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, r.read())
             except Exception as e:
                 return self._err(502, str(e))
+        if self.path == "/api/today/status":
+            return self._send(200, json.dumps({"configured": today.configured(), "local": self.local(),
+                                               "allowed": self.local() or TODAY_ALLOW_LAN}).encode())
+        if self.path == "/api/settings":
+            if not self.local():
+                return self._err(403, "Connections can only be changed on this computer.")
+            return self._send(200, json.dumps(settings.view()).encode())
         if self.path == "/health":
             return self._send(200, json.dumps({"ok": True, "model": MODEL, "free_mb": mem_available_mb()}).encode())
         self.send_error(404)
@@ -177,6 +196,12 @@ class H(BaseHTTPRequestHandler):
             return self._send(code, json.dumps(out).encode())
         if self.path == "/api/chat":
             return self.chat(raw)
+        if self.path == "/api/today":
+            return self.today(raw)
+        if self.path == "/api/settings":
+            return self.save_settings(raw)
+        if self.path in ("/api/send/draft", "/api/send"):
+            return self.send_msg(raw, final=self.path == "/api/send")
         self.send_error(404)
 
     def chat(self, raw):
@@ -193,8 +218,10 @@ class H(BaseHTTPRequestHandler):
             if use_docs or use_web:  # "use my docs" / "use internet": add matching extracts as context
                 ctx, sources, instructions = build_context(last, use_docs, use_web)
                 if ctx:
-                    # keep only the previous Q+A pair: old turns cost prompt time on every question
-                    history = [m for m in msgs[:-1] if m["role"] in ("user", "assistant")][-2:]
+                    # previous Q+A pair only for follow-ups ("and what about it?"): unrelated old turns
+                    # confuse small models and cost prompt time on every question
+                    history = ([m for m in msgs[:-1] if m["role"] in ("user", "assistant")][-2:]
+                               if is_follow_up(last) else [])
                     body["messages"] = rag.build_messages(last, ctx, history, instructions)
                     for k, v in rag.GEN_OPTIONS.items():
                         if not (k == "num_predict" and body.get("think")):  # thinking needs the bigger budget
@@ -235,6 +262,87 @@ class H(BaseHTTPRequestHandler):
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
                         break  # browser closed: stop generating
+
+    def local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def same_site(self):
+        """Only the chat page itself may send: blocks other websites open in your browser from posting here."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True  # not a browser (curl, scripts on this computer)
+        host = urllib.parse.urlsplit(origin).hostname
+        return host in ("localhost", "127.0.0.1", "::1") and \
+            "application/json" in (self.headers.get("Content-Type") or "")
+
+    def send_msg(self, raw, final):
+        """Chat message to a person: /api/send/draft understands the request, /api/send sends after your click."""
+        if not self.local() or not self.same_site():
+            return self._err(403, "Sending messages only works in the chat page on this computer (http://localhost:8080).")
+        try:
+            body = json.loads(raw)
+            out = send.send(body.get("to", ""), body.get("text", "")) if final else send.draft(body.get("text", ""), body.get("model"), GEN_LOCK)
+            return self._send(200, json.dumps(out).encode())
+        except Exception as e:
+            return self._err(502 if final else 400, str(e))
+
+    def save_settings(self, raw):
+        """Connections window: save one section to .env (live at once), then test it read-only."""
+        if not self.local() or not self.same_site():
+            return self._err(403, "Connections can only be changed in the chat page on this computer.")
+        try:
+            body = json.loads(raw)
+            if body.get("save", True):
+                settings.save(body.get("section", ""), body.get("values") or {}, clear=bool(body.get("clear")))
+            ok, msg = (True, "Removed.") if body.get("clear") else settings.test(body.get("section", ""))
+            return self._send(200, json.dumps({"ok": ok, "message": msg, "fields": settings.view()}).encode())
+        except Exception as e:
+            return self._err(400, str(e))
+
+    def today(self, raw):
+        """To-do list for today from mail / calendar / notes (read-only sources, text-only answer)."""
+        if not (self.local() or TODAY_ALLOW_LAN):
+            return self._err(403, "Today reads your mail, so it only works on this computer itself "
+                                  "(http://localhost). Set TODAY_ALLOW_LAN=1 in .env to allow other devices.")
+        if not today.configured():
+            half = "; ".join(f"{name} still needs {', '.join(keys)}" for name, keys in today.missing().items())
+            return self._err(400, "Plan my day has nothing to read yet. " + (half + ". " if half else "") +
+                                  "Fill these in .env, then run make restart (guide: section 7b Plan my day).")
+        try:
+            model = (json.loads(raw).get("model") or MODEL)
+            mails, convs, events, note_text, problems = today.gather()
+            problem = ram_check(model)
+            if problem:
+                return self._err(503, problem)
+        except Exception as e:
+            return self._err(502, str(e))
+        body = {"model": model, "stream": True, "think": False, "keep_alive": rag.KEEP_ALIVE,
+                "messages": today.build_messages(mails, events, note_text, convs=convs),
+                "options": {"temperature": 0.2, "num_predict": 450}}
+        with GEN_LOCK:
+            try:
+                r = with_think_fallback(body)
+            except Exception as e:
+                return self._err(502, str(e))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.wfile.write((json.dumps({"sources": today.sources(mails, events, note_text, problems, convs)}) + "\n").encode())
+            check = today.PlanFilter(mails, events, note_text, convs)  # removes made-up lines before you see them
+            with r:
+                for line in r:
+                    try:
+                        j = json.loads(line)
+                        msg = j.get("message") or {}
+                        text = check.feed(msg.get("content", "")) + (check.end() if j.get("done") else "")
+                        j["message"] = dict(msg, content=text)
+                        if text or j.get("done"):
+                            self.wfile.write((json.dumps(j) + "\n").encode())
+                            self.wfile.flush()
+                    except ValueError:
+                        continue
+                    except (BrokenPipeError, ConnectionResetError):
+                        break
 
     def log_message(self, fmt, *args):
         pass

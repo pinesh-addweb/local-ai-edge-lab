@@ -1,5 +1,5 @@
 """Offline unit tests for pi-server/web.py (network is mocked)."""
-import json, os, sys, unittest
+import json, os, sys, unittest, unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi-server"))
 import web  # noqa: E402
@@ -61,3 +61,27 @@ class WebTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NewsAndRelevanceTest(unittest.TestCase):
+    def test_news_questions_use_news_search_and_keep_all_headlines(self):
+        import web
+        self.assertTrue(web.is_news("todays hot news on internet? top 5"))
+        self.assertFalse(web.is_news("What is the capital of Australia?"))
+        self.assertEqual(web.clean_query("todays hot news on internet? top 5"), "todays hot news top 5")
+        heads = [{"title": "Shutdown talks stall in Congress", "url": "https://n.example/1", "snippet": "2026-12-08 ..."},
+                 {"title": "Chef dies after subway attack", "url": "https://n.example/2", "snippet": "..."}]
+        with unittest.mock.patch.object(web, "search", return_value=heads) as s:
+            ctx, results = web.context("todays hot news on internet? top 5", start=1)
+        self.assertTrue(s.call_args.kwargs.get("news"))
+        self.assertEqual(len(results), 2)          # headlines kept although they share no words with the question
+        self.assertIn("[2] (web: Chef dies", ctx)
+
+    def test_unrelated_doc_chunks_are_dropped(self):
+        import rag
+        weak = [{"score": 0.55, "src": "manual.md", "text": "Error E07 ..."}]
+        strong = [{"score": 0.84, "src": "policy.md", "text": "Passwords: 14 characters"}]
+        with unittest.mock.patch.object(rag, "search", return_value=weak):
+            self.assertEqual(rag.context("todays hot news"), (None, []))
+        with unittest.mock.patch.object(rag, "search", return_value=strong):
+            self.assertIn("14 characters", rag.context("minimum password length")[0])
