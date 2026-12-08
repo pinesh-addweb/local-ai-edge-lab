@@ -3,7 +3,9 @@
 **A private AI helper that reads your documents and answers your questions, on your own computer.**
 Before it starts, it **tests which AI model works best on your machine**, so even an old laptop or a Raspberry Pi gives good answers.
 
-[What it does](#what-it-does) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](GUIDE.md)
+**[Website and full guide →](https://pinesh-addweb.github.io/local-ai-edge-lab/)**
+
+[What it does](#what-it-does) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](https://pinesh-addweb.github.io/local-ai-edge-lab/guide.html)
 
 ---
 

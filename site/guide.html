@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Edge Lab Guide</title>
+<meta name="claude:search" content="Full documentation page for AI Edge Lab: every setting, document search, models, tuning for weak hardware, ESP32, Docker home server, testing and troubleshooting. Metro-map styled docs with a sticky table of contents, dark code blocks with copy buttons and readable tables.">
+<meta name="description" content="AI Edge Lab full guide: settings, models, weak-hardware tuning, ESP32, Docker home server, testing.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE reference docs, calm and scannable
+   IDEA the same metro map as the home page: each chapter is a station on the line at the left
+   PICTURE the table of contents drawn as a metro line with stations, sticky beside the text
+   COLOUR white, ink, metro red / blue / green; night #0e1116
+   TYPE Figtree 800 + Figtree
+   LAYOUT line-shaped contents left, text column right; on phones the contents fold above the text */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#4a5260,#a9b1bd);--rule:light-dark(#e3e6ea,#262b33);--soft:light-dark(#f4f6f8,#161a21);--red:#e6261f;--blue:#0a5cff;--green:#00a05a;--amber:#ffb400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--blue)}
+nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+nav .in{display:flex;align-items:center;gap:20px;padding:12px max(5vw,16px);overflow-x:auto}
+nav .logo{font-weight:800;text-decoration:none;color:var(--ink);white-space:nowrap;display:flex;align-items:center;gap:8px}
+nav .logo i{width:14px;height:14px;border-radius:50%;border:4px solid var(--blue);display:inline-block}
+nav .links{display:flex;gap:18px;margin-left:auto}
+nav .links a{text-decoration:none;color:var(--mute);white-space:nowrap;font-size:15px}
+nav .links a:hover,nav .links a[aria-current]{color:var(--ink)}
+.page{display:grid;grid-template-columns:260px minmax(0,1fr);gap:clamp(24px,4vw,56px);max-width:1180px;margin:0 auto;padding:36px max(5vw,16px) 80px}
+/* contents as a metro line */
+.toc{position:sticky;top:76px;align-self:start;max-height:calc(100vh - 96px);overflow:auto;padding-bottom:12px}
+.toc b{display:block;font-size:14px;color:var(--mute);margin-bottom:10px}
+.toc ol{list-style:none;margin:0;padding:0;position:relative}
+.toc ol::before{content:"";position:absolute;left:7px;top:10px;bottom:10px;width:6px;background:linear-gradient(var(--red) 0 33%,var(--blue) 33% 66%,var(--green) 66%);border-radius:3px}
+.toc li{position:relative;padding:5px 0 5px 30px}
+.toc li::before{content:"";position:absolute;left:2px;top:11px;width:16px;height:16px;border-radius:50%;background:var(--bg);border:4px solid var(--ink)}
+.toc li.on::before{border-color:var(--blue);background:var(--blue)}
+.toc a{color:var(--ink);text-decoration:none;font-size:15px;line-height:1.35;display:block}
+.toc li.on a{font-weight:600}
+.toc details summary{display:none}
+/* article */
+article{max-width:760px}
+article h1{font-weight:800;font-size:clamp(34px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px}
+article h1+p{font-size:19px;color:var(--mute)}
+article h2{font-weight:800;font-size:clamp(26px,3vw,32px);line-height:1.15;letter-spacing:-.02em;margin:56px 0 14px;padding-top:18px;border-top:8px solid var(--c,var(--blue))}
+article h3{font-size:20px;margin:32px 0 8px}
+article p,article li{max-width:68ch}
+article hr{display:none}
+article blockquote{margin:16px 0;padding:10px 16px;border-left:5px solid var(--amber);background:var(--soft);border-radius:0 10px 10px 0}
+code{font:.9em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--soft);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.code{position:relative;margin:16px 0}
+.code pre{padding-top:46px}
+pre{margin:0;background:#0e1116;color:#e8ecf1;border-radius:14px;padding:18px 20px;overflow-x:auto;font:14.5px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace}
+pre code{background:none;padding:0;color:inherit;overflow-wrap:normal;font:inherit}
+.copy{position:absolute;top:8px;right:8px;min-height:34px;padding:0 12px;border-radius:999px;border:1px solid #3a414c;background:#1b2028;color:#e8ecf1;font:600 13px Figtree,sans-serif;cursor:pointer}
+.copy:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.scroll{overflow-x:auto;margin:16px 0}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600;white-space:nowrap}
+tbody tr:hover{background:var(--soft)}
+.state{padding:40px 0;color:var(--mute)}
+.foot{margin-top:64px;padding-top:20px;border-top:1px solid var(--rule);color:var(--mute);font-size:15px;display:flex;flex-wrap:wrap;gap:10px 24px;justify-content:space-between}
+@media(max-width:900px){
+ .page{grid-template-columns:minmax(0,1fr);padding-top:20px}
+ .toc{position:static;max-height:none;border:1px solid var(--rule);border-radius:14px;padding:12px 16px}
+ .toc b{display:none}
+ .toc details summary{display:block;font-weight:600;cursor:pointer;min-height:32px}
+ .toc details ol{margin-top:10px}
+}
+@media(max-width:600px){nav .links a.opt{display:none}table{font-size:14px}th,td{padding:7px 6px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="logo" href="index.html"><i></i>AI Edge Lab</a>
+  <div class="links">
+    <a class="opt" href="index.html#how">How it works</a>
+    <a class="opt" href="index.html#start">Start</a>
+    <a href="guide.html" aria-current="page">Guide</a>
+    <a href="https://github.com/pinesh-addweb/local-ai-edge-lab">GitHub</a>
+  </div>
+</div></nav>
+
+<div class="page">
+  <aside class="toc" aria-label="Contents"><b>On this page</b><details open id="tocd"><summary>Contents</summary><ol id="toc"></ol></details></aside>
+  <article id="doc"><p class="state">Loading the guide…</p></article>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script>
+{
+  const REPO = 'https://github.com/pinesh-addweb/local-ai-edge-lab/blob/main/';
+  const doc = document.getElementById('doc'), toc = document.getElementById('toc');
+  const colors = ['--red', '--blue', '--green'];
+  const slug = t => t.toLowerCase().trim().replace(/[^\w\- ]+/g, '').replace(/ /g, '-');
+
+  const fail = () => {
+    doc.innerHTML = '<p class="state">The guide could not be loaded here. Read it on GitHub: <a href="' + REPO + 'GUIDE.md">GUIDE.md</a>.</p>';
+  };
+
+  const render = md => {
+    doc.innerHTML = marked.parse(md, {gfm: true});
+    // GitHub-style ids so links like #3-configuration-env keep working
+    const heads = [...doc.querySelectorAll('h2, h3')];
+    heads.forEach(h => { h.id = slug(h.textContent); });
+    // the guide's own contents list is replaced by the metro line
+    const first = doc.querySelector('h2');
+    if (first && first.textContent.trim() === 'Contents') {
+      let n = first.nextElementSibling;
+      while (n && n.tagName !== 'H2') { const next = n.nextElementSibling; n.remove(); n = next; }
+      first.remove();
+    }
+    const h2s = [...doc.querySelectorAll('h2')];
+    h2s.forEach((h, i) => h.style.setProperty('--c', 'var(' + colors[Math.floor(i * 3 / h2s.length)] + ')'));
+    toc.innerHTML = h2s.map(h => '<li><a href="#' + h.id + '"></a></li>').join('');
+    [...toc.querySelectorAll('a')].forEach((a, i) => { a.textContent = h2s[i].textContent; });
+    // links to other repo files open on GitHub
+    doc.querySelectorAll('a[href]').forEach(a => {
+      const href = a.getAttribute('href');
+      if (!/^(https?:|#|mailto:)/.test(href)) a.href = REPO + href.replace(/^\.\//, '');
+    });
+    // tables scroll on small screens, code blocks get a Copy button
+    doc.querySelectorAll('table').forEach(t => { const w = document.createElement('div'); w.className = 'scroll'; t.before(w); w.append(t); });
+    doc.querySelectorAll('pre').forEach(p => {
+      const w = document.createElement('div'); w.className = 'code'; p.before(w); w.append(p);
+      const b = document.createElement('button'); b.className = 'copy'; b.type = 'button'; b.textContent = 'Copy';
+      b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(p.innerText); b.textContent = 'Copied'; }
+        catch (e) { b.textContent = 'Select and copy'; }
+        setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+      });
+      w.append(b);
+    });
+    const foot = document.createElement('div'); foot.className = 'foot';
+    foot.innerHTML = '<span>AI Edge Lab · MIT license</span><a href="' + REPO + 'GUIDE.md">Edit this page on GitHub</a>';
+    doc.append(foot);
+    // highlight the station you are reading
+    const items = [...toc.children];
+    const spy = new IntersectionObserver(es => {
+      es.forEach(e => { if (e.isIntersecting) { const i = h2s.indexOf(e.target); items.forEach((li, j) => li.classList.toggle('on', j === i)); } });
+    }, {rootMargin: '-80px 0px -70% 0px'});
+    h2s.forEach(h => spy.observe(h));
+    if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+    if (matchMedia('(max-width:900px)').matches) document.getElementById('tocd').open = false;
+  };
+
+  if (!window.marked) fail();
+  else fetch('GUIDE.md').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(render).catch(fail);
+}
+</script>
+</body>
+</html>

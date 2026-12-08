@@ -73,8 +73,8 @@ Check what your machine can run: `make check` (RAM, CPU features, temperature, s
 **Models**
 | Setting | Default | Meaning |
 |---|---|---|
-| `MODELS` | `"qwen3.5:0.8b"` | models `make setup` / `make models` downloads (space separated) |
-| `MODEL` | `qwen3.5:0.8b` | model for ESP32 `/ask` and `make ask` (the browser page lets you pick any) |
+| `MODELS` | `"qwen3:1.7b"` | models `make setup` / `make models` downloads (space separated) |
+| `MODEL` | `qwen3:1.7b` | model for ESP32 `/ask` and `make ask` (`make fit` sets it) (the browser page lets you pick any) |
 | `EMBED_MODEL` | `nomic-embed-text` | search (embedding) model. Changing it needs `make index` |
 
 **Server**
