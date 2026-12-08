@@ -50,10 +50,12 @@ def wikipedia(q, n):
     return parse_wikipedia(json.loads(_get(f"https://{WEB_LANG}.wikipedia.org/w/api.php?{params}")))[:n]
 
 
-def searxng(q, n, news=False):
+def searxng(q, n, news=False, time_range=None):
     params = {"q": q, "format": "json", "language": WEB_LANG}
     if news:
         params["categories"] = "news"   # news engines: current headlines with dates
+    if time_range:
+        params["time_range"] = time_range  # day / week / month / year: only pages from that period
     data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode(params)))
     return [{"title": r.get("title", ""), "url": r.get("url", ""),
              "snippet": ((r.get("publishedDate") or "")[:10] + " " if news and r.get("publishedDate") else "")
@@ -75,11 +77,34 @@ def fetch_text(url):
     return _html_to_text(html)[:WEB_PAGE_CHARS]
 
 
+# "today", "latest", "this week"… → search only recent pages (SearXNG time_range)
+_RECENT = [("day", re.compile(r"(?i)\b(today'?s?|todays|tonight|right now|now|currently|live|this morning|"
+                              r"this evening|breaking|yesterday)\b")),
+           ("week", re.compile(r"(?i)\b(latest|recent(ly)?|current|this week|newest|upcoming|trending)\b")),
+           ("month", re.compile(r"(?i)\b(this month|last month)\b")),
+           ("year", re.compile(r"(?i)\b(this year)\b"))]
+
+
+def recency(q):
+    """'gold price today' → 'day'; 'latest iPhone' → 'week'; no time words → None."""
+    return next((tr for tr, rx in _RECENT if rx.search(q)), None)
+
+
 NEWS = re.compile(r"(?i)\b(news|headlines?|breaking|trending|happening|current events)\b")
 
 
 def is_news(q):
     return bool(NEWS.search(q))
+
+
+REALTIME = re.compile(r"(?i)\b(price|prices|stock|stocks|share price|sensex|nifty|score|scores|match|who won|winner|"
+                      r"results?|election|poll|release date|released|launch(ed)?|weather|exchange rate|gold rate|"
+                      r"petrol|diesel|traffic|flight status|ipl|world cup)\b")
+
+
+def needs_web(q):
+    """Questions only the internet can answer well: news, prices, scores, anything 'today' / 'latest'."""
+    return is_news(q) or recency(q) in ("day", "week") or bool(REALTIME.search(q))
 
 
 _NEWS_WORDS = re.compile(r"(?i)\b(toda?y'?s?|tonight|latest|hot|top|best|biggest|main|breaking|trending|"
@@ -104,13 +129,13 @@ def fresh(results, days=7):
 
 
 @functools.lru_cache(maxsize=64)
-def _search_cached(q, n, provider, news, hour):  # hour: news results are cached for at most an hour
+def _search_cached(q, n, provider, news, hour, time_range=None):  # hour: fresh results are cached for at most an hour
     if provider == "searxng":
-        return tuple(searxng(q, n, news))
+        return tuple(searxng(q, n, news, time_range))
     return tuple(PROVIDERS[provider](q, n))
 
 
-def search(q, n=WEB_RESULTS, news=False):
+def search(q, n=WEB_RESULTS, news=False, time_range=None):
     """Search results (cached). Raises RuntimeError with a readable message on failure."""
     if PROVIDER not in PROVIDERS:
         raise RuntimeError(f"Unknown WEB_SEARCH={PROVIDER} (use: {', '.join(PROVIDERS)})")
@@ -118,7 +143,9 @@ def search(q, n=WEB_RESULTS, news=False):
         raise RuntimeError("news needs WEB_SEARCH=searxng (Wikipedia has no current news)")
     try:
         import time
-        results = [dict(r) for r in _search_cached(q.strip(), n, PROVIDER, news, int(time.time() // 3600) if news else 0)]
+        tr = time_range if PROVIDER == "searxng" else None  # Wikipedia has no date filter
+        results = [dict(r) for r in _search_cached(q.strip(), n, PROVIDER, news, int(time.time() // 3600) if news or tr else 0,
+                                                   tr)]
     except Exception as e:
         raise RuntimeError(f"Web search ({PROVIDER}) failed: {e}")
     for r in results[:WEB_FETCH]:
@@ -159,12 +186,14 @@ def _cut(text, n=SNIPPET_CHARS):
 def context(q, start=1, limit=None):
     """Numbered web context block (numbering continues after doc chunks) + result list.
     Off-topic results are dropped: they only confuse a small model."""
-    news = is_news(q)
+    news, tr = is_news(q), recency(q)
     q = clean_query(q)
     if news:  # headlines rarely repeat the question's words ("hot", "top 5"): search the topic, keep recent ones
-        results = fresh(search(news_query(q), 20, news=True))[:max(WEB_RESULTS, 5)]
+        results = fresh(search(news_query(q), 20, news=True), days=2 if tr == "day" else 7)[:max(WEB_RESULTS, 5)]
     else:
-        results = [r for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
+        results = [r for r in search(q, time_range=tr) if relevance(q, r) >= WEB_MIN_MATCH]
+        if not results and tr:  # nothing that recent: older pages, marked so the answer can say so
+            results = [dict(r, older=True) for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
     # no URLs in the prompt (shown to you as sources instead): they cost many tokens and help a small model nothing
     results = [r for r in results if r["snippet"]][:limit or None]
     parts = [f"[{start + i}] (web: {r['title'][:80]})\n{_cut(r['snippet'])}" for i, r in enumerate(results)]

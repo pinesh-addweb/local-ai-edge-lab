@@ -102,6 +102,7 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .meta{font-size:11px;color:var(--mute);margin-top:8px;white-space:normal;font-variant-numeric:tabular-nums}
 .srcs{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;white-space:normal}
 .src{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--rule);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.src.net{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--rule));background:color-mix(in srgb,var(--blue) 7%,var(--bg))}
 a.src:hover{border-color:var(--blue);color:var(--blue)}
 .sendcard{display:grid;gap:6px;margin-top:2px;white-space:normal;width:min(440px,76vw)}
 .sendcard label{font-size:11.5px;font-weight:500;color:var(--mute)}
@@ -177,7 +178,7 @@ select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blu
   <select id="model" aria-label="Model"></select>
   <div class="chips">
     <label class="chip" style="--c:var(--red)" title="Answer from your documents (RAG_DOCS)"><input type="checkbox" id="rag"><b></b>my docs</label>
-    <label class="chip" style="--c:var(--blue)" title="Search Wikipedia or your SearXNG and answer from the results. Only your question is sent."><input type="checkbox" id="web"><b></b>internet</label>
+    <label class="chip" style="--c:var(--blue)" title="Search Wikipedia or your SearXNG and answer from the results. Only your question is sent. News, prices, weather and &quot;today&quot; questions use the internet even when this is off (AUTO_WEB in .env)."><input type="checkbox" id="web"><b></b>internet</label>
     <label class="chip" style="--c:var(--green)" title="Reasoning mode: better on hard questions, but much slower on small CPUs (can take minutes)"><input type="checkbox" id="think"><b></b>think (slow)</label>
   </div>
 </div></header>
@@ -334,9 +335,11 @@ function finish(box, m) {  // sources, warning and speed line under an answer (a
     t.lastChild.textContent = m.thought; box.insertBefore(t, box.firstChild);
   }
   if (m.warn) { const w = document.createElement('div'); w.className = 'warn'; w.textContent = m.warn; box.append(w); }
-  if (m.sources && m.sources.length) {
+  if ((m.sources && m.sources.length) || m.asof) {
     const sp = document.createElement('div'); sp.className = 'srcs';
-    m.sources.forEach((x, i) => {
+    if (m.auto) { const b = document.createElement('span'); b.className = 'src net'; b.title = 'Your question was sent to the internet (AUTO_WEB=0 in .env turns this off)'; b.textContent = '🌐 used internet automatically'; sp.append(b); }
+    if (m.asof) { const b = document.createElement('span'); b.className = 'src'; b.textContent = 'as of ' + m.asof; sp.append(b); }
+    (m.sources || []).forEach((x, i) => {
       let el;
       if (/^https?:/.test(x)) { el = document.createElement('a'); el.href = x; el.target = '_blank'; el.rel = 'noopener'; el.textContent = `[${i + 1}] ` + new URL(x).hostname; }
       else { el = document.createElement('span'); el.textContent = x.startsWith('(') || x.startsWith('nothing') ? x : `[${i + 1}] ` + x; }
@@ -478,7 +481,7 @@ async function ask(question, isToday = false, title = null) {
   const history = chat.msgs.filter(m => !m.error && !m.local).map(m => ({role: m.role, content: m.content}));
 
   const box = add('bot', ''), ans = box.querySelector('.answer');
-  let text = '', thought = '', first = null, firstThought = null, last = null, sources = null, error = false;
+  let text = '', thought = '', first = null, firstThought = null, last = null, sources = null, error = false, stamp = {};
   const t0 = performance.now();
   // reasoning ("think") streams in its own field: shown live in a collapsible box above the answer
   const thinkBox = document.createElement('details'); thinkBox.className = 'think'; thinkBox.open = true;
@@ -496,7 +499,7 @@ async function ask(question, isToday = false, title = null) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         const j = JSON.parse(line);
         if (j.sources) {
-          sources = j.sources;
+          sources = j.sources; stamp = {asof: j.asof, auto: j.auto, live: j.live};
           const n = sources.filter(x => !x.startsWith('(') && !x.startsWith('nothing')).length;
           if (!text && n) { const st = document.createElement('div'); st.className = 'meta status'; st.textContent = `Reading ${n} source${n > 1 ? 's' : ''}…`; box.append(st); }
           continue;
@@ -525,7 +528,9 @@ async function ask(question, isToday = false, title = null) {
   if (thinkBox.isConnected) thinkBox.remove();  // finish() redraws it, collapsed
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
-    meta: error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
+    asof: stamp.asof, auto: stamp.auto,
+    meta: last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
+      error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
       `first word ${first ? ((first - t0) / 1000).toFixed(1) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s · ${$('model').value}`};
   if (thought) { m.thought = thought; m.thoughtLabel = thinkBox.firstChild.textContent; }
   if (last && last.done_reason === 'length') m.warn = text && !error ? 'Answer cut off at the length limit (raise CHAT_MAX_TOKENS in .env).'

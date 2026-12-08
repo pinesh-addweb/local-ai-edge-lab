@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rag  # noqa: E402  (local file rag.py)
 import web  # noqa: E402  (local file web.py: optional internet search)
+import live  # noqa: E402  (weather, currency, crypto, time: free live data)
 import send, settings, today  # noqa: E402  (local file today.py: to-do list from mail/calendar/notes)
 
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
@@ -29,6 +30,8 @@ CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a helpful assistant. Reply in the same language as the user; "
                              "if unclear, reply in English. Be concise and accurate.")
 THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
+# questions about news, prices, weather, "today"/"latest" use the internet even when its chip is off (0 = only when ticked)
+AUTO_WEB = os.environ.get("AUTO_WEB", "1") == "1"
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 GEN_LOCK = threading.Lock()
@@ -135,9 +138,15 @@ def is_follow_up(question):
     return len(question.split()) <= 4 or bool(_FOLLOW_UP.search(words))
 
 
-def build_context(question, use_docs, use_web):
-    """Context from your docs and/or the web. Returns (ctx or None, sources, instructions)."""
-    parts, sources, hits = [], [], []
+def as_of(stamp=None):
+    """'Tue 8 Dec, 19:40': when the internet data was read (or the live service's own time)."""
+    return stamp or time.strftime("%a %d %b, %H:%M").replace(" 0", " ")
+
+
+def build_context(question, use_docs, use_web, auto_web=False):
+    """Context from your docs and/or the web. Returns (ctx or None, sources, instructions, info).
+    auto_web: search the internet too when your docs found nothing (info["auto"] then says it did)."""
+    parts, sources, hits, info = [], [], [], {}
     if use_docs:
         ctx, hits = rag.context(question)
         if ctx:
@@ -145,29 +154,47 @@ def build_context(question, use_docs, use_web):
             sources += sorted({h["src"] for h in hits})
         else:
             sources.append("(your docs: nothing related)" if rag._load() else "(no doc index: run make index)")
+    if auto_web and not use_web and not hits:
+        use_web = info["auto"] = True
     if use_web:
         try:
             # your docs already matched: 2 web results are enough (each one costs ~3 s of reading on a CPU)
             wctx, results = web.context(question, start=len(hits) + 1, limit=2 if hits else None)
+            info["asof"] = as_of()
             if wctx:
                 parts.append(wctx)
                 sources += [r["url"] for r in results if r["snippet"]]
+                if any(r.get("older") for r in results):
+                    sources.append("(nothing that recent online: older pages used)")
             else:
                 sources.append("(web: no results)")
         except RuntimeError as e:
             sources.append(f"(web search failed: {e})")
     instructions = rag.WEB_INSTRUCTIONS if use_web else rag.INSTRUCTIONS
     if not parts:
-        return None, sources, instructions
-    return now_note() + "\n\n" + "\n\n".join(parts), sources, instructions
+        return None, sources, instructions, info
+    return now_note() + "\n\n" + "\n\n".join(parts), sources, instructions, info
+
+
+def live_answer(q, use_web):
+    """Weather / currency / crypto / time from a live service, or None. Network trouble → None (web search instead)."""
+    if not (use_web or AUTO_WEB) and not live.CLOCK.search(q):
+        return None
+    try:
+        return live.lookup(q)
+    except Exception:
+        return None
 
 
 def ask(q):
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": q + "\n\n(" + now_note() + ")"}]
     options = {"num_predict": 120}
     use_docs, use_web = os.environ.get("RAG") == "1", os.environ.get("WEB") == "1"
+    lv = live_answer(q, use_web)
+    if lv and not lv.get("think"):
+        return lv["answer"].replace("**", "")
     if use_docs or use_web:  # ESP32 answers from your docs and/or the web
-        ctx, _, instructions = build_context(q, use_docs, use_web)
+        ctx, _, instructions, _ = build_context(q, use_docs, use_web)
         if ctx:
             messages = rag.build_messages(q, ctx, instructions=instructions)
             options = dict(rag.GEN_OPTIONS, num_predict=120)
@@ -282,9 +309,21 @@ class H(BaseHTTPRequestHandler):
             msgs = [m for m in body.get("messages", []) if m.get("role") in ("system", "user", "assistant")]
             last = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
             use_docs, use_web = body.pop("rag", False), body.pop("web", False)
-            no_results_note = ""
-            if use_docs or use_web:  # "use my docs" / "use internet": add matching extracts as context
-                ctx, sources, instructions = build_context(last, use_docs, use_web)
+            no_results_note, info = "", {}
+            lv = live_answer(last, use_web)
+            if lv and lv.get("source"):
+                info = {"asof": as_of(lv.get("asof")), "auto": not use_web, "live": lv["kind"]}
+            if lv and not lv.get("think"):  # exact numbers straight from the service: no model needed, ~1 s
+                return self._direct(lv["answer"], [lv["source"]] if lv.get("source") else [], info)
+            if lv:  # "should I take an umbrella?": the model reasons over the live numbers
+                sources, use_docs, use_web = [lv["source"]] if lv.get("source") else [], False, False
+                ctx = now_note() + f"\n\n[1] (live {lv['kind']} data)\n" + lv["facts"]
+                body["messages"] = rag.build_messages(last, ctx, [], rag.WEB_INSTRUCTIONS)
+                for k, v in rag.GEN_OPTIONS.items():
+                    opts.setdefault(k, v)
+            elif use_docs or use_web or (AUTO_WEB and web.needs_web(last)):  # docs / internet: matching extracts as context
+                ctx, sources, instructions, info = build_context(last, use_docs, use_web, auto_web=AUTO_WEB and web.needs_web(last))
+                use_web = use_web or info.get("auto", False)
                 if ctx:
                     # previous Q+A pair only for follow-ups ("and what about it?"): unrelated old turns
                     # confuse small models and cost prompt time on every question
@@ -301,7 +340,7 @@ class H(BaseHTTPRequestHandler):
                     no_results_note = (" A web search found nothing relevant to this question. Answer only if you are "
                                        "sure; otherwise say you could not find it. Never invent names, dates or numbers.")
                     use_docs = use_web = False
-            if not (use_docs or use_web):
+            if not (use_docs or use_web or lv):
                 system = [m for m in msgs if m["role"] == "system"][:1] or [{"role": "system", "content": CHAT_SYSTEM}]
                 recent = [dict(m) for m in msgs if m["role"] != "system"][-MAX_HISTORY:]
                 if recent and recent[-1]["role"] == "user":  # date/time at the end keeps the prompt cache valid
@@ -318,7 +357,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
         if sources is not None:
-            self.wfile.write((json.dumps({"sources": sources}) + "\n").encode())
+            self.wfile.write((json.dumps({"sources": sources, **info}) + "\n").encode())
             self.wfile.flush()
         with GEN_LOCK:  # one generation at a time on small hardware
             try:
@@ -334,6 +373,16 @@ class H(BaseHTTPRequestHandler):
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
                         break  # browser closed: stop generating
+
+    def _direct(self, text, sources, info):
+        """An answer that needs no model (live data): same stream format the page reads."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.end_headers()
+        for obj in ({"sources": sources, **info}, {"message": {"role": "assistant", "content": text}, "done": False},
+                    {"message": {"role": "assistant", "content": ""}, "done": True, "live": info.get("live") or "clock"}):
+            self.wfile.write((json.dumps(obj) + "\n").encode())
+        self.wfile.flush()
 
     def local(self):
         return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
