@@ -144,7 +144,9 @@ tbody tr:hover{background:var(--soft)}
       es.forEach(e => { if (e.isIntersecting) { const i = h2s.indexOf(e.target); items.forEach((li, j) => li.classList.toggle('on', j === i)); } });
     }, {rootMargin: '-80px 0px -70% 0px'});
     h2s.forEach(h => spy.observe(h));
-    if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+    // jump to a linked chapter once fonts have loaded (before that, the page is still changing height)
+    const jump = () => { const t = location.hash && document.getElementById(decodeURIComponent(location.hash.slice(1))); if (t) t.scrollIntoView({behavior: 'instant'}); };
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(jump));
     if (matchMedia('(max-width:900px)').matches) document.getElementById('tocd').open = false;
   };
 
