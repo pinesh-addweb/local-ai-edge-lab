@@ -82,16 +82,39 @@ def host_ok(host):
     return name in ALLOWED_HOSTS or name in own_names() or name in own_names(refresh=True)
 
 
+def _site(netloc, scheme):
+    """'host:443' / 'host' / '[::1]:8080' with its scheme -> ('host', port), the default port filled in."""
+    try:
+        u = urllib.parse.urlsplit("//" + (netloc or "").strip())
+        port = u.port
+    except ValueError:
+        return None
+    if not u.hostname:
+        return None
+    return u.hostname.lower(), port or (443 if scheme == "https" else 80)
+
+
 def same_site(headers):
     """Only the chat page itself may post: the browser's Origin must be the address the page was opened at.
-    Blocks other websites open in your browser. No Origin = not a browser (curl, scripts, ESP32)."""
+    Blocks other websites open in your browser. No Origin = not a browser (curl, scripts, ESP32).
+    Behind a proxy the forwarded host may carry its port (':443') or be missing: the Origin then also counts
+    when its name is one of this server's own ALLOWED_HOSTS."""
     origin = headers.get("Origin")
     if origin is None:
         return True
+    if "application/json" not in (headers.get("Content-Type") or ""):
+        return False
     o = urllib.parse.urlsplit(origin)
+    if o.scheme not in ("http", "https"):
+        return False
+    want = _site(o.netloc, o.scheme)
+    if not want:
+        return False
     host = request_host(headers) or ""
-    return bool(o.hostname) and o.netloc.lower() == host.strip().lower() and \
-        host_ok(host) and "application/json" in (headers.get("Content-Type") or "")
+    scheme = "https" if https(headers) else "http"
+    if host_ok(host) and _site(host, scheme) == want:
+        return True
+    return BEHIND_PROXY and o.scheme == "https" and want[0] in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS
 
 
 def _cookie(headers, name):

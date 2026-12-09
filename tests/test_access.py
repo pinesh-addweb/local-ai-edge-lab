@@ -346,3 +346,24 @@ class AccountsTest(LiveServer):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProxyOriginTest(unittest.TestCase):
+    """Codespaces' proxy may forward the host with ':443' or not at all: the page's own posts must still pass."""
+    H = "demo-8080.app.github.dev"
+
+    def check(self, xfh, origin):
+        h = {"Content-Type": "application/json", "Host": "localhost:8080", "Origin": origin}
+        if xfh:
+            h.update({"X-Forwarded-Host": xfh, "X-Forwarded-Proto": "https"})
+        with mock.patch.object(access, "BEHIND_PROXY", True), mock.patch.object(access, "ALLOWED_HOSTS", {self.H}):
+            return access.same_site(h)
+
+    def test_own_page_passes(self):
+        for xfh in (self.H, self.H + ":443", None):
+            self.assertTrue(self.check(xfh, "https://" + self.H), xfh)
+
+    def test_other_sites_blocked(self):
+        self.assertFalse(self.check(self.H, "https://evil.example"))
+        self.assertFalse(self.check(self.H, "http://" + self.H))
+        self.assertFalse(self.check(None, "https://evil.example"))
