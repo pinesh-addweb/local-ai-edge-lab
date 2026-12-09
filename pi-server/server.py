@@ -25,7 +25,7 @@ OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("MODEL", "qwen3:1.7b")
 SYSTEM = os.environ.get("SYSTEM", "You are a voice assistant on a small device. Answer in 1-2 short sentences.")
 PORT = int(os.environ.get("PORT", "8080"))
-MIN_FREE_MB = int(os.environ.get("MIN_FREE_MB", "700"))       # keep this much RAM for the OS + apps
+from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -69,11 +69,6 @@ def mem_available_mb():
     except OSError:
         pass
     return None  # not Linux: guard disabled
-
-
-def ram_need_mb(size_bytes):
-    """RAM a model needs once loaded: weights + runtime/KV overhead (measured ~1.1-1.25x on CPU)."""
-    return int(size_bytes / 1e6 * 1.15) + 150
 
 
 _SIZES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".run", "model_ram.json")
@@ -572,6 +567,7 @@ class H(BaseHTTPRequestHandler):
         try:
             body = json.loads(raw)
             body.setdefault("keep_alive", rag.KEEP_ALIVE)
+            body["model"] = body.get("model") or MODEL  # no model named (API clients): the .env default
             body["think"] = bool(body.get("think"))  # qwen3 reasons silently unless told not to: minutes, empty answers
             opts = body.setdefault("options", {})
             opts.setdefault("num_predict", THINK_MAX_TOKENS if body.get("think") else CHAT_MAX_TOKENS)

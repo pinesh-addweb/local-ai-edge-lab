@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, "pi-server"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import rag  # noqa: E402
 import eval_models as ev  # noqa: E402
-from server import MIN_FREE_MB, ram_need_mb  # noqa: E402
+from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402
 
 # Small models worth trying on weak hardware: (name, approx. download size in bytes)
 CATALOG = [("qwen3:0.6b", 0.52e9), ("gemma3:1b", 0.82e9), ("qwen3.5:0.8b", 1.3e9), ("qwen3:1.7b", 1.4e9),
@@ -208,8 +208,7 @@ def save_env(model):
     env, example = os.path.join(ROOT, ".env"), os.path.join(ROOT, ".env.example")
     text = _read(env) or _read(example)
     if os.path.exists(env):
-        with open(env + ".bak", "w") as f:
-            f.write(text)
+        _write_private(env + ".bak", text)  # a copy of .env holds the same passwords and tokens
     if re.search(r"(?m)^MODEL=", text):
         text = re.sub(r"(?m)^MODEL=.*$", f"MODEL={model}", text)
     else:
@@ -217,8 +216,16 @@ def save_env(model):
     m = re.search(r'(?m)^MODELS="?([^"\n]*)"?$', text)
     if m and model not in m.group(1).split():
         text = text.replace(m.group(0), 'MODELS="' + " ".join([model] + m.group(1).split()) + '"')
-    with open(env, "w") as f:
+    _write_private(env, text)
+
+
+def _write_private(path, text):
+    """Write a file only you can read (600), as settings.write_env does for .env: it may hold secrets."""
+    tmp = path + ".tmp"
+    with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         f.write(text)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)  # also an older file that was readable by others
 
 
 def report(hw, docs, n_chunks, questions, rows, winner, skipped):

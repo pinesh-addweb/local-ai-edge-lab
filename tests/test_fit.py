@@ -87,6 +87,29 @@ class FitTest(unittest.TestCase):
             self.assertIn("PORT=8080", text)
             self.assertIn("MODEL=qwen3.5:0.8b", backup)
 
+    def test_save_env_files_are_private(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = os.path.join(d, ".env")
+            with open(env, "w") as f:
+                f.write("MODEL=a\nMAIL_PASSWORD=x\n")
+            os.chmod(env, 0o644)
+            with open(env + ".bak", "w") as f:
+                f.write("old\n")
+            os.chmod(env + ".bak", 0o664)  # an older backup readable by others
+            old = fit.ROOT
+            fit.ROOT = d
+            try:
+                fit.save_env("b")
+            finally:
+                fit.ROOT = old
+            for p in (env, env + ".bak"):
+                self.assertEqual(os.stat(p).st_mode & 0o777, 0o600, p)
+            self.assertFalse(os.path.exists(env + ".tmp"))
+
+    def test_fit_does_not_load_the_server(self):
+        self.assertNotIn("server", sys.modules.get("fit").__dict__)
+        self.assertEqual(fit.ram_need_mb(1e9), 1300)
+
 
 if __name__ == "__main__":
     unittest.main()
