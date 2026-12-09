@@ -367,3 +367,11 @@ class ProxyOriginTest(unittest.TestCase):
         self.assertFalse(self.check(self.H, "https://evil.example"))
         self.assertFalse(self.check(self.H, "http://" + self.H))
         self.assertFalse(self.check(None, "https://evil.example"))
+
+    def test_codespaces_rewritten_origin(self):
+        # the Codespaces proxy turns the page's own Origin into http://localhost:<port>
+        self.assertTrue(self.check(self.H, "http://localhost:%d" % access.PORT))
+        self.assertFalse(self.check(self.H, "http://localhost:1"))
+        with mock.patch.object(access, "BEHIND_PROXY", False):
+            self.assertFalse(access.same_site({"Content-Type": "application/json", "Host": self.H,
+                                               "Origin": "http://localhost:%d" % access.PORT}))

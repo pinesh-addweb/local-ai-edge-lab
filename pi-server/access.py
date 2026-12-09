@@ -6,6 +6,7 @@ import hmac, ipaddress, os, socket, urllib.parse
 BIND = os.environ.get("BIND", "127.0.0.1")              # 0.0.0.0 = other devices on your network too
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")       # other devices must send it (login page / X-Token header)
 ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
+PORT = int(os.environ.get("PORT", "8080"))
 MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(1_000_000)))
 # Behind a proxy that forwards from localhost (GitHub Codespaces, a tunnel, nginx): nobody is "this computer",
 # and the address people typed comes in X-Forwarded-Host. Requests with forwarding headers are never local anyway.
@@ -120,7 +121,13 @@ def same_site(headers):
     scheme = "https" if https(headers) else "http"
     if host_ok(host) and _site(host, scheme) == want:
         return True
-    return BEHIND_PROXY and o.scheme == "https" and want[0] in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS
+    if not BEHIND_PROXY or (headers.get("Sec-Fetch-Site") or "same-origin") != "same-origin":
+        return False
+    # GitHub Codespaces' proxy rewrites the page's own Origin to the forwarded port on localhost
+    # (other sites' Origins pass unchanged, so they still fail here)
+    if o.scheme == "http" and want in {("localhost", PORT), ("127.0.0.1", PORT)}:
+        return True
+    return o.scheme == "https" and want[0] in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS
 
 
 def seen(headers):
