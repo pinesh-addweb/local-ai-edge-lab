@@ -82,7 +82,9 @@ Check what your machine can run: `make check` (RAM, CPU features, temperature, s
 |---|---|---|
 | `PORT` | `8080` | chat page + ESP32 endpoint |
 | `BIND` | `127.0.0.1` | who can connect: `127.0.0.1` this computer only, `0.0.0.0` also phones / PCs / ESP32 on your network |
-| `ACCESS_TOKEN` | *(empty)* | with `BIND=0.0.0.0`: password other devices must give (sign-in page, or `X-Token` / `Authorization: Bearer` header). This computer never needs it |
+| `ACCOUNTS` | `1` | sign up / log in; each account's chats are saved on the server in `.data/` (private files, passwords hashed with PBKDF2). The first account is the owner: only it can use Plan my day, notes, sending and Connections. `0` = no sign-in, chats stay in the browser |
+| `SIGNUP` / `SESSION_DAYS` | `1` / `30` | `0` = no new accounts (the first one is always allowed) / days you stay signed in |
+| `ACCESS_TOKEN` | *(empty)* | API password for devices without an account (the ESP32: `X-Token` or `Authorization: Bearer` header). With `ACCOUNTS=0` also the chat page's sign-in password |
 | `ALLOWED_HOSTS` | *(empty)* | extra host names the page is opened at (IP addresses and this computer's name always work); blocks DNS-rebinding attacks from web pages |
 | `MAX_BODY_BYTES` / `MAX_NUM_CTX` / `MAX_NUM_PREDICT` | `1000000` / `8192` / `4096` | request limits: body size, and the largest context / answer a client may ask the model for |
 | `RAG` | `0` | `1` = ESP32 `/ask` also answers from your docs |

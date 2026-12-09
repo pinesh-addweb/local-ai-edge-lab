@@ -33,3 +33,5 @@ home-server/media/
 
 # Your notes from the chat page (note: …)
 /my-notes.md
+# accounts, sessions and everyone's saved chats
+/.data/

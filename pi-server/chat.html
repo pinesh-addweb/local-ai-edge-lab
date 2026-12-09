@@ -51,6 +51,16 @@ aside{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-b
 .item:hover button.del,.item.on button.del,.item button.del:focus-visible{opacity:1}
 .item button.del:hover{background:color-mix(in srgb,var(--red) 15%,transparent);color:var(--red)}
 .side-note{font-size:11px;color:var(--mute);padding:10px 16px 12px;border-top:1px solid var(--rule)}
+.acct{border-top:1px solid var(--rule);padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px}
+.acct[hidden],#import[hidden]{display:none}
+.acct .who{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:0 4px}
+.acct .who i{width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;font-style:normal;font-size:12px;display:grid;place-items:center;text-transform:uppercase;flex:none}
+.acct .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct .who small{color:var(--mute);font-weight:500}
+.acct .row{display:flex;gap:6px}
+.acct button,#import{flex:1;min-height:28px;border:1px solid var(--rule);background:transparent;color:inherit;border-radius:7px;font:inherit;font-size:12px;cursor:pointer}
+.acct button:hover,#import:hover{background:var(--soft)}
+#import{margin:0 12px 6px;flex:none;border-color:color-mix(in srgb,var(--blue) 40%,transparent);color:var(--blue)}
 .none{color:var(--mute);font-size:12.5px;padding:10px}
 /* connections dialog */
 dialog#settings{width:min(600px,94vw);max-height:86vh;border:1px solid var(--rule);border-radius:14px;padding:0;background:var(--bg);color:var(--ink);box-shadow:0 24px 80px rgba(0,0,0,.3)}
@@ -164,8 +174,14 @@ select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blu
   <button id="today" type="button" hidden title="A to-do list for today from your mail, calendar and notes (read-only)">Plan my day</button>
   <button id="conn" type="button" hidden>Connections</button>
   <input id="search" type="search" placeholder="Search chats" aria-label="Search chats">
+  <button id="import" type="button" hidden></button>
   <div id="list"></div>
-  <div class="side-note">Chats are saved in this browser only.</div>
+  <div class="side-note" id="savenote">Chats are saved in this browser only.</div>
+  <div class="acct" id="acct" hidden>
+    <div class="who"><i id="avatar"></i><span id="who"></span></div>
+    <div class="row"><button type="button" id="clearall" title="Delete every chat in this account">Delete all chats</button>
+    <button type="button" id="logout">Log out</button></div>
+  </div>
 </aside>
 <div class="shade" id="shade"></div>
 <dialog id="settings" aria-labelledby="set-h">
@@ -223,10 +239,19 @@ const MAX_CHATS = 100;
 
 // ── saved chats: [{id, title, t, msgs:[{role, content, sources?, meta?, warn?, thought?}]}] ──
 let chats = [];
-try { chats = JSON.parse(store.get('chats') || '[]'); if (!Array.isArray(chats)) chats = []; } catch (e) { chats = []; }
+let ME = null;  // the signed-in account ({user, admin}) or null: then chats stay in this browser (ACCOUNTS=0)
+const browserChats = () => { try { const a = JSON.parse(store.get('chats') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+const signedIn = () => !!(ME && ME.user);
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+  .then(r => { if (r.status === 401) location.replace('/login'); return r; });
 let cur = null;   // the open chat (not saved until the first question)
 let busy = false;
-const save = () => { chats.sort((a, b) => b.t - a.t); chats = chats.slice(0, MAX_CHATS); store.set('chats', JSON.stringify(chats)); };
+const save = c => {  // c: the chat that changed (saved to your account); in-browser mode saves them all
+  chats.sort((a, b) => b.t - a.t); chats = chats.slice(0, MAX_CHATS);
+  if (!signedIn()) { store.set('chats', JSON.stringify(chats)); return; }
+  if (c) post('/api/chats/save', {chat: c}).then(r => { if (!r.ok) $('savenote').textContent = 'Could not save the last chat to your account.'; })
+    .catch(() => { $('savenote').textContent = 'Server not reachable: the last chat was not saved.'; });
+};
 
 function dayLabel(t) {
   const d = new Date(t), now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -258,7 +283,8 @@ $('list').addEventListener('click', e => {
       setTimeout(() => { if (item.isConnected) { item.dataset.sure = ''; e.target.textContent = '×'; e.target.style.width = ''; } }, 3000);
       return;
     }
-    chats = chats.filter(c => c.id !== id); save();
+    chats = chats.filter(c => c.id !== id);
+    if (signedIn()) post('/api/chats/delete', {id}).catch(() => {}); else save();
     if (cur && cur.id === id) openChat(null); else renderList();
     return;
   }
@@ -459,7 +485,7 @@ const SEND_RE = /\b(send|sent|message|msg|dm|tell|ping|write|ask|inform|remind|r
 const postJSON = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}).then(r => r.json());
 function note(chat, box, text, error) {  // a local reply (never sent to the model)
   const m = {role: 'assistant', content: text, local: true}; if (error) m.error = true;
-  box.querySelector('.answer').textContent = text; chat.msgs.push(m); chat.t = Date.now(); save();
+  box.querySelector('.answer').textContent = text; chat.msgs.push(m); chat.t = Date.now(); save(chat);
 }
 async function sendDraft(chat, question) {
   let d; const box = add('bot', 'Checking if this is a message to send…');
@@ -499,7 +525,7 @@ async function ask(question, isToday = false, title = null) {
   }
   const chat = cur;
   add('me', question);
-  chat.msgs.push({role: 'user', content: question}); chat.t = Date.now(); save(); renderList();
+  chat.msgs.push({role: 'user', content: question}); chat.t = Date.now(); save(chat); renderList();
   if (!isToday && SEND_RE.test(question) && await sendDraft(chat, question)) { busy = false; $('send').disabled = false; return; }
   const history = chat.msgs.filter(m => !m.error && !m.local).map(m => ({role: m.role, content: m.content}));
 
@@ -561,14 +587,70 @@ async function ask(question, isToday = false, title = null) {
   if (last && last.done_reason === 'length') m.warn = text && !error ? 'Answer cut off at the length limit (raise CHAT_MAX_TOKENS in .env).'
     : 'The model used its whole budget thinking and never answered. Turn off "think" for a fast answer, or raise THINK_MAX_TOKENS in .env.';
   if (error) m.error = true;  // kept in the chat, never sent back to the model
-  chat.msgs.push(m); chat.t = Date.now(); save();
+  chat.msgs.push(m); chat.t = Date.now(); save(chat);
   if (cur === chat) finish(box, m);
   busy = false; $('send').disabled = false; renderList();
   if (cur === chat) { q.focus(); scrollDown(); }
 }
 
+// ── account: who is signed in, their chats from the server ──
+async function loadChats() {
+  try { const r = await fetch('/api/chats'); if (r.status === 401) return location.replace('/login'); chats = await r.json(); }
+  catch (e) { chats = []; $('savenote').textContent = 'Could not load your chats from the server.'; }
+  if (!Array.isArray(chats)) chats = [];
+  chats.sort((a, b) => b.t - a.t);
+}
+function showImport() {
+  const n = browserChats().length;
+  $('import').hidden = !n;
+  $('import').textContent = `Import ${n} chat${n === 1 ? '' : 's'} saved in this browser`;
+}
+$('import').onclick = async () => {
+  const old = browserChats(); if (!old.length) return;
+  $('import').disabled = true; $('import').textContent = 'Importing…';
+  let added = 0;
+  try {
+    for (let i = 0; i < old.length; i += 10) {  // small batches: the server takes at most 1 MB per request
+      const r = await post('/api/chats/import', {chats: old.slice(i, i + 10)});
+      if (!r.ok) throw new Error();
+      added += (await r.json()).added || 0;
+    }
+    store.set('chats', '[]');  // now in your account: no second copy left in the browser
+    await loadChats(); openChat(null);
+    $('savenote').textContent = `Imported ${added} chat${added === 1 ? '' : 's'} into your account.`;
+  } catch (e) { $('savenote').textContent = 'Import failed: try again.'; }
+  $('import').disabled = false; showImport();
+};
+$('logout').onclick = () => post('/api/logout', {}).finally(() => location.replace('/login'));
+$('clearall').onclick = async e => {
+  const b = e.currentTarget;
+  if (b.dataset.sure !== '1') {  // two clicks: the first one asks
+    b.dataset.sure = '1'; b.textContent = 'Click again to delete all';
+    setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete all chats'; }, 3000);
+    return;
+  }
+  b.dataset.sure = ''; b.textContent = 'Delete all chats';
+  const r = await post('/api/chats/delete', {all: true}).catch(() => null);
+  if (r && r.ok) { chats = []; openChat(null); $('savenote').textContent = 'All chats deleted.'; }
+};
+
+async function start() {
+  try { ME = await (await fetch('/api/me')).json(); } catch (e) { ME = null; }
+  if (ME && ME.accounts && !ME.user) return location.replace('/login');
+  if (signedIn()) {
+    $('acct').hidden = false;
+    $('who').innerHTML = ''; $('who').append(ME.user);
+    if (ME.admin) { const o = document.createElement('small'); o.textContent = ' · owner'; $('who').append(o); }
+    $('avatar').textContent = ME.user.slice(0, 1);
+    $('savenote').textContent = 'Chats are saved to your account on this server.';
+    await loadChats();
+    showImport();
+  } else chats = browserChats();
+  openChat(null);
+}
+
 loadModels().then(warmUp);  // load the chosen model now, not on your first question
-openChat(null);
+start();
 }
 </script>
 </body>

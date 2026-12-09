@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Edge Lab: sign in</title>
+<style>
+@font-face{font-family:"Inter Local";src:local("Inter"),local("Inter Variable"),url(/fonts/InterVariable.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;
+ --bg:light-dark(#f5f5f7,#1c1c1e);--card:light-dark(#ffffff,#2c2c2e);--ink:light-dark(#1d1d1f,#f5f5f7);--mute:light-dark(#6e6e73,#98989d);
+ --rule:light-dark(rgba(0,0,0,.12),rgba(255,255,255,.14));--blue:light-dark(#0071e3,#0a84ff);--red:light-dark(#d70015,#ff453a)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);padding:24px 16px;
+ font:15px/1.5 "Inter Local",-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Ubuntu,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{width:100%;max-width:380px;background:var(--card);border-radius:16px;padding:28px 28px 22px;box-shadow:0 1px 2px rgba(0,0,0,.06),0 12px 32px rgba(0,0,0,.1)}
+.logo{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;margin-bottom:18px}
+.logo i{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#5e5ce6,var(--blue) 55%,#34c3ff)}
+h1{font-size:22px;margin:0 0 4px;letter-spacing:-.02em}
+p.sub{margin:0 0 18px;color:var(--mute);font-size:14px}
+label{display:block;font-size:13px;font-weight:550;margin:12px 0 5px}
+input{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;background:transparent;color:inherit}
+input:focus{outline:2px solid var(--blue);outline-offset:-1px;border-color:transparent}
+small.help{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+button{width:100%;margin-top:20px;font:inherit;font-weight:600;padding:11px;border:0;border-radius:10px;background:var(--blue);color:#fff;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.err{color:var(--red);font-size:13.5px;margin-top:12px;min-height:1em}
+.switch{margin-top:16px;text-align:center;font-size:13.5px;color:var(--mute)}
+.switch a{color:var(--blue);text-decoration:none;font-weight:550;cursor:pointer}
+.switch a:hover{text-decoration:underline}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="logo"><i></i>AI Edge Lab</div>
+  <h1 id="h">Log in</h1>
+  <p class="sub" id="sub">Your chats are saved to your account on this server.</p>
+  <form id="f" novalidate>
+    <label for="u">Username</label>
+    <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32">
+    <small class="help" id="uhelp" hidden>3–32 characters: letters, numbers, dot, dash or underscore.</small>
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200">
+    <small class="help" id="phelp" hidden>At least 8 characters.</small>
+    <div id="again" hidden>
+      <label for="p2">Repeat password</label>
+      <input id="p2" type="password" autocomplete="new-password" maxlength="200">
+    </div>
+    <button id="go" type="submit">Log in</button>
+    <div class="err" id="err" role="alert"></div>
+  </form>
+  <div class="switch" id="sw"></div>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+let mode = 'login', me = {};
+
+function show(m) {
+  mode = m;
+  const up = m === 'signup';
+  $('h').textContent = up ? (me.first ? 'Create the owner account' : 'Create an account') : 'Log in';
+  $('sub').textContent = up && me.first
+    ? 'This first account owns the server: it alone can use Plan my day, notes and Connections.'
+    : 'Your chats are saved to your account on this server.';
+  $('go').textContent = up ? 'Create account' : 'Log in';
+  $('again').hidden = $('uhelp').hidden = $('phelp').hidden = !up;
+  $('p').autocomplete = up ? 'new-password' : 'current-password';
+  $('err').textContent = '';
+  $('sw').innerHTML = me.first ? '' : up ? 'Have an account? <a id="to">Log in</a>'
+    : me.signup ? 'New here? <a id="to">Create an account</a>' : 'New accounts are closed on this server.';
+  const to = $('to'); if (to) to.onclick = () => show(up ? 'login' : 'signup');
+  $('u').focus();
+}
+
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  const username = $('u').value.trim(), password = $('p').value;
+  if (!username || !password) { $('err').textContent = 'Enter a username and password.'; return; }
+  if (mode === 'signup' && password !== $('p2').value) { $('err').textContent = 'The passwords do not match.'; return; }
+  $('go').disabled = true; $('err').textContent = '';
+  try {
+    const r = await fetch('/api/' + mode, {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                           body: JSON.stringify({username, password})});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Something went wrong (' + r.status + ').');
+    location.replace('/');
+  } catch (x) { $('err').textContent = x.message; $('go').disabled = false; }
+};
+
+fetch('/api/me').then(r => r.json()).then(j => {
+  me = j;
+  if (j.user) return location.replace('/');
+  show(j.first ? 'signup' : 'login');
+}).catch(() => show('login'));
+}
+</script>
+</body>
+</html>

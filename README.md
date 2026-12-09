@@ -83,13 +83,15 @@ The questions are saved in `.run/`: you can read and edit them.
 
 | Where | How |
 |---|---|
-| **Browser** | `make start` → http://localhost:8080 → tick **use my docs** |
+| **Browser** | `make start` → http://localhost:8080 → create your account → tick **use my docs** |
+| **Accounts** | everyone signs up and gets their own saved chats (on this server). The **first account is the owner**: only it can use Plan my day, notes, sending and Connections. `SIGNUP=0` closes sign-up |
 | **Phone or other PC** | set `BIND=0.0.0.0` (and a password: `ACCESS_TOKEN`) in `.env` → same Wi-Fi → `http://<this-computer's-IP>:8080` |
 | **Terminal** | `make ask Q="How do we deploy?"` |
 | **ESP32 board** | `BIND=0.0.0.0` in `.env`, then send `{"q": "..."}` to `http://<IP>:8080/ask` ([example](esp32/pi_bridge_client/pi_bridge_client.ino)) |
 | **Internet search** (optional) | tick **use internet** in the chat (only the question is sent) |
 | **Plan my day** (optional) | button in the chat: today's to-do list from your mail, team chat, calendar and notes (read-only, this computer only). Connect them in `.env` or **⚙ Connections**: [guide](GUIDE.md#7b-plan-my-day) |
 | **Send a chat message** (optional) | type `send sam: build is ready` or `ask sam if the PR is merged`: the AI drafts it, **you click Send** |
+| **Online test (free)** | GitHub → **Code → Codespaces → Create codespace**: installs everything and starts the chat (5–10 min the first time). Port 8080 is made public: `https://<codespace>-8080.app.github.dev`, sign-in required. About 60 free hours a month; it sleeps after 30 min idle |
 | **Always-on home server** | Docker, with Home Assistant, Jellyfin and Tailscale: [home-server/README.md](home-server/README.md) |
 
 ## Settings
@@ -102,7 +104,8 @@ Everything is in `.env` (created by `make setup`). The ones you may change:
 | `MODEL` | `qwen3:1.7b` | the AI model (`make fit` sets it) |
 | `PORT` | `8080` | web page port |
 | `BIND` | `127.0.0.1` | `0.0.0.0` lets phones, other PCs and the ESP32 in |
-| `ACCESS_TOKEN` | *(random text)* | password other devices must give (sign-in page / `X-Token` header) |
+| `ACCOUNTS` / `SIGNUP` | `1` / `1` | sign-in with saved chats per account / new accounts allowed |
+| `ACCESS_TOKEN` | *(random text)* | API password for devices without an account (the ESP32: `X-Token` header) |
 | `MIN_FREE_MB` | `700` | RAM always kept free, so the computer never freezes |
 | `WEB_SEARCH` | `wikipedia` | internet search: `wikipedia` or your own `searxng` |
 

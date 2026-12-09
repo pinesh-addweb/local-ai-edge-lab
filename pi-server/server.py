@@ -26,7 +26,7 @@ MODEL = os.environ.get("MODEL", "qwen3:1.7b")
 SYSTEM = os.environ.get("SYSTEM", "You are a voice assistant on a small device. Answer in 1-2 short sentences.")
 PORT = int(os.environ.get("PORT", "8080"))
 from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
-import access  # noqa: E402
+import access, accounts  # noqa: E402
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -47,6 +47,8 @@ MARKET_SITES = ["www.moneycontrol.com", "economictimes.indiatimes.com", "www.liv
 COUNCIL_MODEL = os.environ.get("COUNCIL_MODEL", "")  # empty = the answering model (fast: reuses its prompt cache)
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
+LOGIN_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "login.html")
+OPEN_PATHS = {"/login", "/api/me", "/api/login", "/api/signup", "/api/logout"}  # usable before signing in
 GEN_LOCK = threading.Lock()
 
 
@@ -532,21 +534,106 @@ class H(BaseHTTPRequestHandler):
         return self._send(code, (json.dumps({"error": msg}) + "\n").encode())
 
     def _gate(self):
-        """Host check (DNS rebinding) and, for other devices, the access token. False = already answered."""
-        if not access.host_ok(self.headers.get("Host")):
+        """Host check (DNS rebinding), then who is asking: a signed-in account, an API client with the
+        ACCESS_TOKEN header, or a script on this computer. False = already answered."""
+        self.user = None
+        if not access.host_ok(access.request_host(self.headers)):
             self._err(403, "Unknown host name. Open the chat at http://localhost:%d or this computer's address, "
                            "or add the name to ALLOWED_HOSTS in .env." % PORT)
             return False
-        if self.path == "/login" or access.authorized(self.client_address[0], self.headers):
+        path = self.path.split("?")[0]
+        if path in OPEN_PATHS or path.startswith("/fonts/"):
+            self.user = accounts.session_user(accounts.cookie(self.headers))
             return True
-        if self.command == "GET" and self.path in ("/", "/index.html"):
+        if accounts.ACCOUNTS:
+            self.user = accounts.session_user(accounts.cookie(self.headers))
+            hdr = self.headers.get("X-Token") or (self.headers.get("Authorization") or "")[7:]
+            script = self.local() and not self.headers.get("Origin") and not self.headers.get("Cookie") \
+                and path not in ("/", "/index.html")  # curl, make ask, tests on this computer: no browser
+            if self.user or access.token_ok(hdr) or script:
+                return True
+        elif access.authorized(self.client_address[0], self.headers):
+            return True
+        if self.command == "GET" and path in ("/", "/index.html"):
             self.send_response(303)
             self.send_header("Location", "/login")
             self.send_header("Content-Length", "0")
             self.end_headers()
         else:
-            self._err(401, "Access token needed: open the chat page and sign in, or send the X-Token header.")
+            self._err(401, "Please log in first (open the chat page), or send the X-Token header.")
         return False
+
+    def owner(self):
+        """Plan my day, notes, sending and Connections use this computer's mail and chat accounts: with
+        accounts on, only the owner (the first account) may use them."""
+        return not accounts.ACCOUNTS or bool(self.user and self.user.get("admin"))
+
+    def _json_body(self, raw):
+        try:
+            b = json.loads(raw)
+            return b if isinstance(b, dict) else {}
+        except ValueError:
+            return {}
+
+    def _send_cookie(self, code, obj, cookie):
+        payload = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def me(self):
+        u = self.user
+        return {"accounts": accounts.ACCOUNTS, "user": u["name"] if u else None, "admin": bool(u and u.get("admin")),
+                "signup": accounts.signup_open(), "first": accounts.ACCOUNTS and not accounts.has_users()}
+
+    def account_api(self, raw):
+        """Sign up, log in, log out, password, and the signed-in account's chats."""
+        path = self.path.split("?")[0]
+        if not self.same_site():
+            return self._err(403, "Only the chat page itself may do this.")
+        b = self._json_body(raw)
+        try:
+            if path in ("/api/signup", "/api/login"):
+                if not accounts.ACCOUNTS:
+                    return self._err(404, "Accounts are off (ACCOUNTS=0 in .env).")
+                if path == "/api/signup":
+                    rec = accounts.signup(b.get("username"), b.get("password"))
+                else:
+                    rec = accounts.login(b.get("username"), b.get("password"), self.client_address[0])
+                    if not rec:
+                        return self._err(401, "Wrong username or password.")
+                self.user = rec
+                return self._send_cookie(200, self.me(), accounts.set_cookie(accounts.new_session(rec["name"]),
+                                                                            secure=access.https(self.headers)))
+            if path == "/api/logout":
+                accounts.end_session(accounts.cookie(self.headers))
+                self.user = None
+                return self._send_cookie(200, self.me(), accounts.set_cookie("", 0))
+            if not self.user:
+                return self._err(401, "Please log in first.")
+            if path == "/api/password":
+                accounts.change_password(self.user["name"], b.get("old", ""), b.get("new", ""))
+                return self._send_cookie(200, {"ok": True}, accounts.set_cookie(accounts.new_session(self.user["name"]),
+                                                                               secure=access.https(self.headers)))
+            if path == "/api/chats/save":
+                accounts.save_chat(self.user, b.get("chat"))
+            elif path == "/api/chats/delete":
+                if b.get("all"):
+                    accounts.delete_all_chats(self.user)
+                else:
+                    accounts.delete_chat(self.user, str(b.get("id", "")))
+            elif path == "/api/chats/import":
+                return self._send(200, json.dumps({"ok": True, "added": accounts.import_chats(self.user, b.get("chats"))}).encode())
+            else:
+                return self._err(404, "unknown")
+            return self._send(200, b'{"ok": true}')
+        except PermissionError as e:
+            return self._err(429, str(e))
+        except ValueError as e:
+            return self._err(400, str(e))
 
     def login(self, raw=None):
         msg = ""
@@ -566,8 +653,17 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._gate():
             return
-        if self.path == "/login":
+        if self.path.split("?")[0] == "/login":
+            if accounts.ACCOUNTS:
+                with open(LOGIN_HTML, "rb") as f:
+                    return self._send(200, f.read(), "text/html; charset=utf-8")
             return self.login()
+        if self.path == "/api/me":
+            return self._send(200, json.dumps(self.me()).encode())
+        if self.path == "/api/chats":
+            if not self.user:
+                return self._err(401, "Please log in first.")
+            return self._send(200, json.dumps(accounts.chats(self.user)).encode())
         if self.path in ("/", "/index.html"):
             with open(CHAT_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -587,10 +683,11 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._err(502, str(e))
         if self.path == "/api/today/status":
-            return self._send(200, json.dumps({"configured": today.configured(), "local": self.local(),
-                                               "allowed": (self.local() or TODAY_ALLOW_LAN) and self.same_site()}).encode())
+            own = self.owner()
+            return self._send(200, json.dumps({"configured": today.configured(), "local": self.local() and own,
+                                               "allowed": own and (self.local() or TODAY_ALLOW_LAN) and self.same_site()}).encode())
         if self.path == "/api/settings":
-            if not self.local():
+            if not self.local() or not self.owner():
                 return self._err(403, "Connections can only be changed on this computer.")
             return self._send(200, json.dumps(settings.view()).encode())
         if self.path == "/health":
@@ -604,8 +701,10 @@ class H(BaseHTTPRequestHandler):
         if n is None:
             return self._err(413, f"Request too big (limit {access.MAX_BODY // 1000} KB) or bad Content-Length.")
         raw = self.rfile.read(n) or b"{}"
-        if self.path == "/login":
+        if self.path == "/login" and not accounts.ACCOUNTS:
             return self.login(raw)
+        if self.path in ("/api/signup", "/api/login", "/api/logout", "/api/password") or self.path.startswith("/api/chats/"):
+            return self.account_api(raw)
         if self.path == "/ask":
             try:
                 out, code = {"a": ask(json.loads(raw).get("q", ""))}, 200
@@ -647,8 +746,8 @@ class H(BaseHTTPRequestHandler):
             no_results_note, info = "", {}
             nt = notes.parse(last)
             if nt:  # "note: …" / "show my notes": private, this computer only (like Plan my day)
-                if not ((self.local() or TODAY_ALLOW_LAN) and self.same_site()):
-                    return self._direct("Notes are private, so they work only on the computer running AI Edge Lab "
+                if not ((self.local() or TODAY_ALLOW_LAN) and self.same_site() and self.owner()):
+                    return self._direct("Notes are private: only the owner's account, on the computer running AI Edge Lab "
                                         "(TODAY_ALLOW_LAN=1 in .env allows your network).", [], {"live": "notes"})
                 return self._direct(notes.reply(*nt), [], {"live": "notes"})
             hi = small_talk(last)
@@ -829,7 +928,7 @@ class H(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def local(self):
-        return access.is_local(self.client_address[0])
+        return access.is_local(self.client_address[0], self.headers)
 
     def same_site(self):
         """Only the chat page itself may send: blocks other websites open in your browser from posting here."""
@@ -837,7 +936,7 @@ class H(BaseHTTPRequestHandler):
 
     def send_msg(self, raw, final):
         """Chat message to a person: /api/send/draft understands the request, /api/send sends after your click."""
-        if not self.local() or not self.same_site():
+        if not self.local() or not self.same_site() or not self.owner():
             return self._err(403, "Sending messages only works in the chat page on this computer (http://localhost:8080).")
         try:
             body = json.loads(raw)
@@ -848,7 +947,7 @@ class H(BaseHTTPRequestHandler):
 
     def save_settings(self, raw):
         """Connections window: save one section to .env (live at once), then test it read-only."""
-        if not self.local() or not self.same_site():
+        if not self.local() or not self.same_site() or not self.owner():
             return self._err(403, "Connections can only be changed in the chat page on this computer.")
         try:
             body = json.loads(raw)
@@ -863,6 +962,8 @@ class H(BaseHTTPRequestHandler):
         """To-do list for today from mail / calendar / notes (read-only sources, text-only answer)."""
         if not self.same_site():
             return self._err(403, "Plan my day only answers the chat page itself.")
+        if not self.owner():
+            return self._err(403, "Plan my day reads the owner's mail and chat: only the owner's account can use it.")
         if not (self.local() or TODAY_ALLOW_LAN):
             return self._err(403, "Today reads your mail, so it only works on this computer itself "
                                   "(http://localhost). Set TODAY_ALLOW_LAN=1 in .env to allow other devices.")

@@ -1,0 +1,12 @@
+{
+  // GitHub Codespaces: the whole lab (Ollama + model + chat server) in the cloud, with a public test URL.
+  // Create: repo page → Code → Codespaces → Create codespace. First start takes ~5-10 min (Ollama + model).
+  "name": "AI Edge Lab",
+  "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
+  "forwardPorts": [8080],
+  "portsAttributes": { "8080": { "label": "AI Edge Lab chat", "onAutoForward": "notify" } },
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "postStartCommand": "bash .devcontainer/start.sh"
+}

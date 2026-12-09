@@ -7,13 +7,31 @@ BIND = os.environ.get("BIND", "127.0.0.1")              # 0.0.0.0 = other device
 ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")       # other devices must send it (login page / X-Token header)
 ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
 MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(1_000_000)))
+# Behind a proxy that forwards from localhost (GitHub Codespaces, a tunnel, nginx): nobody is "this computer",
+# and the address people typed comes in X-Forwarded-Host. Requests with forwarding headers are never local anyway.
+BEHIND_PROXY = os.environ.get("BEHIND_PROXY") == "1"
+PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "True-Client-Ip")
 COOKIE = "edge_token"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
 _names = set()
 
 
-def is_local(ip):
-    return ip in LOCAL_IPS
+def is_local(ip, headers=None):
+    """This computer itself: a loopback address that did not come through a proxy."""
+    if BEHIND_PROXY or ip not in LOCAL_IPS:
+        return False
+    return not (headers and any(headers.get(h) for h in PROXY_HEADERS))
+
+
+def request_host(headers):
+    """The address the visitor opened: behind a proxy its X-Forwarded-Host, else the Host header."""
+    if BEHIND_PROXY and headers.get("X-Forwarded-Host"):
+        return headers.get("X-Forwarded-Host").split(",")[0].strip()
+    return headers.get("Host")
+
+
+def https(headers):
+    return BEHIND_PROXY and (headers.get("X-Forwarded-Proto") or "").split(",")[0].strip() == "https"
 
 
 def own_names(refresh=False):
@@ -59,6 +77,8 @@ def host_ok(host):
         return True
     except ValueError:
         pass
+    if any(h.startswith(".") and name.endswith(h) for h in ALLOWED_HOSTS):  # ".example.org": any name under it
+        return True
     return name in ALLOWED_HOSTS or name in own_names() or name in own_names(refresh=True)
 
 
@@ -69,8 +89,9 @@ def same_site(headers):
     if origin is None:
         return True
     o = urllib.parse.urlsplit(origin)
-    return bool(o.hostname) and o.netloc.lower() == (headers.get("Host") or "").strip().lower() and \
-        host_ok(headers.get("Host")) and "application/json" in (headers.get("Content-Type") or "")
+    host = request_host(headers) or ""
+    return bool(o.hostname) and o.netloc.lower() == host.strip().lower() and \
+        host_ok(host) and "application/json" in (headers.get("Content-Type") or "")
 
 
 def _cookie(headers, name):
@@ -87,7 +108,7 @@ def token_ok(given):
 
 def authorized(ip, headers):
     """This computer: always. Others: when no ACCESS_TOKEN is set, or they send it."""
-    if is_local(ip) or not ACCESS_TOKEN:
+    if is_local(ip, headers) or not ACCESS_TOKEN:
         return True
     auth = headers.get("Authorization") or ""
     given = headers.get("X-Token") or (auth[7:] if auth.lower().startswith("bearer ") else "") or _cookie(headers, COOKIE)
