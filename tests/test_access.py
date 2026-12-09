@@ -7,6 +7,21 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pi-server"))
 import access, accounts, server, web  # noqa: E402
 
+# the defaults, whatever this machine's .env says (a codespace sets BEHIND_PROXY=1 and its own host name)
+_DEFAULTS = [mock.patch.object(access, "BEHIND_PROXY", False), mock.patch.object(access, "ALLOWED_HOSTS", set()),
+             mock.patch.object(access, "ACCESS_TOKEN", ""), mock.patch.object(accounts, "ACCOUNTS", True),
+             mock.patch.object(accounts, "SIGNUP", True), mock.patch.object(server, "TODAY_ALLOW_LAN", False)]
+
+
+def setUpModule():
+    for p in _DEFAULTS:
+        p.start()
+
+
+def tearDownModule():
+    for p in _DEFAULTS:
+        p.stop()
+
 
 class AccessRulesTest(unittest.TestCase):
     def test_host_names(self):
