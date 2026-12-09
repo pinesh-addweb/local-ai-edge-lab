@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rag  # noqa: E402  (local file rag.py)
 import web  # noqa: E402  (local file web.py: optional internet search)
 import live  # noqa: E402  (weather, currency, crypto, time: free live data)
+import notes, official  # noqa: E402  (notes to yourself; official version/support facts)
 import send, settings, today  # noqa: E402  (local file today.py: to-do list from mail/calendar/notes)
 
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
@@ -29,9 +30,14 @@ MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages se
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a helpful assistant. Reply in the same language as the user; "
                              "if unclear, reply in English. Be concise and accurate.")
+CHAT_TEMPERATURE = float(os.environ.get("CHAT_TEMPERATURE", "0.2"))  # plain chat (no docs/web): low = steady facts
 THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
 # questions about news, prices, weather, "today"/"latest" use the internet even when its chip is off (0 = only when ticked)
 AUTO_WEB = os.environ.get("AUTO_WEB", "1") == "1"
+# "internet" ticked: after the answer, numbers/versions are checked against the sources and a second model
+# (the council) reviews the answer. COUNCIL=0 turns the model review off (the number check always runs).
+COUNCIL = os.environ.get("COUNCIL", "1") == "1"
+COUNCIL_MODEL = os.environ.get("COUNCIL_MODEL", "")  # empty = the answering model (fast: reuses its prompt cache)
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 GEN_LOCK = threading.Lock()
@@ -138,14 +144,79 @@ def is_follow_up(question):
     return len(question.split()) <= 4 or bool(_FOLLOW_UP.search(words))
 
 
+# ── follow-ups: "and TCS?", "what about its target price?", "and tomorrow?" get the subject of the previous
+#    question filled in (no model, ~0 s), so live data, news and searches know what "it" is ──
+_NEW_SUBJECT = re.compile(r"(?i)^\W*(?:and|what about|how about|same for|also|now|then|ok(?:ay)?,? (?:and|now)|"
+                          r"compare (?:it |this )?(?:with|to)|vs\.?|versus)\s+(?:for\s+)?(?P<name>[^?]{2,40}?)\W*$")
+_PRONOUN = re.compile(r"(?i)\b(it|its|it's|this|that|them|their|same|this stock|this company|the stock|the company|"
+                      r"there|here)\b")
+_TIME_ONLY = re.compile(r"(?i)^\W*(?:and|what about|how about)?\s*(today|tomorrow|tonight|this week(?:end)?|now)\W*$")
+
+
+LIVE_CARD = re.compile(r"52-week range|\(now, \d\d:\d\d local time\)|European Central Bank reference rate|"
+                       r"\*\*Top headlines\*\*|24 h change|this computer's clock")
+
+
+def _prev_question(msgs, depth=0):
+    """The user's previous real question (not a greeting or a note) in this chat, itself resolved when it was a
+    follow-up too ("Canara Bank price" → "its target?" → "and TCS?" still knows it is about stocks)."""
+    users = [i for i, m in enumerate(msgs) if m.get("role") == "user"][:-1]
+    for i in reversed(users[-4:]):
+        q = msgs[i]["content"]
+        if not small_talk(q) and not notes.parse(q):
+            return resolve_follow_up(q, msgs[:i + 1], depth + 1) if depth < 3 else q
+    return ""
+
+
+def resolve_follow_up(q, msgs, depth=0):
+    """Rewrite a follow-up into a full question using the previous one; returns q unchanged otherwise."""
+    prev = _prev_question(msgs, depth)
+    if not prev or len(q) > 120:
+        return q
+    if live.detect(q) and not _PRONOUN.search(q):
+        return q  # already names its own subject ("TCS share price")
+    try:
+        k = live.detect(prev)
+    except Exception:
+        k = None
+    new = _NEW_SUBJECT.match(q)
+    if new and (_PRONOUN.search(new["name"]) or _TIME_ONLY.match(q)):
+        new = None  # "what about its target price?", "and tomorrow?": same subject, not a new one
+    if k and k[0] in ("stock", "weather", "time", "crypto") and k[1]:
+        subject = k[1]
+        if new:  # "and TCS?" → the previous question about TCS
+            name = new["name"].strip()
+            out = re.sub(re.escape(subject), name, prev, count=1, flags=re.I)
+            if out == prev:  # subject came from a shortcut (index alias): ask the same kind of thing
+                out = {"stock": f"{name} stock analysis", "weather": f"weather in {name}", "time": f"time in {name}",
+                       "crypto": f"{name} price"}[k[0]]
+            return out
+        if _TIME_ONLY.match(q) and k[0] == "weather":  # "and tomorrow?"
+            return f"weather in {subject} {_TIME_ONLY.match(q)[1]}"
+        if _PRONOUN.search(q) or len(q.split()) <= 5:  # "what about its target price?"
+            prefix = {"stock": f"{subject} stock", "weather": f"weather in {subject}", "time": f"time in {subject}",
+                      "crypto": subject}[k[0]]
+            return f"{prefix}: {q}"
+        return q
+    if new and len(new["name"].split()) <= 4:  # docs / web: "and React?" after "latest Drupal version?"
+        topic = official.topic_sites(prev) and next((w for w in re.findall(r"[A-Za-z][\w.]+", prev)
+                                                    if official.topic_sites(w)), None)
+        if topic:
+            # "Drupal 11" → "React": the old topic's version number goes too
+            return re.sub(re.escape(topic) + r"(?:\s+\d+(?:\.\d+)*)?", new["name"].strip(), prev, count=1, flags=re.I)
+    return q
+
+
 def as_of(stamp=None):
     """'Tue 8 Dec, 19:40': when the internet data was read (or the live service's own time)."""
     return stamp or time.strftime("%a %d %b, %H:%M").replace(" 0", " ")
 
 
-def build_context(question, use_docs, use_web, auto_web=False):
+def build_context(question, use_docs, use_web, auto_web=False, deep=False):
     """Context from your docs and/or the web. Returns (ctx or None, sources, instructions, info).
-    auto_web: search the internet too when your docs found nothing (info["auto"] then says it did)."""
+    auto_web: search the internet too when your docs found nothing (info["auto"] then says it did).
+    deep ("internet" ticked): official sources first (versions, support dates, the project's own docs site),
+    and the top pages read in full."""
     parts, sources, hits, info = [], [], [], {}
     if use_docs:
         ctx, hits = rag.context(question)
@@ -156,10 +227,38 @@ def build_context(question, use_docs, use_web, auto_web=False):
             sources.append("(your docs: nothing related)" if rag._load() else "(no doc index: run make index)")
     if auto_web and not use_web and not hits:
         use_web = info["auto"] = True
+    n, sites, early, th = len(hits), [], {}, None
+    if use_web and deep and not official.company_name(question):
+        # no company to look up first: search the topic's official sites while the official facts load
+        def search_early():
+            try:
+                early["web"] = web.context(question, start=n + 2, limit=2 if hits else 3, deep=True,
+                                           sites=official.topic_sites(question))
+            except RuntimeError as e:
+                early["error"] = e
+        th = threading.Thread(target=search_early, daemon=True)
+        th.start()
+    if use_web and deep:
+        lines, srcs, sites = official_facts(question)
+        if lines:
+            n += 1
+            hosts = ", ".join(dict.fromkeys(urllib.parse.urlparse(u).hostname.replace("www.", "") for u in srcs))
+            parts.append(f"[{n}] (official: {hosts})\n" + "\n".join(lines))
+            sources += srcs[:1]  # one number for the whole official block
+            info["official"] = srcs
     if use_web:
         try:
             # your docs already matched: 2 web results are enough (each one costs ~3 s of reading on a CPU)
-            wctx, results = web.context(question, start=len(hits) + 1, limit=2 if hits else None)
+            if th:
+                th.join(30)
+                if "error" in early:
+                    raise early["error"]
+                wctx, results = early.get("web") or ("", [])
+                if wctx and n == len(hits):  # no official block after all: number the web results from n + 1
+                    wctx = re.sub(r"(?m)^\[(\d{1,2})\]", lambda m: f"[{int(m[1]) - 1}]", wctx)
+            else:
+                wctx, results = web.context(question, start=n + 1, limit=2 if hits else (3 if deep else None), deep=deep,
+                                            sites=sites)
             info["asof"] = as_of()
             if wctx:
                 parts.append(wctx)
@@ -174,6 +273,37 @@ def build_context(question, use_docs, use_web, auto_web=False):
     if not parts:
         return None, sources, instructions, info
     return now_note() + "\n\n" + "\n\n".join(parts), sources, instructions, info
+
+
+def official_facts(q, company_name=None):
+    """Research mode: (fact lines, sources, official sites to search first) from versions/support data,
+    the topic's official docs sites and, for a company, Wikidata plus the company's own website."""
+    out = {"facts": ([], []), "co": None}
+
+    def facts():
+        try:
+            out["facts"] = official.facts(q)
+        except Exception:
+            pass
+
+    def co():
+        try:
+            name = company_name or official.company_name(q)
+            out["co"] = official.company(name) if name else None
+        except Exception:
+            pass
+    threads = [threading.Thread(target=f, daemon=True) for f in (facts, co)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(15)
+    lines, srcs = list(out["facts"][0]), list(out["facts"][1])
+    sites = official.topic_sites(q)
+    if out["co"]:
+        lines, srcs = out["co"][0] + lines, out["co"][1] + srcs
+        if out["co"][2]:
+            sites = [out["co"][2]] + sites
+    return lines, srcs, sites[:3]
 
 
 def _headlines(q):
@@ -214,6 +344,79 @@ def small_talk(q):
             part = m[1].lower() if m else "morning" if 4 <= h < 12 else "afternoon" if h < 17 else "evening"
             return reply.format(hello=f"Good {part}" if m or 4 <= h else "Hello")
     return None
+
+
+RESEARCH_INSTRUCTIONS = (" The [official] extract is the source of truth for versions, release and support dates: "
+                         "use it over web pages. For code, follow the official documentation in the CONTEXT and the "
+                         "project's coding standards, name the version it is for, and do not use APIs the CONTEXT marks "
+                         "as deprecated or removed.")
+CODE_MAX_TOKENS = int(os.environ.get("CODE_MAX_TOKENS", "700"))
+_NUM = re.compile(r"(?<![\w.\[])(\d[\d,]*(?:\.\d+)*)(?![\w\]])")
+
+
+def check_numbers(answer, ctx):
+    """Every version / number / date in the answer (outside code blocks and [n] citations) must appear in the
+    sources. Returns {"checked": n, "missing": [...]} — instant, no model."""
+    prose = re.sub(r"(?s)```.*?```|`[^`]*`", " ", answer)
+    norm = lambda x: x.replace(",", "")
+    hay = norm(ctx)
+    found = [m for m in _NUM.findall(prose) if len(norm(m)) >= 2 or "." in m]
+    found = list(dict.fromkeys(m.rstrip(".,") for m in found))
+    missing = [m for m in found if norm(m) not in hay]
+    cites = {int(c) for c in re.findall(r"\[(\d{1,2})\]", answer)}
+    known = {int(c) for c in re.findall(r"(?m)^\[(\d{1,2})\]", ctx)}
+    return {"checked": len(found), "missing": missing[:8], "bad_cites": sorted(cites - known) if known else []}
+
+
+def council_model(answer_model):
+    """The reviewer: COUNCIL_MODEL if set, installed and fits in RAM, else the answering model itself."""
+    for m in dict.fromkeys([x for x in (COUNCIL_MODEL, answer_model) if x]):
+        try:
+            if not ram_check(m):
+                return m
+        except Exception:
+            pass
+    return None
+
+
+COUNCIL_ASK = ("Fact check of your answer. CLAIM: {claim}\nIs every number, version, name and fact in this CLAIM "
+               "stated in the CONTEXT above (or a direct calculation from it)? Judge only from the CONTEXT. "
+               "Reply only with JSON: {{\"supported\": true}} or {{\"supported\": false}}.")
+COUNCIL_CLAIMS = int(os.environ.get("COUNCIL_CLAIMS", "4"))
+
+
+def claims(answer, n=COUNCIL_CLAIMS):
+    """The sentences of an answer worth checking: facts, not code, greetings or the disclaimer."""
+    prose = re.sub(r"(?s)```.*?```", " ", answer)
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9*\-])|\n+", prose):
+        sent = sent.strip(" -*•")
+        if len(sent) >= 30 and not re.search(r"(?i)not financial advice|i couldn't find|i don't find", sent):
+            out.append(sent[:400])
+    return out[:n]
+
+
+def council_review(answer, messages, model, options=None):
+    """Second look at each claim of the answer, as a follow-up question in the same conversation: the model has
+    just read the CONTEXT, so Ollama reuses it from its prompt cache and each check costs only a few seconds.
+    COUNCIL_MODEL set to another model asks that one instead (it must read the context again: much slower).
+    Returns {"model", "verdict", "checked", "issues"} or with "error"."""
+    issues, checked = [], 0
+    opts = {k: v for k, v in (options or {}).items() if k in ("num_ctx",)}
+    opts.update({"temperature": 0, "num_predict": 12})
+    try:
+        for claim in claims(answer):
+            msgs = list(messages) + [{"role": "assistant", "content": answer},
+                                     {"role": "user", "content": COUNCIL_ASK.format(claim=claim)}]
+            with with_think_fallback({"model": model, "stream": False, "think": False, "format": "json",
+                                      "keep_alive": rag.KEEP_ALIVE, "messages": msgs, "options": opts}) as r:
+                reply = json.load(r)["message"]["content"]
+            checked += 1
+            if re.search(r'(?i)"supported"\s*:\s*false', reply):
+                issues.append(re.sub(r"\s*\[\d{1,2}\]", "", claim))
+        return {"model": model, "verdict": "issues" if issues else "ok", "checked": checked, "issues": issues}
+    except Exception as e:
+        return {"model": model, "error": str(e)[:150], "checked": checked, "issues": issues}
 
 
 def live_answer(q, use_web):
@@ -266,7 +469,7 @@ def warm(model=None, web=False):
             try:
                 if ram_check(model):
                     return
-                msgs = rag.build_messages("ping", "(none)", (), rag.WEB_INSTRUCTIONS if web else rag.INSTRUCTIONS)
+                msgs = rag.build_messages("ping", "(none)", (), rag.WEB_INSTRUCTIONS + RESEARCH_INSTRUCTIONS if web else rag.INSTRUCTIONS)
                 with ollama("/api/chat", {"model": model, "stream": False, "think": False, "keep_alive": rag.KEEP_ALIVE,
                                           "messages": msgs, "options": {"num_predict": 1}}, timeout=300) as r:
                     r.read()
@@ -343,7 +546,7 @@ class H(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def chat(self, raw):
-        sources = None
+        sources, check_ctx, card, council = None, None, "", False
         try:
             body = json.loads(raw)
             body.setdefault("keep_alive", rag.KEEP_ALIVE)
@@ -353,12 +556,21 @@ class H(BaseHTTPRequestHandler):
             last = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
             use_docs, use_web = body.pop("rag", False), body.pop("web", False)
             no_results_note, info = "", {}
+            nt = notes.parse(last)
+            if nt:  # "note: …" / "show my notes": private, this computer only (like Plan my day)
+                if not ((self.local() or TODAY_ALLOW_LAN) and self.same_site()):
+                    return self._direct("Notes are private, so they work only on the computer running AI Edge Lab "
+                                        "(TODAY_ALLOW_LAN=1 in .env allows your network).", [], {"live": "notes"})
+                return self._direct(notes.reply(*nt), [], {"live": "notes"})
             hi = small_talk(last)
             if hi:
                 return self._direct(hi, [], {"live": "greeting"})
+            asked, last = last, resolve_follow_up(last, msgs)
+            understood = {"understood": last} if last != asked else {}
             lv = live_answer(last, use_web)
             if lv and lv.get("source"):
                 info = {"asof": as_of(lv.get("asof")), "auto": not use_web, "live": lv["kind"]}
+            info.update(understood)
             if lv and not lv.get("think"):  # exact numbers straight from the service: no model needed, ~1 s
                 return self._direct(lv["answer"], [lv["source"]] if lv.get("source") else [], info)
             news = [] if lv or not (use_web or AUTO_WEB) else _headlines(last)
@@ -367,16 +579,49 @@ class H(BaseHTTPRequestHandler):
                     f"{i}. {r['title']} — {urllib.parse.urlparse(r['url']).hostname.replace('www.', '')} [{i}]"
                     for i, r in enumerate(news, 1)]
                 return self._direct("\n".join(lines), [r["url"] for r in news],
-                                    {"asof": as_of(), "auto": not use_web, "live": "news"})
+                                    {"asof": as_of(), "auto": not use_web, "live": "news", **understood})
             if lv:  # "should I take an umbrella?": the model reasons over the live numbers
+                check_ctx = use_web  # "internet" ticked: fact check + council as for web answers (set below)
                 sources, use_docs, use_web = [lv["source"]] if lv.get("source") else [], False, False
                 ctx = now_note() + f"\n\n[1] (live {lv['kind']} data)\n" + lv["facts"]
-                body["messages"] = rag.build_messages(last, ctx, [], rag.WEB_INSTRUCTIONS)
+                if check_ctx and lv["kind"] == "stock":  # research: the company's own facts and this week's news too
+                    lines, srcs, sites = official_facts(last, company_name=lv.get("name"))
+                    if lines:
+                        ctx += "\n\n[2] (official: company facts)\n" + "\n".join(lines)
+                        sources += srcs[:1]
+                    try:
+                        wctx, results = web.context(f"{lv.get('name') or last} news this week", start=2 + bool(lines),
+                                                    limit=3, deep=True, sites=sites[:1])
+                        if wctx:
+                            ctx += "\n\n" + wctx
+                            sources += [r["url"] for r in results if r["snippet"]]
+                    except RuntimeError:
+                        pass
+                extra = (" The user already sees all numbers of [1] in a card above your answer, including the "
+                         "technical signal. In 3-5 short sentences: state the technical signal (BUY / HOLD / SELL) and its "
+                         "main reasons, the upside target and stop-loss levels, and what the news in the CONTEXT adds. "
+                         "Quote numbers exactly as written. Name an analyst target only if the CONTEXT names one, with its "
+                         "source. End with one line: Note: technical analysis of price data, not financial advice.") if lv["kind"] == "stock" else ""
+                body["messages"] = rag.build_messages(last, ctx, [], rag.WEB_INSTRUCTIONS + extra)
+                council = bool(check_ctx)  # the council only in research mode ("internet" ticked)
+                if lv["kind"] == "stock":  # exact data card first; the instant number / level checks always run
+                    card, check_ctx = lv["answer"] + "\n\n", ctx
+                    opts["num_predict"] = min(opts.get("num_predict", 200), 220)
+                else:
+                    check_ctx = ctx if check_ctx else None
                 for k, v in rag.GEN_OPTIONS.items():
                     opts.setdefault(k, v)
             elif use_docs or use_web or (AUTO_WEB and web.needs_web(last)):  # docs / internet: matching extracts as context
-                ctx, sources, instructions, info = build_context(last, use_docs, use_web, auto_web=AUTO_WEB and web.needs_web(last))
+                deep = bool(use_web)  # ticked by you: research mode (an automatic search stays quick)
+                ctx, sources, instructions, info = build_context(last, use_docs, use_web, deep=deep,
+                                                                 auto_web=AUTO_WEB and web.needs_web(last))
                 use_web = use_web or info.get("auto", False)
+                info.update(understood)
+                if deep and ctx:
+                    check_ctx = ctx
+                    instructions += RESEARCH_INSTRUCTIONS
+                    if official.CODEISH.search(last):
+                        opts["num_predict"] = max(opts.get("num_predict", 0), CODE_MAX_TOKENS)
                 if ctx:
                     # previous Q+A pair only for follow-ups ("and what about it?"): unrelated old turns
                     # confuse small models and cost prompt time on every question
@@ -388,14 +633,21 @@ class H(BaseHTTPRequestHandler):
                             opts.setdefault(k, v)
                     if use_web:
                         opts["num_predict"] = max(opts.get("num_predict", 0), 250)
+                        if check_ctx and official.CODEISH.search(last):
+                            opts["num_predict"] = max(opts["num_predict"], CODE_MAX_TOKENS)
                 else:  # nothing relevant found: answer from the model's own knowledge, and say so
                     sources.append("nothing relevant found: answered without documents/web")
                     no_results_note = (" A web search found nothing relevant to this question. Answer only if you are "
                                        "sure; otherwise say you could not find it. Never invent names, dates or numbers.")
                     use_docs = use_web = False
             if not (use_docs or use_web or lv):
+                opts.setdefault("temperature", CHAT_TEMPERATURE)  # low: the same question gets the same facts
                 system = [m for m in msgs if m["role"] == "system"][:1] or [{"role": "system", "content": CHAT_SYSTEM}]
                 recent = [dict(m) for m in msgs if m["role"] != "system"][-MAX_HISTORY:]
+                for m in recent:  # live data cards: the model must not copy their format with invented numbers
+                    if m["role"] == "assistant" and LIVE_CARD.search(m["content"]):
+                        m["content"] = ("(A live data card from a live service was shown here. Its numbers are not "
+                                        "repeated; never invent live prices, rates or weather.)")
                 if recent and recent[-1]["role"] == "user":  # date/time at the end keeps the prompt cache valid
                     recent[-1]["content"] += "\n\n(" + now_note() + no_results_note + ")"
                 body["messages"] = system + recent
@@ -412,6 +664,8 @@ class H(BaseHTTPRequestHandler):
         if sources is not None:
             self.wfile.write((json.dumps({"sources": sources, **info}) + "\n").encode())
             self.wfile.flush()
+        if card:  # exact numbers from code, shown before the model's explanation
+            self._line({"message": {"role": "assistant", "content": card}, "done": False})
         with GEN_LOCK:  # one generation at a time on small hardware
             try:
                 r = with_think_fallback(body)
@@ -419,13 +673,44 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write((json.dumps({"error": str(e), "done": True}) + "\n").encode())
                 return
             _warm["model"], _warm["want"] = None, None  # this question loaded the model: no warm-up needed
+            answer = []
             with r:
                 for line in r:  # stream tokens to the browser as they arrive
+                    if check_ctx:
+                        try:
+                            answer.append(json.loads(line).get("message", {}).get("content", ""))
+                        except ValueError:
+                            pass
                     try:
                         self.wfile.write(line)
                         self.wfile.flush()
                     except (BrokenPipeError, ConnectionResetError):
-                        break  # browser closed: stop generating
+                        return  # browser closed: stop generating
+            if check_ctx and "".join(answer).strip():
+                self._fact_check("".join(answer), check_ctx, body.get("model", MODEL),
+                                 lv.get("levels") if lv and lv.get("kind") == "stock" else None, body,
+                                 council=council or not lv)
+
+    def _line(self, obj):
+        self.wfile.write((json.dumps(obj) + "\n").encode())
+        self.wfile.flush()
+
+    def _fact_check(self, answer, ctx, model, levels=None, body=None, council=True):
+        """After a research answer: numbers/versions vs the sources and stock logic (instant), then the council."""
+        try:
+            result = check_numbers(answer, ctx)
+            if levels:
+                result["wrong"] = live.check_levels(answer, levels)
+            self._line({"factcheck": result})
+            if COUNCIL and council:
+                reviewer = council_model(model)
+                if reviewer:
+                    self._line({"status": f"Fact-checking each claim ({reviewer})…"})
+                    result["council"] = council_review(answer, (body or {}).get("messages", []), reviewer,
+                                                       (body or {}).get("options"))
+                    self._line({"factcheck": result})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def _direct(self, text, sources, info):
         """An answer that needs no model (live data): same stream format the page reads."""

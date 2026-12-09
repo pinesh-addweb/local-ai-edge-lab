@@ -50,13 +50,24 @@ def wikipedia(q, n):
     return parse_wikipedia(json.loads(_get(f"https://{WEB_LANG}.wikipedia.org/w/api.php?{params}")))[:n]
 
 
+# engines for normal web search. Google / DuckDuckGo often block a home server with CAPTCHAs or "too many requests";
+# Brave, Bing and Yahoo answer reliably. When a search comes back empty, the backup set is tried.
+WEB_ENGINES = os.environ.get("WEB_ENGINES", "brave,bing,yahoo,google,duckduckgo")
+WEB_ENGINES_BACKUP = os.environ.get("WEB_ENGINES_BACKUP", "brave,bing,yahoo,mojeek,startpage,qwant")
+
+
 def searxng(q, n, news=False, time_range=None):
     params = {"q": q, "format": "json", "language": WEB_LANG}
     if news:
         params["categories"] = "news"   # news engines: current headlines with dates
+    elif WEB_ENGINES:
+        params["engines"] = WEB_ENGINES
     if time_range:
         params["time_range"] = time_range  # day / week / month / year: only pages from that period
     data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode(params)))
+    if not data.get("results") and not news and WEB_ENGINES_BACKUP and params.get("engines") != WEB_ENGINES_BACKUP:
+        params["engines"] = WEB_ENGINES_BACKUP  # the usual engines are blocking us right now
+        data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode(params)))
     return [{"title": r.get("title", ""), "url": r.get("url", ""),
              "snippet": ((r.get("publishedDate") or "")[:10] + " " if news and r.get("publishedDate") else "")
              + r.get("content", "")} for r in data.get("results", [])][:n]
@@ -66,6 +77,13 @@ PROVIDERS = {"wikipedia": wikipedia, "searxng": searxng}
 
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def fetch_page(url, chars=20000):
+    """Readable text of a whole page (scripts/styles/menus dropped)."""
+    from rag import _html_to_text
+    html = re.sub(r"(?is)<(nav|footer|header|aside|form|script|style)\b.*?</\1>", " ", _get(url))
+    return _html_to_text(html)[:chars]
 
 
 def fetch_text(url):
@@ -203,9 +221,49 @@ def headlines(q, n=5):
     return out[:n]
 
 
-def context(q, start=1, limit=None):
+DEEP_PAGES = int(os.environ.get("WEB_DEEP_PAGES", "2"))       # "internet" ticked: pages read in full
+DEEP_CHARS = int(os.environ.get("WEB_DEEP_CHARS", "600"))     # chars kept per page read in full
+
+
+_JUNK = re.compile(r"(?i)cookie|web beacons|skip to (main )?content|breadcrumb|sign in|log in|subscribe|newsletter|"
+                   r"privacy policy|all rights reserved|accept|do not track")
+
+
+def best_passages(q, text, n=DEEP_CHARS if "DEEP_CHARS" in globals() else 900):
+    """The sentences of a page that best match the question (in page order), up to n chars: no menus or banners."""
+    from rag import _stems
+    qs = _stems(q)
+    sents = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\s+#+\s+", text) if 25 <= len(x.strip()) <= 600]
+    scored = sorted(((len(qs & _stems(x)) - (2 if _JUNK.search(x) else 0), i) for i, x in enumerate(sents)), reverse=True)
+    keep, size = [], 0
+    for score, i in scored:
+        if score <= 0 or size > n:
+            break
+        keep.append(i); size += len(sents[i]) + 1
+    return " ".join(sents[i] for i in sorted(keep))[:n + 200]
+
+
+def _read_pages(results, n, q=""):
+    """Replace the snippets of the top n results with the best-matching text of the pages (in parallel)."""
+    import threading
+    def run(r):
+        try:
+            text = best_passages(q, fetch_page(r["url"])) if q else fetch_text(r["url"])
+            if len(text) > len(r["snippet"]):
+                r["snippet"], r["read"] = text, True
+        except Exception:
+            pass
+    threads = [threading.Thread(target=run, args=(r,), daemon=True) for r in results[:n]]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(TIMEOUT + 2)
+
+
+def context(q, start=1, limit=None, deep=False, site=None, sites=()):
     """Numbered web context block (numbering continues after doc chunks) + result list.
-    Off-topic results are dropped: they only confuse a small model."""
+    Off-topic results are dropped: they only confuse a small model.
+    deep: also read the top pages in full; site: search that official site first (e.g. drupal.org)."""
     news, tr = is_news(q), recency(q)
     q = clean_query(q)
     if news:  # headlines rarely repeat the question's words ("hot", "top 5"): search the topic, keep recent ones
@@ -214,9 +272,23 @@ def context(q, start=1, limit=None):
         results = [r for r in search(q, time_range=tr) if relevance(q, r) >= WEB_MIN_MATCH]
         if not results and tr:  # nothing that recent: older pages, marked so the answer can say so
             results = [dict(r, older=True) for r in search(q) if relevance(q, r) >= WEB_MIN_MATCH]
+        sites = [x for x in ([site] if site else []) + list(sites) if x]
+        if sites:  # official sites first (one search for all of them), then the rest of the web
+            try:
+                own = [dict(r, official=True) for r in search(q + " (" + " OR ".join(f"site:{x}" for x in sites[:3]) + ")",
+                                                              time_range=tr if tr in ("day", "week") and not deep else None)
+                       if relevance(q, r) >= WEB_MIN_MATCH * 0.75 and any(x in r["url"] for x in sites)]
+            except RuntimeError:
+                own = []
+            urls = {r["url"] for r in own}
+            results = own[:3] + [r for r in results if r["url"] not in urls]
     # no URLs in the prompt (shown to you as sources instead): they cost many tokens and help a small model nothing
     results = [r for r in results if r["snippet"]][:limit or None]
-    parts = [f"[{start + i}] (web: {r['title'][:80]})\n{_cut(r['snippet'])}" for i, r in enumerate(results)]
+    if deep:
+        results = [dict(r) for r in results]
+        _read_pages(results, DEEP_PAGES, q)
+    parts = [f"[{start + i}] ({'official docs' if r.get('official') else 'web'}: {r['title'][:80]})\n"
+             f"{_cut(r['snippet'], DEEP_CHARS if r.get('read') else SNIPPET_CHARS)}" for i, r in enumerate(results)]
     return "\n\n".join(parts), results
 
 

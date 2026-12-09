@@ -5,6 +5,7 @@ Free services, no API keys (stdlib only). Only what is needed goes out: a city n
   weather / time in a city   Open-Meteo        https://open-meteo.com
   currency rates             Frankfurter (ECB) https://frankfurter.dev   (working days, updated ~16:00 CET)
   crypto prices              CoinGecko         https://www.coingecko.com
+  stock / index prices       Yahoo Finance     https://finance.yahoo.com (delayed up to ~15 min on some exchanges)
   date / time here           this computer's clock (nothing sent)
 
   LIVE_CITY=Pune          city for "weather today" when the question names none
@@ -71,7 +72,34 @@ TIME_IN = re.compile(r"(?i)\b(?:what(?:'s| is)? the (?:current |local )?time|wha
                      r"time now|time right now)\s*(?:now\s+)?(?:in|at)\s+(?P<place>[^?.!,]+)")
 # a question that needs thinking about the numbers ("should I take an umbrella?") goes to the model
 THINK = re.compile(r"(?i)\b(should|shall|need|good|bad|enough|better|worse|why|compare|plan|suggest|advice|"
-                   r"recommend|wear|carry|safe|go out|trip|travel)\b")
+                   r"recommend|wear|carry|safe|go out|trip|travel|anal\w*|trend|outlook|buy|sell|hold|invest\w*|"
+                   r"forecast|predict\w*|future|risk\w*|target\w*|levels?|support|resistance|chart\w*|chatr)\b")
+STOCK = re.compile(r"(?i)\b(stocks?|shares?|share price|stock price|equity|ticker|nse|bse|nasdaq|nyse|sensex|nifty|"
+                   r"dow jones|s&p ?500|market cap)\b")
+INDICES = {"sensex": "^BSESN", "nifty": "^NSEI", "nifty 50": "^NSEI", "bank nifty": "^NSEBANK", "dow jones": "^DJI",
+           "dow": "^DJI", "s&p 500": "^GSPC", "s&p500": "^GSPC", "nasdaq": "^IXIC"}
+_STOCK_STOP = re.compile(r"(?i)\b(what(?:'s| is| are)?|how(?:'s| is)?|the|of|for|in|on|today'?s?|todays|now|current|"
+                         r"currently|live|latest|price|prices|stock|stocks|share|shares|equity|ticker|nse|bse|nyse|"
+                         r"quote|value|rate|analysis|analy[sz]e|trend|outlook|performance|please|tell me|check|give|me|"
+                         r"and|should i|buy|sell|hold|invest(?:ing|ment)?|is it|good|a|an|market cap|doing|real ?time|"
+                         r"let|know|about|tell|show|give|target(?:s| price)?|charts?|chatr|graph|data|based|technicals?|"
+                         r"fundamentals?|levels?|support|resistance|forecast|prediction|predict|view|report|review|update|"
+                         r"info|information|details|anal\w*|anal\w*sis|with|from|using|new|my|your|pls|kindly|"
+                         r"some|any|can you|could you|would you|i want|want|need|to|do|does|will|be|go|up|down|next|"
+                         r"short term|long term|week|month|year|i|you|it|this|that|its|their|please)\b")
+# words that start a sentence or are market words, never a company name
+_NOT_NAME = {"let", "me", "know", "tell", "give", "show", "what", "how", "is", "are", "should", "i", "please", "can", "could",
+             "the", "nse", "bse", "nyse", "nasdaq", "check", "share", "shares", "stock", "stocks", "price", "target", "analysis"}
+
+
+def stock_name(q):
+    """'let me know about Canara Bank stocks analiysis and target price' → 'Canara Bank'."""
+    runs = re.findall(r"\b[A-Z][\w&.\-]*(?:\s+(?:(?:of|and|&|de|the)\s+)?[A-Z][\w&.\-]*)*", q)
+    runs = [" ".join(w for w in r.split() if w.lower() not in _NOT_NAME) for r in runs]
+    runs = [r for r in runs if len(r) >= 2]
+    if runs:
+        return max(runs, key=len)
+    return re.sub(r"\s+", " ", _STOCK_STOP.sub(" ", re.sub(r"[^\w\s&.\-]", " ", q))).strip(" .-")
 _STOP = re.compile(r"(?i)\b(what(?:'s| is| will| was)?|how(?:'s| is)?|is it|will it|the|weather|temperature|forecast|"
                    r"like|today'?s?|todays|tonight|tomorrow|now|right now|currently|current|this week|this weekend|"
                    r"week|weekend|going to|rain(?:ing|y)?|humidity|umbrella|snow(?:ing)?|hot|cold|warm|sunny|cloudy|"
@@ -173,6 +201,147 @@ def crypto(coin, mine):
             "source": f"https://www.coingecko.com/en/coins/{coin}", "asof": at}
 
 
+def _symbol(name):
+    """'reliance' → 'RELIANCE.NS' (Yahoo search; an exchange in your currency first)."""
+    key = name.lower().strip()
+    if key in INDICES:
+        return INDICES[key]
+    words = name.split()
+    # the whole name first, then shorter word groups ("Canara Bank target" → "Canara Bank" → "Canara")
+    tries = [name] + [" ".join(words[i:i + n]) for n in (2, 1) for i in range(len(words) - n + 1)
+                      if n < len(words) and all(len(w) >= 3 for w in words[i:i + n])]
+    quotes = []
+    for t in list(dict.fromkeys(tries))[:5]:
+        quotes = _cached("https://query2.finance.yahoo.com/v1/finance/search?" + urllib.parse.urlencode(
+            {"q": t, "quotesCount": 6, "newsCount": 0}), 86400).get("quotes", [])
+        quotes = [q for q in quotes if q.get("quoteType") in ("EQUITY", "ETF", "INDEX", "MUTUALFUND") and q.get("symbol")]
+        if quotes:
+            break
+    if not quotes:
+        return None
+    home = {"INR": ("NSI", "BSE")}.get(os.environ.get("LIVE_CURRENCY", "").upper(), ())
+    return next((q["symbol"] for q in quotes if q.get("exchange") in home), quotes[0]["symbol"])
+
+
+def _ema(values, n):
+    k, out = 2 / (n + 1), []
+    for v in values:
+        out.append(v if not out else v * k + out[-1] * (1 - k))
+    return out
+
+
+def rsi(closes, n=14):
+    """Relative Strength Index (Wilder): above 70 overbought, below 30 oversold."""
+    if len(closes) <= n:
+        return None
+    gains = [max(b - a, 0) for a, b in zip(closes, closes[1:])]
+    losses = [max(a - b, 0) for a, b in zip(closes, closes[1:])]
+    g, l = sum(gains[:n]) / n, sum(losses[:n]) / n
+    for gi, li in zip(gains[n:], losses[n:]):
+        g, l = (g * (n - 1) + gi) / n, (l * (n - 1) + li) / n
+    return 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+
+
+def signal(price, closes, s50, s200, ret_1m, resistances, supports):
+    """Rule-based technical signal: six standard checks, each +1 (bullish) or -1 (bearish), RSI 0 when neutral.
+    Score >= +3 BUY, <= -3 SELL, else HOLD. Target = next resistance above the price, stop-loss = next support below."""
+    if not (price and s50 and s200 and len(closes) >= 35):
+        return None
+    r = rsi(closes)
+    macd = [a - b for a, b in zip(_ema(closes, 12), _ema(closes, 26))]
+    hist = macd[-1] - _ema(macd, 9)[-1]
+    checks = [(price > s50, "price above 50-day average", "price below 50-day average"),
+              (price > s200, "price above 200-day average", "price below 200-day average"),
+              (s50 > s200, "50-day above 200-day (uptrend)", "50-day below 200-day (downtrend)"),
+              (hist > 0, "MACD momentum positive", "MACD momentum negative"),
+              ((ret_1m or 0) > 0, f"1-month return {ret_1m:+.1f}%" if ret_1m is not None else "1-month return up",
+               f"1-month return {ret_1m:+.1f}%" if ret_1m is not None else "1-month return down")]
+    score = sum(1 if ok else -1 for ok, _, _ in checks)
+    why = [yes if ok else no for ok, yes, no in checks]
+    if r is not None:
+        if r < 30:
+            score, why = score + 1, why + [f"RSI {r:.0f} oversold (bounce likely)"]
+        elif r > 70:
+            score, why = score - 1, why + [f"RSI {r:.0f} overbought (pullback likely)"]
+        else:
+            why.append(f"RSI {r:.0f} neutral")
+    verdict = "BUY" if score >= 3 else "SELL" if score <= -3 else "HOLD"
+    up = min((v for v in resistances if v > price * 1.002), default=None)
+    down = max((v for v in supports if v < price * 0.998), default=None)
+    line = (f"- Technical signal: **{verdict}** (score {score:+d} of ±6): " + ", ".join(why)
+            + (f". Upside target {_num(up)} ({_pct(up, price):+.1f}%)" if up else "")
+            + (f", stop-loss {_num(down)} ({_pct(down, price):+.1f}%)" if down else "") + ".")
+    return {"verdict": verdict, "score": score, "target": up, "stop": down, "rsi": r, "line": line}
+
+
+def _pct(a, b):
+    return (a / b - 1) * 100 if a and b else None
+
+
+def stock(name):
+    sym = _symbol(name)
+    if not sym:
+        return None  # not a stock we can find: answer normally (web search) instead of a dead end
+    d = _cached(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(sym)}?range=1y&interval=1d", 120)
+    res = d["chart"]["result"][0]
+    m = res["meta"]
+    qd = res["indicators"]["quote"][0]
+    bars = [(t, c) for t, c in zip(res.get("timestamp", []), qd.get("close", [])) if c]
+    highs = [h for h in qd.get("high", []) if h]
+    lows = [x for x in qd.get("low", []) if x]
+    closes = [c for _, c in bars]
+    price, prev, cur = m.get("regularMarketPrice"), m.get("chartPreviousClose"), m.get("currency", "")
+    if len(bars) >= 2:  # yesterday's close: the bar before today's (today's bar moves with the price)
+        off = m.get("gmtoffset", 0)
+        day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t + off))
+        prev = bars[-2][1] if day(bars[-1][0]) == day(m.get("regularMarketTime", 0)) else bars[-1][1]
+    sma = lambda n: sum(closes[-n:]) / n if len(closes) >= n else None
+    ret = lambda n: _pct(price, closes[-n - 1]) if len(closes) > n else None
+    daily = [_pct(b, a) for a, b in zip(closes[-31:-1], closes[-30:])]
+    vol = (sum(x * x for x in daily) / len(daily)) ** 0.5 * (252 ** 0.5) if daily else None
+    hi, lo = m.get("fiftyTwoWeekHigh") or max(closes), m.get("fiftyTwoWeekLow") or min(closes)
+    at = time.strftime("%Y-%m-%d %H:%M", time.localtime(m.get("regularMarketTime", time.time())))
+    title = m.get("longName") or m.get("shortName") or sym
+    ch = _pct(price, prev)
+    lines = [f"**{title} ({sym}): {_num(price)} {cur}**" + (f" ({ch:+.2f}% today)" if ch is not None else "")]
+    lines.append(f"- 52-week range: {_num(lo)} – {_num(hi)} {cur}; now {(_pct(price, hi) or 0):+.1f}% from the high")
+    trend = [f"{lbl} {r:+.1f}%" for lbl, r in (("1 month", ret(21)), ("6 months", ret(126)), ("1 year", ret(len(closes) - 1)))
+             if r is not None]
+    if trend:
+        lines.append("- Returns: " + ", ".join(trend))
+    s50, s200 = sma(50), sma(200)
+    if s50 and s200:
+        pos = "above" if price > s50 else "below"
+        cross = "50-day above 200-day (uptrend signal)" if s50 > s200 else "50-day below 200-day (downtrend signal)"
+        lines.append(f"- Moving averages: 50-day {_num(s50)}, 200-day {_num(s200)}; price is {pos} the 50-day; {cross}")
+    if vol:
+        lines.append(f"- Volatility (last 30 days, yearly rate): {vol:.0f}%")
+    if len(highs) >= 21 and len(lows) >= 21 and len(closes) >= 2:
+        # classic pivot points from the last full day + recent swing highs / lows: the levels chart readers use
+        h, l, c = highs[-2], lows[-2], closes[-2]
+        pivot = (h + l + c) / 3
+        r1, s1, r2, s2 = 2 * pivot - l, 2 * pivot - h, pivot + (h - l), pivot - (h - l)
+        hi20, lo20 = max(highs[-20:]), min(lows[-20:])
+        lines.append(f"- Chart levels: resistance {_num(r1)} (R1), {_num(r2)} (R2), 20-day high {_num(hi20)}, 52-week high {_num(hi)}; "
+                     f"support {_num(s1)} (S1), {_num(s2)} (S2), 20-day low {_num(lo20)}, 52-week low {_num(lo)}")
+        levels_extra = {"20-day high": hi20, "20-day low": lo20, "r1": r1, "r2": r2, "s1": s1, "s2": s2}
+    else:
+        levels_extra = {}
+    sig = signal(price, closes, s50, s200, ret(21),
+                 [v for v in (levels_extra.get("r1"), levels_extra.get("r2"), levels_extra.get("20-day high"), hi) if v],
+                 [v for v in (levels_extra.get("s1"), levels_extra.get("s2"), levels_extra.get("20-day low"), s50, s200, lo) if v])
+    if sig:
+        lines.append(sig["line"])
+    lines.append(f"- Market: {m.get('exchangeName', '')}, quote time {at}; prices can be delayed.")
+    lines.append("- Note: rule-based technical analysis of price data only (not company fundamentals); "
+                 "not financial advice, markets are risky.")
+    text = "\n".join(lines)
+    levels = {"price": price, "50-day": s50, "200-day": s200, "52-week high": hi, "52-week low": lo,
+              **{k: v for k, v in levels_extra.items() if k.startswith("20-day")}}
+    return {"kind": "stock", "levels": {k: v for k, v in levels.items() if v}, "answer": text, "facts": text.replace("**", ""), "name": re.sub(r"(?i)\s+(limited|ltd\.?|inc\.?|plc)$", "", title),
+            "source": f"https://finance.yahoo.com/quote/{urllib.parse.quote(sym)}", "asof": at}
+
+
 # ── which one? ──────────────────────────────────────────────────────────────
 def _currencies(q):
     found = []
@@ -197,6 +366,15 @@ def detect(q):
         return ("time", None)
     if WEATHER.search(q):
         return ("weather", city_of(q) or os.environ.get("LIVE_CITY") or None)
+    strong = re.search(r"(?i)\b(share price|stock price|ticker|nse|bse|nasdaq|nyse|sensex|nifty|dow jones|s&p ?500|market cap)\b", q)
+    market = re.search(r"(?i)\b(price|anal\w*|trend|buy|sell|hold|invest\w*|today|now|market|trading|value|"
+                       r"outlook|performance|returns?|target\w*|chart\w*|chatr|levels?|support|resistance)\b", q)
+    if STOCK.search(q) and (strong or market or len(q.split()) <= 4):
+        ql = q.lower()
+        idx = next((k for k in sorted(INDICES, key=len, reverse=True) if re.search(rf"(?<![\w&]){re.escape(k)}(?![\w&])", ql)), None)
+        name = idx or stock_name(q)
+        if name:
+            return ("stock", name)
     words = set(re.findall(r"[a-z]+", q.lower()))
     coin = next((COINS[w] for w in re.findall(r"[a-z]+", q.lower()) if w in COINS), None)
     if coin and (PRICE.search(q) or len(words) <= 3):
@@ -228,6 +406,10 @@ def lookup(q):
         r = weather(k[1])
     elif k[0] == "currency":
         r = currency(*k[1:])
+    elif k[0] == "stock":
+        r = stock(k[1])
+        if not r:
+            return None
     else:
         r = crypto(k[1], os.environ.get("LIVE_CURRENCY", "USD"))
     r["think"] = bool(THINK.search(q)) and "facts" in r   # the model should reason about it
@@ -239,3 +421,28 @@ if __name__ == "__main__":
     q = " ".join(sys.argv[1:]) or "weather in Pune tomorrow"
     print(detect(q))
     print(json.dumps(lookup(q), indent=2, ensure_ascii=False))
+
+
+_LVL = r"(50[- ]day|200[- ]day|52[- ]week (?:high|low)|20[- ]day (?:high|low))"
+
+
+def check_levels(answer, levels):
+    """Wrong 'above / below' statements in a stock answer, checked against the real numbers (no model).
+    'price is below its 52-week low' when it is above → listed. Returns [message, ...]."""
+    norm = lambda x: re.sub(r"[- ]", "-", x.lower())
+    lv = {norm(k): v for k, v in levels.items()}
+    wrong, text = [], answer
+    # "50-day (moving average) above the 200-day": the two averages compared with each other
+    gap = r"(?:\s+(?:moving|averages?|ma|sma|ema|line|is|was|has|have|crossed|now|currently|remains|stays|sits|moved|trading))*\s+"
+    for m in list(re.finditer(rf"(?i){_LVL}{gap}(above|over|below|under)\s+(?:its\s+|the\s+|their\s+)?{_LVL}", text)):
+        a, op, b = norm(m[1]), m[2].lower(), norm(m[3])
+        if a in lv and b in lv and (lv[a] > lv[b]) != (op in ("above", "over")):
+            wrong.append(f"says the {m[1]} average is {op} the {m[3]}, but it is {lv[a]:,.2f} vs {lv[b]:,.2f}")
+        text = text.replace(m[0], " ")
+    # "(the price / it / shares) … below its 52-week low": the price against a level
+    for m in re.finditer(rf"(?i)\b(above|over|below|under)\b\s+(?:its\s+|the\s+|their\s+)?{_LVL}", text):
+        op, b = m[1].lower(), norm(m[2])
+        if b in lv and "price" in lv and (lv["price"] > lv[b]) != (op in ("above", "over")):
+            wrong.append(f"says the price is {op} the {m[2]} ({lv[b]:,.2f}), but the price is {lv['price']:,.2f}")
+    return wrong
+

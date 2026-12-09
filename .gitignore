@@ -29,3 +29,6 @@ home-server/media/
 
 # Private eval question sets (about your own docs)
 /tests/eval/private/
+
+# Your notes from the chat page (note: …)
+/my-notes.md

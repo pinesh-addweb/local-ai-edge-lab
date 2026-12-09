@@ -102,6 +102,10 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .meta{font-size:11px;color:var(--mute);margin-top:8px;white-space:normal;font-variant-numeric:tabular-nums}
 .srcs{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px;white-space:normal}
 .src{font-size:11.5px;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--rule);color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.check{margin-top:9px;padding:7px 10px;border-radius:8px;font-size:12px;line-height:1.5;white-space:normal;border:1px solid var(--rule)}
+.check.ok{background:color-mix(in srgb,var(--green) 8%,var(--bg));border-color:color-mix(in srgb,var(--green) 30%,var(--rule))}
+.check.warn{background:color-mix(in srgb,var(--amber) 10%,var(--bg));border-color:color-mix(in srgb,var(--amber) 40%,var(--rule))}
+.check .sub{color:var(--mute);padding-left:12px}
 .src.net{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--rule));background:color-mix(in srgb,var(--blue) 7%,var(--bg))}
 a.src:hover{border-color:var(--blue);color:var(--blue)}
 .sendcard{display:grid;gap:6px;margin-top:2px;white-space:normal;width:min(440px,76vw)}
@@ -294,8 +298,10 @@ async function loadModels() {
     const models = (j.models || []).filter(m => !/embed/i.test(m.name)).sort((a, b) => a.size - b.size);  // embedding models can't chat
     const names = models.map(m => m.name);
     $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · fastest' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
+    // the fastest model by default; once (speed update) an older saved choice moves to it, after that yours wins
+    if (j.recommended && names.includes(j.recommended) && store.get('fast-v1') !== '1') { store.set('model', j.recommended); store.set('fast-v1', '1'); }
     const saved = store.get('model');
-    if (saved && names.includes(saved)) $('model').value = saved;
+    $('model').value = saved && names.includes(saved) ? saved : (names.includes(j.recommended) ? j.recommended : names[0] || '');
   } catch (e) { $('model').innerHTML = '<option disabled>AI engine not reachable: run make start</option>'; }
 }
 const warmUp = () => fetch('/api/warm', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -329,6 +335,7 @@ function format(el, text) {
 }
 function finish(box, m) {  // sources, warning and speed line under an answer (also when reopening a chat)
   format(box.querySelector('.answer'), m.content);
+  if (m.understood) { const u = document.createElement('div'); u.className = 'meta understood'; u.textContent = '↪ Understood as: ' + m.understood; box.insertBefore(u, box.firstChild); }
   if (m.thought) {
     const t = document.createElement('details'); t.className = 'think';
     t.innerHTML = '<summary></summary><div></div>'; t.firstChild.textContent = m.thoughtLabel || 'Thinking (click to show)';
@@ -347,7 +354,23 @@ function finish(box, m) {  // sources, warning and speed line under an answer (a
     });
     box.append(sp);
   }
+  if (m.check) box.append(checkBox(m.check));
   if (m.meta) { const s = document.createElement('div'); s.className = 'meta'; s.textContent = m.meta; box.append(s); }
+}
+function checkBox(c) {  // fact check under a research answer: numbers vs sources + the council's review
+  const d = document.createElement('div'), bad = c.missing.length || (c.bad_cites || []).length || (c.wrong || []).length;
+  const council = c.council, issues = council && council.issues || [];
+  d.className = 'check ' + (bad || issues.length ? 'warn' : 'ok');
+  const add = (t, cls) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = t; d.append(e); };
+  add(c.checked ? (c.missing.length ? `⚠ ${c.missing.length} of ${c.checked} numbers/versions not found in the sources: ${c.missing.join(', ')}`
+                                    : `✓ All ${c.checked} numbers/versions match the sources`) : '✓ No numbers to check');
+  if ((c.bad_cites || []).length) add(`⚠ Cites a source that does not exist: [${c.bad_cites.join('], [')}]`);
+  (c.wrong || []).forEach(w => add('✗ Wrong: ' + w));
+  if (council && council.error) add(`Council (${council.model}) could not review: ${council.error}`, 'sub');
+  else if (council) add(issues.length ? `⚠ Council (${council.model}): ${issues.length} of ${council.checked} claims not supported by the sources:`
+                                      : `✓ Council (${council.model}): all ${council.checked} claims supported by the sources`);
+  issues.forEach(i => add('• ' + i, 'sub'));
+  return d;
 }
 
 const q = $('q');
@@ -481,7 +504,7 @@ async function ask(question, isToday = false, title = null) {
   const history = chat.msgs.filter(m => !m.error && !m.local).map(m => ({role: m.role, content: m.content}));
 
   const box = add('bot', ''), ans = box.querySelector('.answer');
-  let text = '', thought = '', first = null, firstThought = null, last = null, sources = null, error = false, stamp = {};
+  let text = '', thought = '', first = null, firstThought = null, last = null, sources = null, error = false, stamp = {}, check = null;
   const t0 = performance.now();
   // reasoning ("think") streams in its own field: shown live in a collapsible box above the answer
   const thinkBox = document.createElement('details'); thinkBox.className = 'think'; thinkBox.open = true;
@@ -499,11 +522,13 @@ async function ask(question, isToday = false, title = null) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         const j = JSON.parse(line);
         if (j.sources) {
-          sources = j.sources; stamp = {asof: j.asof, auto: j.auto, live: j.live};
+          sources = j.sources; stamp = {asof: j.asof, auto: j.auto, live: j.live, understood: j.understood};
           const n = sources.filter(x => !x.startsWith('(') && !x.startsWith('nothing')).length;
           if (!text && n) { const st = document.createElement('div'); st.className = 'meta status'; st.textContent = `Reading ${n} source${n > 1 ? 's' : ''}…`; box.append(st); }
           continue;
         }
+        if (j.factcheck) { check = j.factcheck; continue; }
+        if (j.status) { let st = box.querySelector('.status'); if (!st) { st = document.createElement('div'); st.className = 'meta status'; box.append(st); } st.textContent = j.status; continue; }
         if (j.error) { text += 'Error: ' + j.error; error = true; }
         const th = j.message && j.message.thinking;
         if (th) {
@@ -528,8 +553,8 @@ async function ask(question, isToday = false, title = null) {
   if (thinkBox.isConnected) thinkBox.remove();  // finish() redraws it, collapsed
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
-    asof: stamp.asof, auto: stamp.auto,
-    meta: last && last.live === 'greeting' ? 'instant reply' : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
+    asof: stamp.asof, auto: stamp.auto, check, understood: stamp.understood,
+    meta: last && (last.live === 'greeting' || last.live === 'notes') ? 'instant reply' : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
       error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
       `first word ${first ? ((first - t0) / 1000).toFixed(1) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s · ${$('model').value}`};
   if (thought) { m.thought = thought; m.thoughtLabel = thinkBox.firstChild.textContent; }
