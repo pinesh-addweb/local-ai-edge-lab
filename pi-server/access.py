@@ -10,6 +10,12 @@ MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(1_000_000)))
 # Behind a proxy that forwards from localhost (GitHub Codespaces, a tunnel, nginx): nobody is "this computer",
 # and the address people typed comes in X-Forwarded-Host. Requests with forwarding headers are never local anyway.
 BEHIND_PROXY = os.environ.get("BEHIND_PROXY") == "1"
+# Inside GitHub Codespaces (CODESPACE_NAME is set there): always behind its proxy, and its own public address
+# is this server, whatever .env says.
+_CS = os.environ.get("CODESPACE_NAME")
+if _CS:
+    BEHIND_PROXY = True
+    ALLOWED_HOSTS.add(f"{_CS}-8080.{os.environ.get('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN', 'app.github.dev')}".lower())
 PROXY_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Forwarded", "Cf-Connecting-Ip", "True-Client-Ip")
 COOKIE = "edge_token"
 LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
@@ -115,6 +121,12 @@ def same_site(headers):
     if host_ok(host) and _site(host, scheme) == want:
         return True
     return BEHIND_PROXY and o.scheme == "https" and want[0] in ALLOWED_HOSTS and "*" not in ALLOWED_HOSTS
+
+
+def seen(headers):
+    """What the origin check compared, for the refusal message (no secrets: names only)."""
+    return (f"page {headers.get('Origin')}, server {request_host(headers)}, "
+            f"proxy {'on' if BEHIND_PROXY else 'off'}")
 
 
 def _cookie(headers, name):

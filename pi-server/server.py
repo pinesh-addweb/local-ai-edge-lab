@@ -593,7 +593,7 @@ class H(BaseHTTPRequestHandler):
         """Sign up, log in, log out, password, and the signed-in account's chats."""
         path = self.path.split("?")[0]
         if not self.same_site():
-            return self._err(403, "Only the chat page itself may do this.")
+            return self._err(403, "Only the chat page itself may do this. (" + access.seen(self.headers) + ")")
         b = self._json_body(raw)
         try:
             if path in ("/api/signup", "/api/login"):
