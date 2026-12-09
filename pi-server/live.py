@@ -342,6 +342,87 @@ def stock(name):
             "source": f"https://finance.yahoo.com/quote/{urllib.parse.quote(sym)}", "asof": at}
 
 
+# ── market movers: "today's top gainers in India" from the official index member lists (niftyindices.com,
+#    refreshed daily) and live quotes for every member: nothing hard-coded, nothing guessed ──
+MOVERS = re.compile(r"(?i)\b(gain\w*|gaine|los(?:er|ers|ing)|movers?|top[- ]?perform\w*|best[- ]perform\w*|"
+                    r"worst[- ]perform\w*|biggest (?:rise|rises|risers|fall|falls|fallers|jump\w*|drop\w*)|"
+                    r"top (?:\d{1,2} )?(?:st\w*|shares?|scrips?)|best (?:\d{1,2} )?(?:st\w*|shares?)(?: today| of the day)?|"
+                    r"(?:st\w*|shares?) (?:up|down) (?:the )?most)\b")
+MARKETISH = re.compile(r"(?i)\b(st[oi]\w*|shares?|scrips?|equit\w*|markets?|nse|bse|nifty|sensex|india\w*|midcap|"
+                       r"smallcap|large ?cap|bourses?|dalal)\b")
+_LOSERS = re.compile(r"(?i)\b(los(?:er|ers|ing)|worst|fall\w*|fell|drop\w*|declin\w*|down|red)\b")
+UNIVERSES = [  # (words, label, niftyindices list files)
+    (r"small ?cap", "Nifty Smallcap 100", ["niftysmallcap100"]),
+    (r"mid ?cap", "Nifty Midcap 100", ["niftymidcap100"]),
+    (r"next ?50|junior", "Nifty Next 50", ["niftynext50"]),
+    (r"nifty ?50\b|nifty fifty", "Nifty 50", ["nifty50"]),
+    (r"", "Nifty 100 (India's 100 largest listed companies)", ["nifty50", "niftynext50"]),
+]
+
+
+def movers_kind(q):
+    """('movers', universe label, list files, losers?, n) for "top 5 gainers in India today", else None."""
+    if not (MOVERS.search(q) and MARKETISH.search(q)):
+        return None
+    if re.search(r"(?i)\b(us|usa|america\w*|nasdaq|nyse|dow|s&p|wall street|uk|london|japan|china|hong kong)\b", q):
+        return None  # only Indian index lists here: other markets go to the web search
+    label, files = next((lbl, f) for w, lbl, f in UNIVERSES if not w or re.search(rf"(?i){w}", q))
+    want = re.search(r"(?i)\b(?:top|best|worst|biggest|list(?: of)?)\s+(\d{1,2})\b|\b(\d{1,2})\s+(?:st\w*|shares?|gainers?|losers?)\b", q)
+    n = int(want[1] or want[2]) if want else 5
+    return ("movers", label, files, bool(_LOSERS.search(q)) and not re.search(r"(?i)\bgain", q), max(1, min(n, 20)))
+
+
+def _members(files):
+    out = []
+    for f in files:
+        url = f"https://www.niftyindices.com/IndexConstituent/ind_{f}list.csv"
+        hit = _cache.get(url)
+        if not hit or time.time() - hit[0] > 86400:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+                rows = r.read().decode("utf-8", "replace").splitlines()[1:]
+            hit = (time.time(), [row.split(",")[2].strip() for row in rows if row.count(",") >= 4])
+            _cache[url] = hit
+        out += [m for m in hit[1] if m not in out]
+    return out
+
+
+def movers(label, files, losers=False, n=5):
+    syms = [m + ".NS" for m in _members(files)]
+    if not syms:
+        return None
+    from concurrent.futures import ThreadPoolExecutor
+    chunks = [syms[i:i + 20] for i in range(0, len(syms), 20)]  # Yahoo: at most 20 symbols a call
+    url = "https://query1.finance.yahoo.com/v7/finance/spark?range=1d&interval=1d&symbols="
+    with ThreadPoolExecutor(len(chunks)) as ex:
+        data = list(ex.map(lambda c: _cached(url + ",".join(urllib.parse.quote(x) for x in c), 60), chunks))
+    rows = []
+    for d in data:
+        for r in (d.get("spark") or {}).get("result") or []:
+            m = (r.get("response") or [{}])[0].get("meta", {})
+            price, prev = m.get("regularMarketPrice"), m.get("chartPreviousClose")
+            ch = m.get("regularMarketChangePercent")
+            if ch is None and price and prev:
+                ch = _pct(price, prev)
+            if price and ch is not None:
+                rows.append((ch, m.get("longName") or m.get("shortName") or m["symbol"], m["symbol"][:-3], price,
+                             m.get("regularMarketTime", 0)))
+    if len(rows) < len(syms) // 2:
+        return None  # quotes mostly missing: let the web search try instead
+    rows.sort(key=lambda r: r[0], reverse=not losers)
+    up = sum(1 for r in rows if r[0] > 0)
+    at = time.strftime("%Y-%m-%d %H:%M", time.localtime(max(r[4] for r in rows)))
+    what = "losers" if losers else "gainers"
+    lines = [f"**Top {n} {what} today: {label}, NSE**"]
+    lines += [f"{i}. {name} ({sym}): {_num(price)} INR, **{ch:+.2f}%**" for i, (ch, name, sym, price, _) in enumerate(rows[:n], 1)]
+    lines.append(f"- Breadth: {up} of {len(rows)} stocks up, {len(rows) - up} down or flat.")
+    lines.append(f"- Quote time {at}; prices can be delayed. Member list: niftyindices.com (official NSE index list).")
+    lines.append("- Note: one day's move only; it says nothing about whether a stock is a good buy. Not financial advice.")
+    text = "\n".join(lines)
+    return {"kind": "movers", "answer": text, "facts": text.replace("**", ""), "asof": at,
+            "source": "https://www.niftyindices.com/indices/equity/broad-based-indices", "rows": rows[:n]}
+
+
 # ── which one? ──────────────────────────────────────────────────────────────
 def _currencies(q):
     found = []
@@ -366,6 +447,9 @@ def detect(q):
         return ("time", None)
     if WEATHER.search(q):
         return ("weather", city_of(q) or os.environ.get("LIVE_CITY") or None)
+    mv = movers_kind(q)
+    if mv:
+        return mv
     strong = re.search(r"(?i)\b(share price|stock price|ticker|nse|bse|nasdaq|nyse|sensex|nifty|dow jones|s&p ?500|market cap)\b", q)
     market = re.search(r"(?i)\b(price|anal\w*|trend|buy|sell|hold|invest\w*|today|now|market|trading|value|"
                        r"outlook|performance|returns?|target\w*|chart\w*|chatr|levels?|support|resistance)\b", q)
@@ -406,6 +490,12 @@ def lookup(q):
         r = weather(k[1])
     elif k[0] == "currency":
         r = currency(*k[1:])
+    elif k[0] == "movers":
+        r = movers(*k[1:])
+        if not r:
+            return None
+        r["think"] = True  # list card first, then the model explains it with today's market news
+        return r
     elif k[0] == "stock":
         r = stock(k[1])
         if not r:

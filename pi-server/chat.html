@@ -297,9 +297,9 @@ async function loadModels() {
     const r = await fetch('/api/tags'); const j = await r.json();
     const models = (j.models || []).filter(m => !/embed/i.test(m.name)).sort((a, b) => a.size - b.size);  // embedding models can't chat
     const names = models.map(m => m.name);
-    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · fastest' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
-    // the fastest model by default; once (speed update) an older saved choice moves to it, after that yours wins
-    if (j.recommended && names.includes(j.recommended) && store.get('fast-v1') !== '1') { store.set('model', j.recommended); store.set('fast-v1', '1'); }
+    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · recommended' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
+    // the recommended model by default; once (quality update) an older saved choice moves to it, after that yours wins
+    if (j.recommended && names.includes(j.recommended) && store.get('best-v2') !== '1') { store.set('model', j.recommended); store.set('best-v2', '1'); }
     const saved = store.get('model');
     $('model').value = saved && names.includes(saved) ? saved : (names.includes(j.recommended) ? j.recommended : names[0] || '');
   } catch (e) { $('model').innerHTML = '<option disabled>AI engine not reachable: run make start</option>'; }

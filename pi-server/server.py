@@ -28,8 +28,12 @@ PORT = int(os.environ.get("PORT", "8080"))
 MIN_FREE_MB = int(os.environ.get("MIN_FREE_MB", "700"))       # keep this much RAM for the OS + apps
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
-CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a helpful assistant. Reply in the same language as the user; "
-                             "if unclear, reply in English. Be concise and accurate.")
+CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
+                             "if unclear, reply in English. Give the direct, correct answer first, then a few useful details "
+                             "only if they help. State only facts you are sure of: never invent names, dates, numbers, quotes "
+                             "or sources. If you do not know, or the answer may have changed after your training, say so "
+                             "plainly instead of guessing. For health, legal or money questions give the safe general answer "
+                             "and the main caution. Be concise.")
 CHAT_TEMPERATURE = float(os.environ.get("CHAT_TEMPERATURE", "0.2"))  # plain chat (no docs/web): low = steady facts
 THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
 # questions about news, prices, weather, "today"/"latest" use the internet even when its chip is off (0 = only when ticked)
@@ -37,6 +41,8 @@ AUTO_WEB = os.environ.get("AUTO_WEB", "1") == "1"
 # "internet" ticked: after the answer, numbers/versions are checked against the sources and a second model
 # (the council) reviews the answer. COUNCIL=0 turns the model review off (the number check always runs).
 COUNCIL = os.environ.get("COUNCIL", "1") == "1"
+MARKET_SITES = ["www.moneycontrol.com", "economictimes.indiatimes.com", "www.livemint.com", "www.business-standard.com",
+                "www.sebi.gov.in", "www.nseindia.com"]  # market news: these first, then the open web
 COUNCIL_MODEL = os.environ.get("COUNCIL_MODEL", "")  # empty = the answering model (fast: reuses its prompt cache)
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
@@ -182,6 +188,8 @@ def resolve_follow_up(q, msgs, depth=0):
     new = _NEW_SUBJECT.match(q)
     if new and (_PRONOUN.search(new["name"]) or _TIME_ONLY.match(q)):
         new = None  # "what about its target price?", "and tomorrow?": same subject, not a new one
+    if k and k[0] == "movers":  # "deep check and give me the top 5": the same market list, with its wording
+        return q if live.detect(q) else f"{prev} ({q.strip()})"
     if k and k[0] in ("stock", "weather", "time", "crypto") and k[1]:
         subject = k[1]
         if new:  # "and TCS?" → the previous question about TCS
@@ -205,6 +213,20 @@ def resolve_follow_up(q, msgs, depth=0):
             # "Drupal 11" → "React": the old topic's version number goes too
             return re.sub(re.escape(topic) + r"(?:\s+\d+(?:\.\d+)*)?", new["name"].strip(), prev, count=1, flags=re.I)
     return q
+
+
+_FUTURE_RESULT = re.compile(r"(?i)\b(won|wins|win|winner|winners|champions?|results?|outcome|happened|scored?|"
+                            r"final score|who (?:was|became|got)|elected)\b")
+
+
+def future_result(q):
+    """"Who won the World Cup 2030?" asked in 2026: an honest instant answer instead of an invented result."""
+    years = [int(y) for y in re.findall(r"\b(20\d\d|21\d\d)\b", q)]
+    year, now = (max(years) if years else 0), time.localtime().tm_year
+    if year <= now or not _FUTURE_RESULT.search(q):
+        return None
+    return (f"That hasn't happened yet: today is {time.strftime('%d %B %Y')}, and {year} is still in the future, "
+            f"so nobody knows the result. I can tell you what is planned for it (dates, hosts, schedule) if you like.")
 
 
 def as_of(stamp=None):
@@ -508,7 +530,7 @@ class H(BaseHTTPRequestHandler):
             try:
                 with ollama("/api/tags", timeout=15) as r:
                     tags = json.load(r)
-                tags["recommended"] = MODEL  # the .env model (chosen by make fit): marked "fastest" in the page
+                tags["recommended"] = MODEL  # the .env model (chosen by make fit): marked "recommended" in the page
                 return self._send(200, json.dumps(tags).encode())
             except Exception as e:
                 return self._err(502, str(e))
@@ -550,6 +572,7 @@ class H(BaseHTTPRequestHandler):
         try:
             body = json.loads(raw)
             body.setdefault("keep_alive", rag.KEEP_ALIVE)
+            body["think"] = bool(body.get("think"))  # qwen3 reasons silently unless told not to: minutes, empty answers
             opts = body.setdefault("options", {})
             opts.setdefault("num_predict", THINK_MAX_TOKENS if body.get("think") else CHAT_MAX_TOKENS)
             msgs = [m for m in body.get("messages", []) if m.get("role") in ("system", "user", "assistant")]
@@ -567,6 +590,9 @@ class H(BaseHTTPRequestHandler):
                 return self._direct(hi, [], {"live": "greeting"})
             asked, last = last, resolve_follow_up(last, msgs)
             understood = {"understood": last} if last != asked else {}
+            fut = future_result(last)
+            if fut:  # small models invent results of future events: never let them guess
+                return self._direct(fut, [], {"live": "honest", **understood})
             lv = live_answer(last, use_web)
             if lv and lv.get("source"):
                 info = {"asof": as_of(lv.get("asof")), "auto": not use_web, "live": lv["kind"]}
@@ -584,6 +610,15 @@ class H(BaseHTTPRequestHandler):
                 check_ctx = use_web  # "internet" ticked: fact check + council as for web answers (set below)
                 sources, use_docs, use_web = [lv["source"]] if lv.get("source") else [], False, False
                 ctx = now_note() + f"\n\n[1] (live {lv['kind']} data)\n" + lv["facts"]
+                if lv["kind"] == "movers":  # why they moved: today's market news, financial news sites first
+                    try:
+                        wctx, results = web.context("stock market news today India Sensex Nifty top gainers", start=2, limit=4,
+                                                    deep=bool(check_ctx), sites=MARKET_SITES)
+                        if wctx:
+                            ctx += "\n\n" + wctx
+                            sources += [r["url"] for r in results if r["snippet"]]
+                    except RuntimeError:
+                        pass
                 if check_ctx and lv["kind"] == "stock":  # research: the company's own facts and this week's news too
                     lines, srcs, sites = official_facts(last, company_name=lv.get("name"))
                     if lines:
@@ -601,10 +636,15 @@ class H(BaseHTTPRequestHandler):
                          "technical signal. In 3-5 short sentences: state the technical signal (BUY / HOLD / SELL) and its "
                          "main reasons, the upside target and stop-loss levels, and what the news in the CONTEXT adds. "
                          "Quote numbers exactly as written. Name an analyst target only if the CONTEXT names one, with its "
-                         "source. End with one line: Note: technical analysis of price data, not financial advice.") if lv["kind"] == "stock" else ""
+                         "source. End with one line: Note: technical analysis of price data, not financial advice.") if lv["kind"] == "stock" else (
+                    " The user already sees the ranked list of [1] in a card above your answer. In 3-5 short sentences: "
+                    "what moved the market today and why the top stocks moved, using only the news in the CONTEXT with "
+                    "its [n]. If the CONTEXT does not explain a stock's move, say so; do not guess a reason. Do not "
+                    "repeat the list. End with one line: Note: one day's move, not financial advice."
+                ) if lv["kind"] == "movers" else ""
                 body["messages"] = rag.build_messages(last, ctx, [], rag.WEB_INSTRUCTIONS + extra)
                 council = bool(check_ctx)  # the council only in research mode ("internet" ticked)
-                if lv["kind"] == "stock":  # exact data card first; the instant number / level checks always run
+                if lv["kind"] in ("stock", "movers"):  # exact data card first; the instant number / level checks always run
                     card, check_ctx = lv["answer"] + "\n\n", ctx
                     opts["num_predict"] = min(opts.get("num_predict", 200), 220)
                 else:

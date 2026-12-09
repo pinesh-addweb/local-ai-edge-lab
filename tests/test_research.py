@@ -1,5 +1,5 @@
 """Notes to yourself, official facts, stock detection, number fact check. No network, no model."""
-import json, os, sys, tempfile, unittest
+import json, os, sys, tempfile, time, unittest, urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pi-server"))
@@ -137,6 +137,46 @@ class FactCheckTest(unittest.TestCase):
         # same conversation: the answer's prompt first (cached by Ollama), then the answer, then the claim
         self.assertEqual(seen[0]["messages"][0]["content"], "CONTEXT: [1] price 1,251.60")
         self.assertEqual(seen[0]["messages"][1], {"role": "assistant", "content": a})
+
+
+class MoversTest(unittest.TestCase):
+    def test_detect(self):
+        k = live.detect("in india sticks todays best gaine stocsk?")
+        self.assertEqual((k[0], k[3], k[4]), ("movers", False, 5))
+        k = live.detect("top 10 losers in nifty midcap today")
+        self.assertEqual((k[1], k[3], k[4]), ("Nifty Midcap 100", True, 10))
+        self.assertIsNone(live.movers_kind("how do I share a file"))
+        self.assertIsNone(live.movers_kind("top gainers on nasdaq today"))  # other markets: web search
+        self.assertEqual(live.detect("TCS share price")[0], "stock")
+
+    def test_ranked_card(self):
+        def fake(url, seconds):
+            syms = urllib.parse.unquote(url.split("symbols=")[1]).split(",")
+            return {"spark": {"result": [{"symbol": x, "response": [{"meta": {
+                "symbol": x, "longName": x[:-3] + " Ltd", "regularMarketPrice": 100 + i,
+                "regularMarketChangePercent": i - 3.0, "regularMarketTime": 1_700_000_000}}]} for i, x in enumerate(syms)]}}
+        with mock.patch.object(live, "_members", return_value=["AAA", "BBB", "CCC", "DDD"]), \
+                mock.patch.object(live, "_cached", side_effect=fake):
+            r = live.movers("Nifty 50", ["nifty50"], losers=False, n=2)
+            self.assertIn("1. DDD Ltd (DDD): 103.00 INR, **+0.00%**", r["answer"])
+            self.assertIn("2. CCC Ltd (CCC)", r["answer"])
+            self.assertIn("not financial advice", r["answer"].lower())
+            self.assertIn("1. AAA Ltd (AAA)", live.movers("Nifty 50", ["nifty50"], losers=True, n=2)["answer"])
+
+    def test_follow_up(self):
+        msgs = [{"role": "user", "content": "todays top gainers stocks in india"}, {"role": "assistant", "content": "…"},
+                {"role": "user", "content": "deep check please and give the list top 10"}]
+        out = server.resolve_follow_up(msgs[-1]["content"], msgs)
+        k = live.detect(out)
+        self.assertEqual((k[0], k[4]), ("movers", 10))
+
+
+class HonestyTest(unittest.TestCase):
+    def test_future_results(self):
+        nxt = time.localtime().tm_year + 3
+        self.assertIn("hasn't happened yet", server.future_result(f"Who won the FIFA World Cup {nxt}?"))
+        self.assertIsNone(server.future_result(f"who will host the world cup {nxt}"))
+        self.assertIsNone(server.future_result("Who won the World Cup 2022?"))
 
 
 if __name__ == "__main__":
