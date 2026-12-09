@@ -7,7 +7,8 @@
 
 const char* WIFI_SSID = "YOUR_WIFI";
 const char* WIFI_PASS = "YOUR_PASS";
-const char* PI_URL    = "http://192.168.1.50:8080/ask";  // Pi IP
+const char* PI_URL    = "http://192.168.1.50:8080/ask";  // Pi IP (the server needs BIND=0.0.0.0 in .env)
+const char* TOKEN     = "";  // the server's ACCESS_TOKEN, if it has one
 
 void setup() {
   Serial.begin(115200);
@@ -25,6 +26,7 @@ void loop() {
   http.begin(PI_URL);
   http.setTimeout(120000);  // small LLMs on a Pi can take several seconds
   http.addHeader("Content-Type", "application/json");
+  if (strlen(TOKEN)) http.addHeader("X-Token", TOKEN);
   JsonDocument req; req["q"] = q;
   String body; serializeJson(req, body);
 

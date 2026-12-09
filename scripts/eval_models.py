@@ -232,4 +232,5 @@ def main():
 
 
 if __name__ == "__main__":
+    os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
     main()

@@ -340,6 +340,7 @@ def context_prompt(query, k=TOP_K):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "index":
         build_index()

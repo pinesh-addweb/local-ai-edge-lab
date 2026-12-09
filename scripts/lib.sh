@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Shared helpers: sourced by the other scripts (not run directly).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# New files only for you: the doc index, fit questions and results hold the text of your documents
+umask 077
 RUN_DIR="$ROOT/.run"
 mkdir -p "$RUN_DIR"
 

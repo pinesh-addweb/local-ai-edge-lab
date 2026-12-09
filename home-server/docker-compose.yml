@@ -16,7 +16,9 @@ services:
     image: ollama/ollama:latest
     container_name: ollama
     restart: unless-stopped
-    ports: ["${OLLAMA_PORT:-11434}:11434"]
+    # this computer only: Ollama has no login (anyone reaching it could pull or delete models, skip the RAM guard).
+    # The chat container uses the internal network; Home Assistant (host network) reaches 127.0.0.1:11434.
+    ports: ["127.0.0.1:${OLLAMA_PORT:-11434}:11434"]
     volumes:
       - ${MODELS_DIR:-../models}:/root/.ollama/models   # reuse already-downloaded models
     environment:
@@ -47,6 +49,9 @@ services:
       - KEEP_ALIVE=5m
       - WEB_SEARCH=${WEB_SEARCH:-wikipedia}
       - SEARXNG_URL=http://searxng:8080
+      - BIND=0.0.0.0                     # inside the container; who can reach it is set by "ports" above
+      - ACCESS_TOKEN=${ACCESS_TOKEN:-}   # set it in home-server/.env: devices on your network then need it
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
       - PYTHONDONTWRITEBYTECODE=1
       - PYTHONUNBUFFERED=1
     healthcheck:

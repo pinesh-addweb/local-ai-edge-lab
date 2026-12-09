@@ -107,7 +107,12 @@ class FitTest(unittest.TestCase):
             self.assertFalse(os.path.exists(env + ".tmp"))
 
     def test_fit_does_not_load_the_server(self):
-        self.assertNotIn("server", sys.modules.get("fit").__dict__)
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = ("import sys; sys.path[:0] = ['pi-server', 'scripts']; import fit; "
+                "assert 'server' not in sys.modules, 'fit loaded server.py'")
+        r = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(fit.ram_need_mb(1e9), 1300)
 
 

@@ -8,8 +8,9 @@ __pycache__/
 *.pyc
 
 # Private settings
-.env
-.env.bak
+# .env, .env.bak, .env.tmp (an interrupted write), …: they hold passwords and tokens
+.env*
+!.env.example
 home-server/.env
 home-server/data/
 home-server/media/

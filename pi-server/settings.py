@@ -104,6 +104,8 @@ def save(section, values, clear=False):
             raise ValueError(f"{k}: one line of text only")
         if secret and not v:
             continue  # keep the saved secret
+        if v and (k == "ROCKETCHAT_URL" or (k == "TODAY_ICS" and re.match(r"(?i)^(https?|webcal)://", v))):
+            today.secure_url(re.sub(r"(?i)^webcal://", "https://", v), k)  # ValueError: shown in the window
         updates[k] = v or None
     write_env(updates)
     for k, v in updates.items():  # live at once: no restart needed

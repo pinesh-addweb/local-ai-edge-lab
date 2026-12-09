@@ -15,7 +15,7 @@ Mail is written by other people, so the prompt tells the model to treat it as da
 
   python3 today.py            # print today's plan in the terminal (also: make today)
 """
-import datetime, email, email.header, email.utils, imaplib, json, mailbox, os, re, sys, urllib.parse, urllib.request
+import datetime, email, email.header, email.utils, imaplib, json, mailbox, os, re, ssl, sys, urllib.parse, urllib.request
 from email import policy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -97,16 +97,28 @@ def _since():
     return (datetime.datetime.now() - datetime.timedelta(days=MAIL_DAYS)).timestamp()
 
 
+def secure_url(url, what="This address"):
+    """https only (http:// would send your token or private calendar link unencrypted); plain http only for a
+    server on this computer itself."""
+    p = urllib.parse.urlsplit(url.strip())
+    if p.scheme == "https" or (p.scheme == "http" and p.hostname in ("localhost", "127.0.0.1", "::1")):
+        return url.strip()
+    raise ValueError(f"{what} must start with https:// (plain http would send your login or private link unencrypted)")
+
+
 def open_imap(host, port):
-    """IMAP over SSL with a 20 s timeout (Python 3.8 has no timeout argument: use the socket default there)."""
+    """IMAP over SSL with the server's certificate checked (Python's default does not check it: anyone on the
+    network path could pose as the mail server and take the password) and a 20 s timeout (Python 3.8 has no
+    timeout argument: the socket default there)."""
+    ctx = ssl.create_default_context()
     try:
-        return imaplib.IMAP4_SSL(host, port, timeout=20)
+        return imaplib.IMAP4_SSL(host, port, ssl_context=ctx, timeout=20)
     except TypeError:
         import socket
         old = socket.getdefaulttimeout()
         socket.setdefaulttimeout(20)
         try:
-            return imaplib.IMAP4_SSL(host, port)
+            return imaplib.IMAP4_SSL(host, port, ssl_context=ctx)
         finally:
             socket.setdefaulttimeout(old)
 
@@ -146,7 +158,7 @@ CHAT_MSGS = int(os.environ.get("TODAY_CHAT_MSGS", "6"))         # newest message
 
 
 def _rc_get(path, params=None):
-    base = os.environ["ROCKETCHAT_URL"].rstrip("/")
+    base = secure_url(os.environ["ROCKETCHAT_URL"], "ROCKETCHAT_URL").rstrip("/")
     url = f"{base}/api/v1/{path}" + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, headers={"X-Auth-Token": os.environ["ROCKETCHAT_TOKEN"],
                                                "X-User-Id": os.environ["ROCKETCHAT_USER_ID"],
@@ -270,7 +282,7 @@ def calendar(day=None):
     if not src:
         return []
     if re.match(r"(?i)^(https?|webcal)://", src):
-        url = re.sub(r"(?i)^webcal://", "https://", src)
+        url = secure_url(re.sub(r"(?i)^webcal://", "https://", src), "TODAY_ICS")
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "AIEdgeLab/1.0"}), timeout=20) as r:
             text = r.read().decode("utf-8", "ignore")
     elif os.path.isfile(src):

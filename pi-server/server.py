@@ -26,6 +26,7 @@ MODEL = os.environ.get("MODEL", "qwen3:1.7b")
 SYSTEM = os.environ.get("SYSTEM", "You are a voice assistant on a small device. Answer in 1-2 short sentences.")
 PORT = int(os.environ.get("PORT", "8080"))
 from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
+import access  # noqa: E402
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -34,7 +35,7 @@ CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant
                              "or sources. If you do not know, or the answer may have changed after your training, say so "
                              "plainly instead of guessing. For health, legal or money questions give the safe general answer "
                              "and the main caution. Be concise.")
-CHAT_TEMPERATURE = float(os.environ.get("CHAT_TEMPERATURE", "0.2"))  # plain chat (no docs/web): low = steady facts
+CHAT_TEMPERATURE = float(os.environ.get("CHAT_TEMPERATURE", "0"))  # plain chat (no docs/web): 0 = its surest answer every time
 THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
 # questions about news, prices, weather, "today"/"latest" use the internet even when its chip is off (0 = only when ticked)
 AUTO_WEB = os.environ.get("AUTO_WEB", "1") == "1"
@@ -497,8 +498,28 @@ def warm(model=None, web=False):
     threading.Thread(target=run, daemon=True).start()
 
 
+# what a client may pass on to Ollama: no keep_alive / format / raw prompts, and a context the RAM guard allows
+ALLOWED_OPTIONS = {"temperature", "top_p", "top_k", "min_p", "num_predict", "num_ctx", "seed", "repeat_penalty",
+                   "repeat_last_n", "presence_penalty", "frequency_penalty", "stop"}
+MAX_NUM_CTX = int(os.environ.get("MAX_NUM_CTX", "8192"))
+MAX_NUM_PREDICT = int(os.environ.get("MAX_NUM_PREDICT", "4096"))
+
+
+def clean_options(options):
+    """Client options → only the known ones, numbers capped (a huge num_ctx would get past the RAM guard)."""
+    out = {k: v for k, v in (options if isinstance(options, dict) else {}).items() if k in ALLOWED_OPTIONS}
+    for k, cap in (("num_ctx", MAX_NUM_CTX), ("num_predict", MAX_NUM_PREDICT)):
+        if k in out:
+            try:
+                out[k] = max(1, min(int(out[k]), cap))
+            except (TypeError, ValueError):
+                out.pop(k)
+    return out
+
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
+    timeout = 120  # a client that stops sending its request is dropped (socket timeout)
 
     def _send(self, code, payload, ctype="application/json"):
         self.send_response(code)
@@ -510,7 +531,43 @@ class H(BaseHTTPRequestHandler):
     def _err(self, code, msg):
         return self._send(code, (json.dumps({"error": msg}) + "\n").encode())
 
+    def _gate(self):
+        """Host check (DNS rebinding) and, for other devices, the access token. False = already answered."""
+        if not access.host_ok(self.headers.get("Host")):
+            self._err(403, "Unknown host name. Open the chat at http://localhost:%d or this computer's address, "
+                           "or add the name to ALLOWED_HOSTS in .env." % PORT)
+            return False
+        if self.path == "/login" or access.authorized(self.client_address[0], self.headers):
+            return True
+        if self.command == "GET" and self.path in ("/", "/index.html"):
+            self.send_response(303)
+            self.send_header("Location", "/login")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self._err(401, "Access token needed: open the chat page and sign in, or send the X-Token header.")
+        return False
+
+    def login(self, raw=None):
+        msg = ""
+        if raw is not None:
+            token = urllib.parse.parse_qs(raw.decode("utf-8", "replace")).get("token", [""])[0]
+            if access.token_ok(token):
+                self.send_response(303)
+                self.send_header("Location", "/")
+                self.send_header("Set-Cookie", f"{access.COOKIE}={urllib.parse.quote(token)}; Path=/; HttpOnly; "
+                                               "SameSite=Strict; Max-Age=2592000")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
+            msg = '<p style="color:#b00">Wrong token.</p>'
+        return self._send(200 if raw is None else 401, access.LOGIN_PAGE.replace("{msg}", msg).encode(),
+                          "text/html; charset=utf-8")
+
     def do_GET(self):
+        if not self._gate():
+            return
+        if self.path == "/login":
+            return self.login()
         if self.path in ("/", "/index.html"):
             with open(CHAT_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -531,7 +588,7 @@ class H(BaseHTTPRequestHandler):
                 return self._err(502, str(e))
         if self.path == "/api/today/status":
             return self._send(200, json.dumps({"configured": today.configured(), "local": self.local(),
-                                               "allowed": self.local() or TODAY_ALLOW_LAN}).encode())
+                                               "allowed": (self.local() or TODAY_ALLOW_LAN) and self.same_site()}).encode())
         if self.path == "/api/settings":
             if not self.local():
                 return self._err(403, "Connections can only be changed on this computer.")
@@ -541,7 +598,14 @@ class H(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        raw = self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}"
+        if not self._gate():
+            return
+        n = access.body_length(self.headers)
+        if n is None:
+            return self._err(413, f"Request too big (limit {access.MAX_BODY // 1000} KB) or bad Content-Length.")
+        raw = self.rfile.read(n) or b"{}"
+        if self.path == "/login":
+            return self.login(raw)
         if self.path == "/ask":
             try:
                 out, code = {"a": ask(json.loads(raw).get("q", ""))}, 200
@@ -555,8 +619,11 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/settings":
             return self.save_settings(raw)
         if self.path == "/api/warm":  # the chat page calls this when you pick a model
-            b = json.loads(raw)
-            warm(b.get("model") or MODEL, bool(b.get("web")))
+            try:
+                b = json.loads(raw)
+                warm(str(b.get("model") or MODEL), bool(b.get("web")))
+            except (ValueError, AttributeError):
+                return self._err(400, "bad JSON")
             return self._send(200, b'{"ok": true}')
         if self.path in ("/api/send/draft", "/api/send"):
             return self.send_msg(raw, final=self.path == "/api/send")
@@ -565,11 +632,14 @@ class H(BaseHTTPRequestHandler):
     def chat(self, raw):
         sources, check_ctx, card, council = None, None, "", False
         try:
-            body = json.loads(raw)
-            body.setdefault("keep_alive", rag.KEEP_ALIVE)
-            body["model"] = body.get("model") or MODEL  # no model named (API clients): the .env default
-            body["think"] = bool(body.get("think"))  # qwen3 reasons silently unless told not to: minutes, empty answers
-            opts = body.setdefault("options", {})
+            got = json.loads(raw)
+            # only what the chat needs goes on to Ollama (no keep_alive forever, no other endpoints' fields)
+            body = {"model": str(got.get("model") or MODEL),  # no model named (API clients): the .env default
+                    "messages": got.get("messages") if isinstance(got.get("messages"), list) else [],
+                    "stream": got.get("stream", True) is not False, "keep_alive": rag.KEEP_ALIVE,
+                    "think": bool(got.get("think")),  # qwen3 reasons silently unless told not to: slow, empty answers
+                    "rag": bool(got.get("rag")), "web": bool(got.get("web")), "options": clean_options(got.get("options"))}
+            opts = body["options"]
             opts.setdefault("num_predict", THINK_MAX_TOKENS if body.get("think") else CHAT_MAX_TOKENS)
             msgs = [m for m in body.get("messages", []) if m.get("role") in ("system", "user", "assistant")]
             last = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
@@ -759,16 +829,11 @@ class H(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def local(self):
-        return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return access.is_local(self.client_address[0])
 
     def same_site(self):
         """Only the chat page itself may send: blocks other websites open in your browser from posting here."""
-        origin = self.headers.get("Origin")
-        if origin is None:
-            return True  # not a browser (curl, scripts on this computer)
-        host = urllib.parse.urlsplit(origin).hostname
-        return host in ("localhost", "127.0.0.1", "::1") and \
-            "application/json" in (self.headers.get("Content-Type") or "")
+        return access.same_site(self.headers)
 
     def send_msg(self, raw, final):
         """Chat message to a person: /api/send/draft understands the request, /api/send sends after your click."""
@@ -796,6 +861,8 @@ class H(BaseHTTPRequestHandler):
 
     def today(self, raw):
         """To-do list for today from mail / calendar / notes (read-only sources, text-only answer)."""
+        if not self.same_site():
+            return self._err(403, "Plan my day only answers the chat page itself.")
         if not (self.local() or TODAY_ALLOW_LAN):
             return self._err(403, "Today reads your mail, so it only works on this computer itself "
                                   "(http://localhost). Set TODAY_ALLOW_LAN=1 in .env to allow other devices.")
@@ -844,7 +911,13 @@ class H(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"Edge Lab server on http://0.0.0.0:{PORT}  (chat page: http://localhost:{PORT}/)  ESP32 model: {MODEL}  "
+    os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
+    lan = access.public_bind()
+    print(f"Edge Lab server on http://{access.BIND}:{PORT}  (chat page: http://localhost:{PORT}/)  ESP32 model: {MODEL}  "
           f"RAM guard: keep {MIN_FREE_MB} MB free", flush=True)
+    if not lan:
+        print("  This computer only. BIND=0.0.0.0 in .env lets phones / other PCs / the ESP32 in.", flush=True)
+    elif not access.ACCESS_TOKEN:
+        print("  ! Open to your whole network without a login: set ACCESS_TOKEN in .env to require one.", flush=True)
     warm(MODEL)  # load the model in the background so the first question is not slowed by it
-    ThreadingHTTPServer(("0.0.0.0", PORT), H).serve_forever()
+    ThreadingHTTPServer((access.BIND, PORT), H).serve_forever()

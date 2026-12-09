@@ -81,6 +81,10 @@ Check what your machine can run: `make check` (RAM, CPU features, temperature, s
 | Setting | Default | Meaning |
 |---|---|---|
 | `PORT` | `8080` | chat page + ESP32 endpoint |
+| `BIND` | `127.0.0.1` | who can connect: `127.0.0.1` this computer only, `0.0.0.0` also phones / PCs / ESP32 on your network |
+| `ACCESS_TOKEN` | *(empty)* | with `BIND=0.0.0.0`: password other devices must give (sign-in page, or `X-Token` / `Authorization: Bearer` header). This computer never needs it |
+| `ALLOWED_HOSTS` | *(empty)* | extra host names the page is opened at (IP addresses and this computer's name always work); blocks DNS-rebinding attacks from web pages |
+| `MAX_BODY_BYTES` / `MAX_NUM_CTX` / `MAX_NUM_PREDICT` | `1000000` / `8192` / `4096` | request limits: body size, and the largest context / answer a client may ask the model for |
 | `RAG` | `0` | `1` = ESP32 `/ask` also answers from your docs |
 | `CHAT_SYSTEM` | "helpful, same language as user, concise" | system prompt for browser chat without docs |
 | `SYSTEM` | short voice-assistant prompt | system prompt for plain (non-doc) ESP32 answers |
@@ -234,7 +238,8 @@ The ESP32 can't run a useful model itself; it is the voice / sensor / relay fron
 curl -X POST http://localhost:8080/ask -d '{"q":"Hello, who are you?"}'     # simulate the ESP32 → {"a": "..."}
 ```
 1. Arduino IDE → board **esp32** (Espressif) + library **ArduinoJson** v7.
-2. Open `esp32/pi_bridge_client/pi_bridge_client.ino`, set `WIFI_SSID`, `WIFI_PASS`, `PI_URL` (`http://<server-ip>:8080/ask`).
+2. Open `esp32/pi_bridge_client/pi_bridge_client.ino`, set `WIFI_SSID`, `WIFI_PASS`, `PI_URL` (`http://<server-ip>:8080/ask`)
+   and `TOKEN` (the server's `ACCESS_TOKEN`, if set). The server needs `BIND=0.0.0.0` in `.env`.
 3. Upload → Serial Monitor 115200 → type a question.
 4. `RAG=1` in `.env` makes the ESP32 answer from your documents. Firewall: `sudo ufw allow 8080/tcp`.
 
@@ -274,7 +279,7 @@ Safety:
 - **Read-only:** Plan my day opens mail read-only (nothing marked as read) and never sends, deletes or runs anything. Messages are only sent by your own click on Send.
 - **Phishing never reaches the AI:** mails that ask for passwords or money, or try to give an AI instructions,
   are hidden from the model and listed as "possible phishing, check it yourself".
-- **Private:** everything stays on this computer. Other devices are refused unless `TODAY_ALLOW_LAN=1`.
+- **Private:** everything stays on this computer. Other devices are refused unless `TODAY_ALLOW_LAN=1` (with `BIND=0.0.0.0`; set `ACCESS_TOKEN` too).
 - Terminal version: `python3 pi-server/today.py`.
 
 ## 8. Home server (Docker)
@@ -353,7 +358,7 @@ It also reports **search misses** (the needed text was not retrieved), so you ca
 
 ```
 make setup      First-time setup after clone: .env, Ollama, models, doc index, tests
-make fit        Best model for YOUR docs on THIS machine → .env  (DOCS=path N=12 PULL=1 CLEAN=1)
+make fit        Best model for YOUR docs on THIS machine → .env  (DOCS=path N=20 PULL=1 CLEAN=1)
 make start      Start Ollama + chat/ESP32 server (http://localhost:8080)
 make stop       Stop what `make start` started
 make restart    Restart (after editing .env)

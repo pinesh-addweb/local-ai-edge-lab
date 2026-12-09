@@ -51,6 +51,14 @@ class SettingsTest(unittest.TestCase):
         self.assertIn("IMAP_HOST=imappro.zoho.in", open(self.env).read())   # .env untouched
         settings.save("notes", {"TODAY_NOTES": "~/todo.md"})                 # missing section: form fills it
 
+    def test_rejects_plain_http_for_chat_and_calendar(self):
+        with self.assertRaises(ValueError):
+            settings.save("chat", {"ROCKETCHAT_URL": "http://chat.example", "ROCKETCHAT_USER_ID": "U1",
+                                   "ROCKETCHAT_TOKEN": "t"})
+        with self.assertRaises(ValueError):
+            settings.save("calendar", {"TODAY_ICS": "http://cal.example/private.ics"})
+        settings.save("calendar", {"TODAY_ICS": "webcal://cal.example/private.ics"})  # = https
+
     def test_rejects_multiline_and_unknown(self):
         with self.assertRaises(ValueError):
             settings.save("mail", {"IMAP_HOST": "x\nMODEL=evil"})

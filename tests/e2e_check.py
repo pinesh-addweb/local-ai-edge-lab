@@ -24,7 +24,7 @@ def ask(messages, web=False):
             if c and first is None:
                 first = time.time() - t
             text += c
-            info.update(j.get("info") or {})
+            info.update({k: v for k, v in j.items() if k in ("live", "asof", "auto", "understood", "status")})
             sources += j.get("sources") or []
             if j.get("factcheck"):
                 checks.append(j["factcheck"])

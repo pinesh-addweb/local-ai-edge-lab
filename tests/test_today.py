@@ -136,5 +136,32 @@ class TodayTest(unittest.TestCase):
         self.assertEqual(problems, ["IMAP mail: login failed"])
 
 
+class TransportSecurityTest(unittest.TestCase):
+    def test_imap_checks_the_certificate(self):
+        import ssl
+        with mock.patch.object(today.imaplib, "IMAP4_SSL") as imap:
+            today.open_imap("imap.example.com", 993)
+        ctx = imap.call_args.kwargs["ssl_context"]
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+    def test_https_only_for_tokens_and_private_links(self):
+        self.assertEqual(today.secure_url("https://chat.example.com"), "https://chat.example.com")
+        self.assertEqual(today.secure_url("http://localhost:3000"), "http://localhost:3000")  # own test server
+        for bad in ("http://chat.example.com", "ftp://x.example", "chat.example.com"):
+            with self.assertRaises(ValueError):
+                today.secure_url(bad)
+        env = {"ROCKETCHAT_URL": "http://chat.example.com", "ROCKETCHAT_TOKEN": "t", "ROCKETCHAT_USER_ID": "u"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(today.urllib.request, "urlopen") as op:
+            with self.assertRaises(ValueError):
+                today._rc_get("me")
+            op.assert_not_called()  # the token never left
+        with mock.patch.dict(os.environ, {"TODAY_ICS": "http://cal.example.com/private.ics"}), \
+                mock.patch.object(today.urllib.request, "urlopen") as op:
+            with self.assertRaises(ValueError):
+                today.calendar()
+            op.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

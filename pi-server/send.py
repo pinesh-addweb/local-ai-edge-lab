@@ -105,7 +105,7 @@ def ai_parse(text, model=None, ai=_ai):
 
 
 def _rc_post(path, payload):
-    base = os.environ["ROCKETCHAT_URL"].rstrip("/")
+    base = today.secure_url(os.environ["ROCKETCHAT_URL"], "ROCKETCHAT_URL").rstrip("/")
     req = urllib.request.Request(f"{base}/api/v1/{path}", data=json.dumps(payload).encode(), method="POST",
                                  headers={"X-Auth-Token": os.environ["ROCKETCHAT_TOKEN"],
                                           "X-User-Id": os.environ["ROCKETCHAT_USER_ID"],

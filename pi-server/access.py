@@ -1,0 +1,119 @@
+"""Who may use the server: this computer always; other devices only when BIND opens the network, and then
+with ACCESS_TOKEN when one is set. Every request must also name this server in its Host header, which stops
+DNS rebinding (a web page that points its own domain at 127.0.0.1 to read the answers)."""
+import hmac, ipaddress, os, socket, urllib.parse
+
+BIND = os.environ.get("BIND", "127.0.0.1")              # 0.0.0.0 = other devices on your network too
+ACCESS_TOKEN = os.environ.get("ACCESS_TOKEN", "")       # other devices must send it (login page / X-Token header)
+ALLOWED_HOSTS = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
+MAX_BODY = int(os.environ.get("MAX_BODY_BYTES", str(1_000_000)))
+COOKIE = "edge_token"
+LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+_names = set()
+
+
+def is_local(ip):
+    return ip in LOCAL_IPS
+
+
+def own_names(refresh=False):
+    """Names and addresses this computer answers to (looked up again when one is missing: the IP may change)."""
+    global _names
+    if _names and not refresh:
+        return _names
+    names = {"localhost", "127.0.0.1", "::1"}
+    try:
+        hn = socket.gethostname().lower()
+        names |= {hn, hn + ".local"}
+        names |= {i[4][0] for i in socket.getaddrinfo(hn, None)}
+    except OSError:
+        pass
+    try:  # the address other devices use: the one the default route leaves from (no packet is sent)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            names.add(s.getsockname()[0])
+    except OSError:
+        pass
+    _names = names
+    return names
+
+
+def host_name(host):
+    """'192.168.1.5:8080' / '[::1]:8080' / 'Localhost' → '192.168.1.5' / '::1' / 'localhost'."""
+    if not host:
+        return ""
+    return (urllib.parse.urlsplit("//" + host.strip()).hostname or "").lower()
+
+
+def host_ok(host):
+    """Is the Host header this server? localhost, any IP address (DNS rebinding needs a domain name the attacker
+    owns, so a plain IP is always safe: also behind Docker or when the Wi-Fi gives a new address), this computer's
+    own name, or a name in ALLOWED_HOSTS (Tailscale, a local DNS name). '*' turns the check off."""
+    if "*" in ALLOWED_HOSTS:
+        return True
+    name = host_name(host)
+    if not name:
+        return False
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    return name in ALLOWED_HOSTS or name in own_names() or name in own_names(refresh=True)
+
+
+def same_site(headers):
+    """Only the chat page itself may post: the browser's Origin must be the address the page was opened at.
+    Blocks other websites open in your browser. No Origin = not a browser (curl, scripts, ESP32)."""
+    origin = headers.get("Origin")
+    if origin is None:
+        return True
+    o = urllib.parse.urlsplit(origin)
+    return bool(o.hostname) and o.netloc.lower() == (headers.get("Host") or "").strip().lower() and \
+        host_ok(headers.get("Host")) and "application/json" in (headers.get("Content-Type") or "")
+
+
+def _cookie(headers, name):
+    for part in (headers.get("Cookie") or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == name:
+            return urllib.parse.unquote(v)
+    return ""
+
+
+def token_ok(given):
+    return bool(ACCESS_TOKEN) and bool(given) and hmac.compare_digest(given.encode(), ACCESS_TOKEN.encode())
+
+
+def authorized(ip, headers):
+    """This computer: always. Others: when no ACCESS_TOKEN is set, or they send it."""
+    if is_local(ip) or not ACCESS_TOKEN:
+        return True
+    auth = headers.get("Authorization") or ""
+    given = headers.get("X-Token") or (auth[7:] if auth.lower().startswith("bearer ") else "") or _cookie(headers, COOKIE)
+    return token_ok(given)
+
+
+def body_length(headers):
+    """Content-Length as a number, or None when it is missing-bad / too big (then: 413)."""
+    try:
+        n = int(headers.get("Content-Length") or 0)
+    except ValueError:
+        return None
+    return n if 0 <= n <= MAX_BODY else None
+
+
+def public_bind():
+    try:
+        return not ipaddress.ip_address(BIND).is_loopback
+    except ValueError:
+        return BIND not in ("localhost",)
+
+
+LOGIN_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Edge Lab: sign in</title>
+<style>body{font:16px system-ui,sans-serif;max-width:360px;margin:12vh auto;padding:0 16px;color:#222}
+input,button{font:inherit;width:100%;padding:10px;margin:6px 0;box-sizing:border-box}p{color:#666}</style></head>
+<body><h1>AI Edge Lab</h1><p>This device needs the access token (ACCESS_TOKEN in the server's .env).</p>
+<form method="post" action="/login"><input type="password" name="token" autocomplete="current-password"
+placeholder="Access token" autofocus required><button>Open the chat</button></form>{msg}</body></html>"""

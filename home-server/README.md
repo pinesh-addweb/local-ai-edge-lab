@@ -5,7 +5,7 @@ Use it instead of `make start` when you want everything to run as always-on serv
 
 | Service | What | Open | Profile |
 |---|---|---|---|
-| **ollama** | AI engine (reuses `../models`, no re-download) | http://IP:11434 | always |
+| **ollama** | AI engine (reuses `../models`, no re-download) | http://localhost:11434 (this machine only: it has no login) | always |
 | **edge-lab** | chat page, "use my docs", "use internet", ESP32 `/ask` | http://IP:8080 | always |
 | **searxng** | private web search for "use internet" | http://localhost:8888 (this machine only) | `search` |
 | **jellyfin** | movies / music / photos streaming | http://IP:8096 | `media` |
@@ -46,6 +46,8 @@ nano .env
 | `MODEL` | `qwen3:1.7b` | model for ESP32 `/ask` (the chat page lets you pick any) |
 | `RAG` | `1` | ESP32 `/ask` answers from your docs |
 | `CHAT_PORT` / `OLLAMA_PORT` | `8080` / `11434` | host ports (change them to run next to `make start`) |
+| `ACCESS_TOKEN` | – | password for the chat from other devices (sign-in page; ESP32 `X-Token` header). Set it: the chat is open to your network |
+| `ALLOWED_HOSTS` | – | extra names the chat is opened at (IP addresses always work), e.g. your Tailscale name |
 | `OLLAMA_MEM_LIMIT` | `6g` | hard RAM cap for the AI engine |
 | `UID` / `GID` | `1000` | your ids (`id -u`, `id -g`): files the chat writes stay yours |
 | `WEB_SEARCH` | `wikipedia` | `searxng` after starting the `search` profile |
@@ -53,6 +55,10 @@ nano .env
 | `MEDIA_DIR` | `./media` | Jellyfin library folder |
 | `TZ` | `Asia/Kolkata` | time zone for Home Assistant |
 | `TS_AUTHKEY` / `TS_HOSTNAME` | – / `edge-lab` | Tailscale auth key and device name |
+
+**Not available in Docker:** Plan my day, sending chat messages, ⚙ Connections and notes to yourself. They read your
+mail and chat accounts, so they only answer requests from the computer itself, and behind Docker's port map no
+request looks like that. Use `make start` for them.
 
 ## 3. Start
 

@@ -47,7 +47,7 @@ smoke: ## End-to-end test against running services (make start first)
 compare: ## Live: same question to each model, answers stream + speed/RAM  (make compare Q="..." [COMPARE_MODELS="a b"] [DOCS=0])
 	@source scripts/lib.sh && python3 scripts/compare.py "$(Q)"
 
-fit: ## Best model for YOUR docs on THIS machine → .env  (DOCS=path N=12 PULL=1 CLEAN=1 FIT_MODELS="a b")
+fit: ## Best model for YOUR docs on THIS machine → .env  (DOCS=path N=20 PULL=1 CLEAN=1 FIT_MODELS="a b")
 	@source scripts/lib.sh && { ollama_up || bash scripts/lab.sh ollama; } && python3 scripts/fit.py $(if $(DOCS),--docs "$(DOCS)") $(if $(N),-n $(N)) $(if $(PULL),--pull) $(if $(CLEAN),--clean) $(if $(FIT_MODELS),--models "$(FIT_MODELS)")
 
 eval: ## Accuracy+speed+RAM test of models on your docs  (EVAL_MODELS="a b" EVAL=tests/eval/x.json)

@@ -11,12 +11,15 @@ Before it starts, it **tests which AI model works best on your machine**, so eve
 
 ## What it does
 
-1. **You give it your files.** Notes, manuals, policies, spreadsheets, web pages, code.
+1. **You give it your files.** Notes, manuals, policies, spreadsheets (CSV), web pages, code.
 2. **You ask a question.** *"When does the guest Wi-Fi password change?"*
 3. **It finds the right part of your files and answers**, and shows where it found it.
-4. **If the answer is not in your files, it says so.** It does not make things up.
+4. **If the answer is not in your files, it says so** instead of guessing. Small models still make mistakes:
+   check the sources it shows.
 
-Everything stays on your computer. No cloud, no account, no cost per question, and no internet needed.
+Your files and the AI stay on your computer: no cloud AI, no account, no cost per question.
+It goes online only for live facts (weather, prices, news, "latest" questions) and web search, sending just the
+question. To never go online, set `AUTO_WEB=0` and `LIVE=0` in `.env`.
 
 ## How it works
 
@@ -64,13 +67,14 @@ Real run on the test laptop: ThinkPad W520 from 2011 (Intel i7-2760QM, no graphi
 | **qwen3.5:0.8b** ← winner | 100% | 10/10 | 2/2 | 9.3 s | 2.4 GB |
 | qwen3:1.7b | 100% | 10/10 | 2/2 | 13.0 s | 2.3 GB |
 
-Both were perfect on these files, so the faster one won. For general chat without documents qwen3:1.7b is
+Both were perfect on these files, so the faster one won. Twelve questions can't tell two good models apart
+reliably (a 10/10 fits a true accuracy anywhere above about 72%), so `make fit` now writes 20 by default. For general chat without documents qwen3:1.7b is
 clearly better, so a fresh setup starts with it and `make fit` then picks for **your** files.
 
 | Option | What it does |
 |---|---|
 | `make fit DOCS=~/my-files` | test on another folder |
-| `make fit N=20` | more questions (more exact, slower) |
+| `make fit N=40` | more questions (more exact, slower) |
 | `make fit PULL=1 CLEAN=1` | also download recommended small models that fit, delete the ones that lose |
 
 The questions are saved in `.run/`: you can read and edit them.
@@ -80,9 +84,9 @@ The questions are saved in `.run/`: you can read and edit them.
 | Where | How |
 |---|---|
 | **Browser** | `make start` → http://localhost:8080 → tick **use my docs** |
-| **Phone or other PC** | same Wi-Fi → `http://<this-computer's-IP>:8080` |
+| **Phone or other PC** | set `BIND=0.0.0.0` (and a password: `ACCESS_TOKEN`) in `.env` → same Wi-Fi → `http://<this-computer's-IP>:8080` |
 | **Terminal** | `make ask Q="How do we deploy?"` |
-| **ESP32 board** | send `{"q": "..."}` to `http://<IP>:8080/ask` ([example](esp32/pi_bridge_client/pi_bridge_client.ino)) |
+| **ESP32 board** | `BIND=0.0.0.0` in `.env`, then send `{"q": "..."}` to `http://<IP>:8080/ask` ([example](esp32/pi_bridge_client/pi_bridge_client.ino)) |
 | **Internet search** (optional) | tick **use internet** in the chat (only the question is sent) |
 | **Plan my day** (optional) | button in the chat: today's to-do list from your mail, team chat, calendar and notes (read-only, this computer only). Connect them in `.env` or **⚙ Connections**: [guide](GUIDE.md#7b-plan-my-day) |
 | **Send a chat message** (optional) | type `send sam: build is ready` or `ask sam if the PR is merged`: the AI drafts it, **you click Send** |
@@ -97,6 +101,8 @@ Everything is in `.env` (created by `make setup`). The ones you may change:
 | `RAG_DOCS` | `/home/me/notes` | your files (a folder or one file) |
 | `MODEL` | `qwen3:1.7b` | the AI model (`make fit` sets it) |
 | `PORT` | `8080` | web page port |
+| `BIND` | `127.0.0.1` | `0.0.0.0` lets phones, other PCs and the ESP32 in |
+| `ACCESS_TOKEN` | *(random text)* | password other devices must give (sign-in page / `X-Token` header) |
 | `MIN_FREE_MB` | `700` | RAM always kept free, so the computer never freezes |
 | `WEB_SEARCH` | `wikipedia` | internet search: `wikipedia` or your own `searxng` |
 

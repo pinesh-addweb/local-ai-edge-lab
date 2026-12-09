@@ -10,7 +10,7 @@ The question is then sent to the search provider; everything else stays local.
 (Public search pages such as DuckDuckGo block scripts, so they are not scraped directly.)
   python3 web.py "raspberry pi 5 ram sizes"     # test from the terminal
 """
-import functools, json, os, re, sys, urllib.parse, urllib.request
+import functools, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 from html import unescape
 
 PROVIDER = os.environ.get("WEB_SEARCH", "wikipedia").lower()
@@ -26,10 +26,40 @@ WEB_MIN_MATCH = float(os.environ.get("WEB_MIN_MATCH", "0.4"))   # min share of q
 UA = os.environ.get("WEB_USER_AGENT", "AIEdgeLab/1.0 (self-hosted local assistant; python-urllib)")
 
 
-def _get(url, data=None):
+MAX_BYTES = int(os.environ.get("WEB_MAX_BYTES", str(2_000_000)))  # read at most this much of any page
+
+
+def public_url(url):
+    """Only ordinary web pages: http(s), and a host that resolves to public internet addresses only (a search
+    result or redirect must never make this computer read its own services, the router or the home network)."""
+    import ipaddress, socket
+    p = urllib.parse.urlsplit(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        return False
+    try:
+        infos = socket.getaddrinfo(p.hostname, p.port or (443 if p.scheme == "https" else 80))
+    except (OSError, ValueError):
+        return False
+    return bool(infos) and all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos)
+
+
+class _PublicRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not public_url(newurl):
+            raise urllib.error.URLError("redirect to a private or non-web address blocked")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_public_opener = urllib.request.build_opener(_PublicRedirects)
+
+
+def _get(url, data=None, public_only=False):
+    """public_only: a page found on the web (not our own search service): public addresses only."""
+    if public_only and not public_url(url):
+        raise urllib.error.URLError("only public http(s) pages are read")
     req = urllib.request.Request(url, data=data, headers={"User-Agent": UA, "Accept-Language": WEB_LANG})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
-        return r.read().decode(r.headers.get_content_charset() or "utf-8", errors="ignore")
+    with (_public_opener.open if public_only else urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
+        return r.read(MAX_BYTES).decode(r.headers.get_content_charset() or "utf-8", errors="ignore")
 
 
 def _clean(html):
@@ -82,7 +112,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def fetch_page(url, chars=20000):
     """Readable text of a whole page (scripts/styles/menus dropped)."""
     from rag import _html_to_text
-    html = re.sub(r"(?is)<(nav|footer|header|aside|form|script|style)\b.*?</\1>", " ", _get(url))
+    html = re.sub(r"(?is)<(nav|footer|header|aside|form|script|style)\b.*?</\1>", " ", _get(url, public_only=True))
     return _html_to_text(html)[:chars]
 
 
@@ -90,7 +120,7 @@ def fetch_text(url):
     """Readable text of a page (scripts/styles/menus dropped), trimmed."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from rag import _html_to_text  # same cleaner as for indexed .html files
-    html = _get(url)
+    html = _get(url, public_only=True)
     html = re.sub(r"(?is)<(nav|footer|header|aside|form)\b.*?</\1>", " ", html)
     return _html_to_text(html)[:WEB_PAGE_CHARS]
 

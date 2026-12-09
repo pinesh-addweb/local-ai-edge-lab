@@ -250,7 +250,7 @@ def report(hw, docs, n_chunks, questions, rows, winner, skipped):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--docs", default=os.environ.get("RAG_DOCS") or os.path.join(ROOT, "docs"))
-    ap.add_argument("-n", type=int, default=int(os.environ.get("FIT_QUESTIONS", "12")), help="questions to write")
+    ap.add_argument("-n", type=int, default=int(os.environ.get("FIT_QUESTIONS", "20")), help="questions to write")
     ap.add_argument("--models", help="test only these (space separated)")
     ap.add_argument("--pull", action="store_true", help="download recommended models that fit")
     ap.add_argument("--clean", action="store_true", help="delete models downloaded by this run that lost")
@@ -332,4 +332,5 @@ def main():
 
 
 if __name__ == "__main__":
+    os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
     main()
