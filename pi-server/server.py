@@ -27,6 +27,7 @@ SYSTEM = os.environ.get("SYSTEM", "You are a voice assistant on a small device. 
 PORT = int(os.environ.get("PORT", "8080"))
 from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
 import access, accounts  # noqa: E402
+import calc  # noqa: E402  (exact maths: interest, EMI, percent, arithmetic, equations; never the model's arithmetic)
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -34,7 +35,8 @@ CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant
                              "only if they help. State only facts you are sure of: never invent names, dates, numbers, quotes "
                              "or sources. If you do not know, or the answer may have changed after your training, say so "
                              "plainly instead of guessing. For health, legal or money questions give the safe general answer "
-                             "and the main caution. Be concise.")
+                             "and the main caution. For maths, write the formula first, then each step with its "
+                             "numbers. Be concise.")
 CHAT_TEMPERATURE = float(os.environ.get("CHAT_TEMPERATURE", "0"))  # plain chat (no docs/web): 0 = its surest answer every time
 THINK_MAX_TOKENS = int(os.environ.get("THINK_MAX_TOKENS", "1500"))
 # questions about news, prices, weather, "today"/"latest" use the internet even when its chip is off (0 = only when ticked)
@@ -45,6 +47,7 @@ COUNCIL = os.environ.get("COUNCIL", "1") == "1"
 MARKET_SITES = ["www.moneycontrol.com", "economictimes.indiatimes.com", "www.livemint.com", "www.business-standard.com",
                 "www.sebi.gov.in", "www.nseindia.com"]  # market news: these first, then the open web
 COUNCIL_MODEL = os.environ.get("COUNCIL_MODEL", "")  # empty = the answering model (fast: reuses its prompt cache)
+KEEPALIVE_S = float(os.environ.get("KEEPALIVE_S", "10"))  # proxies (Codespaces, nginx) drop quiet connections
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 LOGIN_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "login.html")
@@ -215,6 +218,38 @@ def resolve_follow_up(q, msgs, depth=0):
 
 _FUTURE_RESULT = re.compile(r"(?i)\b(won|wins|win|winner|winners|champions?|results?|outcome|happened|scored?|"
                             r"final score|who (?:was|became|got)|elected)\b")
+
+
+_SEARCH_FOLLOW = re.compile(r"(?i)^\W*(?:and|or|but|per|in|for|with|what\s+about|how\s+about|then|so|also|"
+                            r"monthly|yearly|daily)\b")
+
+
+def search_topic(q, msgs):
+    """What to search for: a follow-up ("per month?", "and its price?") gets the previous question in front, so the
+    web search is about the conversation, not about the bare words."""
+    words = re.sub(r"\b[A-Z]{2,}\b", "", q)
+    if len(q.split()) > 8 or not (_SEARCH_FOLLOW.search(q) or _FOLLOW_UP.search(words)):
+        return q
+    prev = _prev_question(msgs)
+    return f"{prev} {q.strip()}" if prev and prev.strip() != q.strip() else q
+
+
+_STOP = set("""the a an and or but of to in on for with at by from as is are was were be been it its this that these those
+what which who whom whose when where why how do does did can could should would will shall may might must i you he she we
+they me my your our their please tell let know about any some more most also just than then there here not no yes
+give show find get make want need much many per""".split())
+_GENERIC = set("""day days daily week weeks weekly month months monthly year years yearly annual time today now number
+amount total price cost value""".split())  # in almost every page: say nothing about the topic
+
+
+def on_topic(question, ctx):
+    """Do the sources talk about the question at all? At least half of its content words must appear in them."""
+    words = {w for w in re.findall(r"[a-z]{3,}", question.lower()) if w not in _STOP and w not in _GENERIC}
+    words |= {w.lower() for w in re.findall(r"\b[A-Z]{2,}\b", question)}  # FD, EMI, GST, SBI
+    if not words or not ctx:
+        return True
+    hay = ctx.lower()
+    return sum(bool(re.search(r"\b" + re.escape(w), hay)) for w in words) * 2 >= len(words)
 
 
 def future_result(q):
@@ -729,7 +764,7 @@ class H(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def chat(self, raw):
-        sources, check_ctx, card, council = None, None, "", False
+        sources, check_ctx, card, council, check_q = None, None, "", False, ""
         try:
             got = json.loads(raw)
             # only what the chat needs goes on to Ollama (no keep_alive forever, no other endpoints' fields)
@@ -753,6 +788,14 @@ class H(BaseHTTPRequestHandler):
             hi = small_talk(last)
             if hi:
                 return self._direct(hi, [], {"live": "greeting"})
+            earlier = [m["content"] for m in msgs if m["role"] == "user"][:-1]
+            exact = calc.answer(last, earlier)  # maths and money: computed by code, exact, ~0 s
+            if exact:
+                return self._direct(exact["answer"], [], {"live": "calc"})
+            if calc.is_word_problem(last) and not use_docs and not live.detect(last) and not web.needs_web(last):
+                worked = self.word_problem(last, body.get("model", MODEL))
+                if worked:
+                    return self._direct(worked, [], {"live": "calc"})
             asked, last = last, resolve_follow_up(last, msgs)
             understood = {"understood": last} if last != asked else {}
             fut = future_result(last)
@@ -818,12 +861,15 @@ class H(BaseHTTPRequestHandler):
                     opts.setdefault(k, v)
             elif use_docs or use_web or (AUTO_WEB and web.needs_web(last)):  # docs / internet: matching extracts as context
                 deep = bool(use_web)  # ticked by you: research mode (an automatic search stays quick)
-                ctx, sources, instructions, info = build_context(last, use_docs, use_web, deep=deep,
-                                                                 auto_web=AUTO_WEB and web.needs_web(last))
+                topic = search_topic(last, msgs) if last == asked else last
+                if topic != last:
+                    understood = {"understood": topic}
+                ctx, sources, instructions, info = build_context(topic, use_docs, use_web, deep=deep,
+                                                                 auto_web=AUTO_WEB and web.needs_web(topic))
                 use_web = use_web or info.get("auto", False)
                 info.update(understood)
                 if deep and ctx:
-                    check_ctx = ctx
+                    check_ctx, check_q = ctx, topic
                     instructions += RESEARCH_INSTRUCTIONS
                     if official.CODEISH.search(last):
                         opts["num_predict"] = max(opts.get("num_predict", 0), CODE_MAX_TOKENS)
@@ -871,39 +917,110 @@ class H(BaseHTTPRequestHandler):
             self.wfile.flush()
         if card:  # exact numbers from code, shown before the model's explanation
             self._line({"message": {"role": "assistant", "content": card}, "done": False})
-        with GEN_LOCK:  # one generation at a time on small hardware
-            try:
-                r = with_think_fallback(body)
-            except Exception as e:
-                self.wfile.write((json.dumps({"error": str(e), "done": True}) + "\n").encode())
-                return
-            _warm["model"], _warm["want"] = None, None  # this question loaded the model: no warm-up needed
-            answer = []
-            with r:
-                for line in r:  # stream tokens to the browser as they arrive
-                    if check_ctx:
-                        try:
-                            answer.append(json.loads(line).get("message", {}).get("content", ""))
-                        except ValueError:
-                            pass
+        answer = []
+        try:
+            for line in self._generate(body):  # tokens to the browser as they arrive (keep-alive lines between)
+                if check_ctx:
                     try:
-                        self.wfile.write(line)
-                        self.wfile.flush()
-                    except (BrokenPipeError, ConnectionResetError):
-                        return  # browser closed: stop generating
-            if check_ctx and "".join(answer).strip():
-                self._fact_check("".join(answer), check_ctx, body.get("model", MODEL),
-                                 lv.get("levels") if lv and lv.get("kind") == "stock" else None, body,
-                                 council=council or not lv)
+                        answer.append(json.loads(line).get("message", {}).get("content", ""))
+                    except ValueError:
+                        pass
+                self.wfile.write(line)
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            return  # browser closed: _generate stops the model
+        if check_ctx and "".join(answer).strip():
+            self._fact_check("".join(answer), check_ctx, body.get("model", MODEL),
+                             lv.get("levels") if lv and lv.get("kind") == "stock" else None, body,
+                             council=council or not lv, question=check_q)
+
+    def _generate(self, body):
+        """Ollama's stream, line by line, from a worker thread. While the model is quiet (waiting for its turn,
+        loading, reading a long prompt: a minute or more on a small CPU) a status line goes out every KEEPALIVE_S
+        seconds, so proxies such as GitHub Codespaces do not cut the connection and the page shows progress."""
+        import queue
+        q, stop, t0 = queue.Queue(), threading.Event(), time.time()
+
+        def work():
+            try:
+                with GEN_LOCK:  # one generation at a time on small hardware
+                    if stop.is_set():
+                        return
+                    with with_think_fallback(body) as r:
+                        _warm["model"], _warm["want"] = None, None  # this question loaded the model
+                        for line in r:
+                            if stop.is_set():
+                                return
+                            q.put(line)
+            except Exception as e:
+                q.put((json.dumps({"error": str(e), "done": True}) + "\n").encode())
+            finally:
+                q.put(None)
+
+        threading.Thread(target=work, daemon=True).start()
+        started = False
+        try:
+            while True:
+                try:
+                    line = q.get(timeout=KEEPALIVE_S)
+                except queue.Empty:
+                    waited = int(time.time() - t0)
+                    yield (json.dumps({"status": f"Still working… {waited} s"} if not started else {"ping": waited})
+                           + "\n").encode()
+                    continue
+                if line is None:
+                    return
+                started = True
+                yield line
+        finally:
+            stop.set()
+
+    def _with_keepalive(self, fn, status):
+        """Run fn() in a thread; status lines every KEEPALIVE_S seconds while it works. Returns its result."""
+        out, t0 = {}, time.time()
+
+        def work():
+            try:
+                out["v"] = fn()
+            except Exception as e:
+                out["e"] = e
+        th = threading.Thread(target=work, daemon=True)
+        th.start()
+        while th.is_alive():
+            th.join(KEEPALIVE_S)
+            if th.is_alive():
+                self._line({"status": f"{status} {int(time.time() - t0)} s"})
+        if "e" in out:
+            raise out["e"]
+        return out.get("v")
+
+    def word_problem(self, q, model):
+        """A word problem: the model only writes the formula (short JSON, no thinking), code computes the number."""
+        try:
+            if ram_check(model):
+                return None
+            req = {"model": model, "stream": False, "think": False, "keep_alive": rag.KEEP_ALIVE, "format": "json",
+                   "messages": [{"role": "system", "content": calc.WORD_PROBLEM_PROMPT}, {"role": "user", "content": q}],
+                   "options": {"temperature": 0, "num_predict": 160}}
+            with GEN_LOCK:
+                with ollama("/api/chat", req, timeout=120) as r:
+                    reply = json.loads(r.read()).get("message", {}).get("content", "")
+            return calc.word_problem_answer(reply)
+        except Exception:
+            return None
 
     def _line(self, obj):
         self.wfile.write((json.dumps(obj) + "\n").encode())
         self.wfile.flush()
 
-    def _fact_check(self, answer, ctx, model, levels=None, body=None, council=True):
-        """After a research answer: numbers/versions vs the sources and stock logic (instant), then the council."""
+    def _fact_check(self, answer, ctx, model, levels=None, body=None, council=True, question=""):
+        """After a research answer: numbers/versions vs the sources and stock logic (instant), then the council.
+        Sources that are not about the question get a warning instead of a green tick: numbers can match a page
+        that answers something else."""
         try:
             result = check_numbers(answer, ctx)
+            if question and not on_topic(question, ctx):
+                result["offtopic"] = True
             if levels:
                 result["wrong"] = live.check_levels(answer, levels)
             self._line({"factcheck": result})
@@ -911,8 +1028,9 @@ class H(BaseHTTPRequestHandler):
                 reviewer = council_model(model)
                 if reviewer:
                     self._line({"status": f"Fact-checking each claim ({reviewer})…"})
-                    result["council"] = council_review(answer, (body or {}).get("messages", []), reviewer,
-                                                       (body or {}).get("options"))
+                    result["council"] = self._with_keepalive(
+                        lambda: council_review(answer, (body or {}).get("messages", []), reviewer,
+                                               (body or {}).get("options")), "Fact-checking…")
                     self._line({"factcheck": result})
         except (BrokenPipeError, ConnectionResetError):
             pass

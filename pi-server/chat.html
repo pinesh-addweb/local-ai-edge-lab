@@ -386,8 +386,9 @@ function finish(box, m) {  // sources, warning and speed line under an answer (a
 function checkBox(c) {  // fact check under a research answer: numbers vs sources + the council's review
   const d = document.createElement('div'), bad = c.missing.length || (c.bad_cites || []).length || (c.wrong || []).length;
   const council = c.council, issues = council && council.issues || [];
-  d.className = 'check ' + (bad || issues.length ? 'warn' : 'ok');
+  d.className = 'check ' + (bad || issues.length || c.offtopic ? 'warn' : 'ok');
   const add = (t, cls) => { const e = document.createElement('div'); if (cls) e.className = cls; e.textContent = t; d.append(e); };
+  if (c.offtopic) add('⚠ The sources found do not seem to be about your question: this answer may be about something else.');
   add(c.checked ? (c.missing.length ? `⚠ ${c.missing.length} of ${c.checked} numbers/versions not found in the sources: ${c.missing.join(', ')}`
                                     : `✓ All ${c.checked} numbers/versions match the sources`) : '✓ No numbers to check');
   if ((c.bad_cites || []).length) add(`⚠ Cites a source that does not exist: [${c.bad_cites.join('], [')}]`);
@@ -554,11 +555,13 @@ async function ask(question, isToday = false, title = null) {
           continue;
         }
         if (j.factcheck) { check = j.factcheck; continue; }
+        if (j.ping) continue;  // keep-alive while the model works
         if (j.status) { let st = box.querySelector('.status'); if (!st) { st = document.createElement('div'); st.className = 'meta status'; box.append(st); } st.textContent = j.status; continue; }
         if (j.error) { text += 'Error: ' + j.error; error = true; }
         const th = j.message && j.message.thinking;
         if (th) {
-          if (firstThought === null) { firstThought = performance.now(); box.insertBefore(thinkBox, ans); }
+          if (firstThought === null) { firstThought = performance.now(); box.insertBefore(thinkBox, ans);
+            const st = box.querySelector('.status'); if (st) st.remove(); }
           thought += th; thinkBox.lastChild.textContent = thought;
           thinkBox.lastChild.scrollTop = thinkBox.lastChild.scrollHeight;
         }
@@ -580,7 +583,7 @@ async function ask(question, isToday = false, title = null) {
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
     asof: stamp.asof, auto: stamp.auto, check, understood: stamp.understood,
-    meta: last && (last.live === 'greeting' || last.live === 'notes') ? 'instant reply' : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
+    meta: last && (last.live === 'greeting' || last.live === 'notes') ? 'instant reply' : last && last.live === 'calc' ? `calculated exactly by code · ${((performance.now() - t0) / 1000).toFixed(1)}s` : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
       error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
       `first word ${first ? ((first - t0) / 1000).toFixed(1) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s · ${$('model').value}`};
   if (thought) { m.thought = thought; m.thoughtLabel = thinkBox.firstChild.textContent; }
