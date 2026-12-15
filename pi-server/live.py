@@ -63,6 +63,10 @@ WMO = {0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast", 45:
 
 WEATHER = re.compile(r"(?i)\b(weather|temperature|forecast|rain(?:ing|y)?|humidity|umbrella|snow(?:ing)?|"
                      r"how (?:hot|cold|warm)|is it (?:hot|cold|warm|sunny|cloudy))\b")
+# "write a poem about rain", "why does it rain", "what is humidity": about the thing, not the weather somewhere now
+NOT_LIVE = re.compile(r"(?i)\b(?:poem|story|essay|song|joke|paragraph|lyrics|write|compose|translate|meaning|definition|define|explain)\b|"
+                      r"^\W*(?:why\b|how\s+(?:do|does|did)\b)(?!.*\b(?:today|now|tomorrow)\b)|"
+                      r"^\W*what\s+(?:is|are|causes?)\s+(?:rain|snow|humidity)\W*$")
 PRICE = re.compile(r"(?i)\b(price|prices|rate|rates|value|worth|cost|trading|how much|convert|conversion|exchange|"
                    r"today|now|current|currently|live)\b|[=→]")
 CLOCK = re.compile(r"(?i)\b(what(?:'s| is)? the (?:current |local )?time|what time is it|current time|time now|"
@@ -445,7 +449,7 @@ def detect(q):
         return ("time", m["place"].strip())
     if CLOCK.search(q):
         return ("time", None)
-    if WEATHER.search(q):
+    if WEATHER.search(q) and not NOT_LIVE.search(q):
         return ("weather", city_of(q) or os.environ.get("LIVE_CITY") or None)
     mv = movers_kind(q)
     if mv:
@@ -457,7 +461,7 @@ def detect(q):
         ql = q.lower()
         idx = next((k for k in sorted(INDICES, key=len, reverse=True) if re.search(rf"(?<![\w&]){re.escape(k)}(?![\w&])", ql)), None)
         name = idx or stock_name(q)
-        if name:
+        if name and name.lower() not in ("market", "markets", "exchange"):  # "what is the stock market" names no share
             return ("stock", name)
     words = set(re.findall(r"[a-z]+", q.lower()))
     coin = next((COINS[w] for w in re.findall(r"[a-z]+", q.lower()) if w in COINS), None)

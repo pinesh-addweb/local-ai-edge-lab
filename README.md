@@ -5,7 +5,7 @@ Before it starts, it **tests which AI model works best on your machine**, so eve
 
 **[Website and full guide →](https://pinesh-addweb.github.io/local-ai-edge-lab/)**
 
-[What it does](#what-it-does) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](https://pinesh-addweb.github.io/local-ai-edge-lab/guide.html)
+[What it does](#what-it-does) · [Books for a small shop](#books-accounting-for-a-small-shop) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](https://pinesh-addweb.github.io/local-ai-edge-lab/guide.html)
 
 ---
 
@@ -20,6 +20,30 @@ Before it starts, it **tests which AI model works best on your machine**, so eve
 Your files and the AI stay on your computer: no cloud AI, no account, no cost per question.
 It goes online only for live facts (weather, prices, news, "latest" questions) and web search, sending just the
 question. To never go online, set `AUTO_WEB=0` and `LIVE=0` in `.env`.
+
+## Books: accounting for a small shop
+
+Open **http://localhost:8080/books** and write what happened, in simple English or Hinglish:
+
+| You type | It shows a card to check, then saves |
+|---|---|
+| `sold 5 bags rice to Ramesh at 1200 cash` | a sale with GST, stock and cash updated, and an invoice to print |
+| `ramesh ne 2000 diye upi` | money received in the bank, his balance goes down |
+| `Ramesh returned 1 bag rice` | goods back, a credit note |
+| `deposited 5000 in bank` | cash to bank |
+| `balance sheet` · `profit this month` · `who owes me money` | the report, at once |
+
+- **Real double-entry books:** ledgers, trial balance, profit and loss, balance sheet, GST by rate, overdue money, stock at average cost. Both sides always agree: the tests check it on random books.
+- **Code does all the maths.** Nothing is saved before you press Save. If a sentence is not clear, it asks instead of guessing.
+- **Nothing is erased.** A change is a reverse entry plus the corrected one; every step is in the activity log; old periods can be closed.
+- **The owner decides who may do what.** Roles for cashier, accountant, store keeper or your own, checked on the server for every page, form, sentence and file.
+- **Forms, Excel and CSV** import and export too. Try it with made-up data: `make demo`.
+
+Reading the sentences needs **no AI model**, so it answers at once on an old laptop. A small model trained for unusual sentences
+is prepared in [`model/`](model/README.md), **not trained yet**.
+
+**What it is not:** a replacement for Oracle, Tally or your accountant. It has one shop, one cash box and one bank account, and
+no payroll, e-invoice, GST return filing or foreign money. Let an accountant check the GST and the reports before you rely on them.
 
 ## How it works
 
@@ -118,6 +142,7 @@ All settings: [GUIDE.md → Configuration](GUIDE.md#3-configuration-env).
 | `make fit` | pick the best model again |
 | `make status` | what is running, free RAM |
 | `make test` | offline tests |
+| `make demo` / `make usecases` | fill empty books with made-up data / run every accounting use case |
 | `make help` | all commands |
 
 ## Help

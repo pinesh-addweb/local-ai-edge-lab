@@ -4,7 +4,11 @@
   "name": "AI Edge Lab",
   "image": "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm",
   "hostRequirements": { "cpus": 2, "memory": "8gb" },
-  "features": { "ghcr.io/devcontainers/features/github-cli:1": {} },
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    // Docker inside the codespace: runs SearXNG, the private web search behind the "internet" option
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
   "forwardPorts": [8080],
   "portsAttributes": { "8080": { "label": "AI Edge Lab chat", "onAutoForward": "notify" } },
   "postCreateCommand": "bash .devcontainer/setup.sh",

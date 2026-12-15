@@ -4,47 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Edge Lab Chat</title>
+<link rel="stylesheet" href="/ui.css">
 <style>
-/* macOS-style: Inter (bundled in pi-server/fonts/, OFL licence), small type, glass bars.
-   No external downloads: this page must work offline. */
-@font-face{font-family:"Inter Local";src:local("Inter"),local("Inter Variable"),url(/fonts/InterVariable.woff2) format("woff2");font-weight:100 900;font-display:swap}
-:root{color-scheme:light dark;
- --bg:light-dark(#ffffff,#1c1c1e);--ink:light-dark(#1d1d1f,#f5f5f7);--mute:light-dark(#86868b,#98989d);
- --rule:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.09));--soft:light-dark(#f5f5f7,#2c2c2e);
- --side:light-dark(rgba(242,242,245,.82),rgba(38,38,40,.82));--glass:light-dark(rgba(255,255,255,.72),rgba(28,28,30,.72));
- --blue:light-dark(#0071e3,#0a84ff);--red:light-dark(#ff3b30,#ff453a);--green:light-dark(#28a745,#30d158);--amber:#ff9f0a;
- --sel:color-mix(in srgb,var(--blue) 14%,transparent);
- --shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.08);--r:10px}
-*{box-sizing:border-box;min-width:0}
-html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);
- font:14px/1.55 "Inter Local",-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Helvetica Neue",Ubuntu,system-ui,sans-serif;
- letter-spacing:-.005em;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:"cv11","ss01";
- display:grid;grid-template-columns:248px minmax(0,1fr);overflow:hidden}
-select,button,textarea,input{font:inherit;color:inherit;letter-spacing:inherit}
-button{transition:background-color .15s,border-color .15s,opacity .15s,transform .1s}
-button:active{transform:scale(.98)}
-:focus-visible{outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent);outline-offset:1px}
+/* The chat page. Font, colours and sizes come from ui.css, shared with the login and books pages. */
+body{display:grid;grid-template-columns:232px minmax(0,1fr);overflow:hidden}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--mute) 35%,transparent);border-radius:10px;border:3px solid transparent;background-clip:content-box}
 /* sidebar */
-aside{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-right:1px solid var(--rule);display:flex;flex-direction:column;height:100%;min-height:0;padding-top:6px}
-.side-top{display:flex;align-items:center;gap:8px;padding:12px 16px 14px}
-.logo{font-weight:650;font-size:13.5px;display:flex;align-items:center;gap:8px;white-space:nowrap;margin-right:auto;letter-spacing:-.01em}
-.logo i{width:18px;height:18px;border-radius:6px;background:linear-gradient(135deg,#5e5ce6,var(--blue) 55%,#34c3ff);box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
-#newchat,#today,#conn{margin:0 12px 6px;min-height:32px;border-radius:8px;font-size:13px;font-weight:550;cursor:pointer;text-align:left;padding:0 10px;display:flex;align-items:center;gap:8px}
-#newchat{border:0;background:var(--ink);color:var(--bg);justify-content:center;font-weight:600;margin-bottom:10px;box-shadow:0 1px 2px rgba(0,0,0,.15)}
-#newchat:hover{opacity:.88}
-#today{border:0;background:color-mix(in srgb,var(--green) 13%,transparent);color:light-dark(#1f7a35,#5be07f)}
-#today:hover{background:color-mix(in srgb,var(--green) 20%,transparent)}
-#today[hidden],#conn[hidden]{display:none}
-#conn{border:0;background:transparent;color:var(--ink)}
-#conn:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
-#search{margin:6px 12px 4px;min-height:28px;border:0;border-radius:7px;padding:0 10px;background:color-mix(in srgb,var(--ink) 6%,transparent);font-size:13px}
+aside{background:var(--soft);border-right:1px solid var(--rule);display:flex;flex-direction:column;height:100%;min-height:0}
+.side-top{padding:16px 18px 14px}
+#newchat,#today,#conn,#books{margin:0 10px 1px;min-height:32px;border:0;border-radius:7px;background:none;color:var(--ink);font-weight:500;text-align:left;text-decoration:none;padding:0 8px;display:flex;align-items:center;gap:9px}
+#newchat .ico,#today .ico,#conn .ico,#books .ico{color:var(--mute)}
+#newchat:hover,#today:hover,#conn:hover,#books:hover{background:var(--hover)}
+#newchat{background:var(--bg);box-shadow:inset 0 0 0 1px var(--rule);font-weight:550;margin-bottom:8px}
+#search{margin:12px 10px 4px;min-height:30px;border:1px solid var(--rule);border-radius:7px;padding:0 9px;background:var(--bg);font-size:12.5px}
 #search::placeholder{color:var(--mute)}
+.older{display:block;margin:6px 8px;border:0;background:none;color:var(--blue);font-size:12px;font-weight:500;padding:5px 0}
 #list{flex:1;overflow-y:auto;padding:2px 8px 12px}
-.day{font-size:11px;font-weight:600;color:var(--mute);padding:12px 8px 3px;letter-spacing:.01em}
+.day{font-size:11px;font-weight:550;color:var(--mute);padding:12px 8px 3px}
 .item{display:flex;align-items:center;gap:2px;border-radius:7px}
-.item:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.item:hover{background:var(--hover)}
 .item.on{background:var(--sel)}
 .item button.open{flex:1;text-align:left;background:none;border:0;padding:6px 8px;cursor:pointer;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item button.del{opacity:0;background:none;border:0;width:24px;height:24px;border-radius:6px;cursor:pointer;color:var(--mute);font-size:15px;line-height:1}
@@ -54,7 +32,7 @@ aside{background:var(--side);backdrop-filter:saturate(180%) blur(20px);-webkit-b
 .acct{border-top:1px solid var(--rule);padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px}
 .acct[hidden],#import[hidden]{display:none}
 .acct .who{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;padding:0 4px}
-.acct .who i{width:24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;font-style:normal;font-size:12px;display:grid;place-items:center;text-transform:uppercase;flex:none}
+.acct .who i{width:22px;height:22px;border-radius:50%;background:var(--sel);color:var(--blue);font-style:normal;font-size:12px;display:grid;place-items:center;text-transform:uppercase;flex:none}
 .acct .who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .acct .who small{color:var(--mute);font-weight:500}
 .acct .row{display:flex;gap:6px}
@@ -84,8 +62,8 @@ dialog#settings::backdrop{background:rgba(0,0,0,.28);backdrop-filter:blur(3px)}
 .set-sec .msg-ok{color:var(--green);font-size:12.5px}.set-sec .msg-bad{color:var(--red);font-size:12.5px}
 /* main column */
 .col{display:flex;flex-direction:column;height:100%;min-height:0;position:relative}
-header{position:sticky;top:0;z-index:2;background:var(--glass);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--rule)}
-.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:9px max(2.5vw,14px);max-width:860px;margin:0 auto;min-height:50px}
+header{background:var(--bg);border-bottom:1px solid var(--rule)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:8px 20px;min-height:48px}
 #menu{display:none}
 .title{font-weight:600;font-size:13.5px;margin-right:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34ch;letter-spacing:-.01em}
 select{appearance:none;-webkit-appearance:none;background:var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2386868b' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 9px center;border:1px solid var(--rule);border-radius:7px;padding:0 26px 0 10px;min-height:28px;max-width:220px;font-size:12.5px;cursor:pointer;box-shadow:0 1px 1px rgba(0,0,0,.04)}
@@ -99,10 +77,10 @@ select{appearance:none;-webkit-appearance:none;background:var(--bg) url("data:im
 .chip:has(input:focus-visible){outline:3px solid color-mix(in srgb,var(--blue) 45%,transparent)}
 .ghost{background:var(--bg);border:1px solid var(--rule);border-radius:7px;min-height:28px;padding:0 10px;cursor:pointer;font-size:12.5px}
 main{flex:1;overflow-y:auto;scroll-behavior:smooth}
-#log{max-width:760px;margin:0 auto;padding:26px max(2.5vw,16px) 30px;display:flex;flex-direction:column;gap:16px}
-.msg{padding:9px 14px;border-radius:18px;max-width:84%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
-.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:6px;box-shadow:0 1px 2px rgba(0,113,227,.25)}
-.bot{align-self:flex-start;background:var(--soft);border-bottom-left-radius:6px;padding:11px 15px}
+#log{max-width:720px;margin:0 auto;padding:24px 16px 30px;display:flex;flex-direction:column;gap:20px}
+.msg{padding:8px 12px;border-radius:12px;max-width:80%;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.6}
+.me{align-self:flex-end;background:var(--sel)}
+.bot{align-self:stretch;max-width:none;padding:2px 0}
 .answer:empty::before{content:"";display:inline-block;width:30px;height:8px;background:radial-gradient(circle,var(--mute) 2.5px,transparent 3px) 0 0/10px 8px repeat-x;animation:dots 1s steps(3) infinite}
 @keyframes dots{from{clip-path:inset(0 66% 0 0)}to{clip-path:inset(0 0 0 0)}}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
@@ -116,6 +94,9 @@ main{flex:1;overflow-y:auto;scroll-behavior:smooth}
 .check.ok{background:color-mix(in srgb,var(--green) 8%,var(--bg));border-color:color-mix(in srgb,var(--green) 30%,var(--rule))}
 .check.warn{background:color-mix(in srgb,var(--amber) 10%,var(--bg));border-color:color-mix(in srgb,var(--amber) 40%,var(--rule))}
 .check .sub{color:var(--mute);padding-left:12px}
+.bk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;white-space:pre-line}.bk:empty{display:none}
+.bk button{min-height:30px;padding:0 14px;border-radius:7px;border:1px solid var(--line);background:var(--bg);font-weight:550;cursor:pointer}
+.bk button.yes{background:var(--fill);border-color:transparent;color:#fff}.bk button:disabled{opacity:.5}.bk .bad{color:var(--red);flex-basis:100%}
 .src.net{color:var(--blue);border-color:color-mix(in srgb,var(--blue) 35%,var(--rule));background:color-mix(in srgb,var(--blue) 7%,var(--bg))}
 a.src:hover{border-color:var(--blue);color:var(--blue)}
 .sendcard{display:grid;gap:6px;margin-top:2px;white-space:normal;width:min(440px,76vw)}
@@ -130,24 +111,22 @@ a.src:hover{border-color:var(--blue);color:var(--blue)}
 details.think{font-size:12.5px;color:var(--mute);border-left:2px solid var(--green);padding-left:10px;margin-bottom:8px;white-space:normal}
 details.think summary{cursor:pointer}
 details.think div{white-space:pre-wrap;max-height:220px;overflow-y:auto}
-.empty{text-align:center;margin:9vh auto 0;max-width:560px}
-.empty h1{font-size:26px;font-weight:650;line-height:1.15;letter-spacing:-.025em;margin:0 0 6px}
-.empty p{color:var(--mute);margin:0 0 22px;font-size:13.5px}
-.try{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px;text-align:left}
-.try button{background:var(--bg);border:1px solid var(--rule);border-radius:12px;padding:11px 13px;cursor:pointer;font-size:13px;font-weight:500;text-align:left;line-height:1.4;box-shadow:0 1px 2px rgba(0,0,0,.04);position:relative}
-.try button::before{content:"";position:absolute;left:13px;top:13px;width:6px;height:6px;border-radius:50%;background:var(--c)}
-.try button{padding-left:27px}
-.try button:hover{border-color:color-mix(in srgb,var(--c) 50%,var(--rule));box-shadow:var(--shadow)}
-.try small{display:block;color:var(--mute);font-size:11.5px;font-weight:400;margin-top:3px}
+.empty{margin:10vh auto 0;width:100%;max-width:560px}
+.empty h1{font-size:20px;font-weight:650;line-height:1.25;letter-spacing:-.02em;margin:0 0 4px}
+.empty p{color:var(--mute);margin:0 0 20px}
+.try{border-top:1px solid var(--rule)}
+.try button{display:flex;align-items:baseline;gap:12px;width:100%;background:none;border:0;border-bottom:1px solid var(--rule);padding:10px 4px;text-align:left;font-weight:500}
+.try button:hover{background:var(--soft)}
+.try small{margin-left:auto;color:var(--mute);font-size:12px;font-weight:400;white-space:nowrap}
 /* composer: a floating rounded box */
-footer{padding:0 max(2.5vw,14px) 10px;background:linear-gradient(transparent,var(--bg) 30%)}
-form{max-width:760px;margin:0 auto;display:flex;gap:8px;align-items:flex-end;background:var(--bg);border:1px solid var(--rule);border-radius:16px;padding:6px 6px 6px 14px;box-shadow:var(--shadow);transition:border-color .15s,box-shadow .15s}
-form:focus-within{border-color:color-mix(in srgb,var(--blue) 45%,var(--rule));box-shadow:var(--shadow),0 0 0 3px color-mix(in srgb,var(--blue) 15%,transparent)}
-textarea{flex:1;resize:none;height:36px;max-height:160px;overflow-y:hidden;border:0;padding:8px 0;background:transparent;font-size:14px;line-height:1.45}
+footer{padding:0 16px 10px}
+form{max-width:720px;margin:0 auto;display:flex;gap:8px;align-items:flex-end;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:5px 5px 5px 13px}
+form:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+textarea{flex:1;resize:none;height:36px;max-height:160px;overflow-y:hidden;border:0;padding:8px 0;background:transparent;font-size:13.5px;line-height:1.45}
 textarea:focus{outline:none}
 textarea::placeholder{color:var(--mute)}
 select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blue) 40%,transparent);outline-offset:0}
-#send{flex:none;width:34px;height:34px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--blue);color:#fff;font-size:0;line-height:0;color:transparent;position:relative;cursor:pointer;transition:filter .15s,transform .1s,opacity .15s}
+#send{flex:none;width:32px;height:32px;min-height:0;padding:0;border:0;border-radius:8px;background:var(--fill);color:#fff;font-size:0;line-height:0;color:transparent;position:relative;cursor:pointer;transition:filter .15s,transform .1s,opacity .15s}
 #send::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:14px;background:#fff;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M7 12V2M2.5 6.5L7 2l4.5 4.5' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
 #send:hover{filter:brightness(1.08)}
 #send:active{transform:scale(.94)}
@@ -157,29 +136,31 @@ select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blu
 .shade{display:none}
 @media(max-width:860px){
  body{grid-template-columns:minmax(0,1fr)}
- aside{position:fixed;inset:0 auto 0 0;width:min(280px,86vw);z-index:10;transform:translateX(-102%);transition:transform .22s cubic-bezier(.2,.8,.2,1);background:light-dark(#f2f2f5,#262628)}
+ aside{position:fixed;inset:0 auto 0 0;width:min(280px,86vw);z-index:10;transform:translateX(-102%);transition:transform .22s cubic-bezier(.2,.8,.2,1);}
  body.open aside{transform:none;box-shadow:0 0 40px rgba(0,0,0,.25)}
  body.open .shade{display:block;position:fixed;inset:0;background:rgb(0 0 0 / .3);z-index:9}
  #menu{display:inline-flex;align-items:center}
  .title{display:none}
 }
-@media(max-width:600px){.bar{gap:6px}.chip{padding:0 8px}select{max-width:100%;flex:1}.msg{max-width:94%}.hint{display:none}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:600px){.try button{display:block}.try small{display:block;margin:2px 0 0}.bar{gap:6px}.chip{padding:0 8px}select{max-width:100%;flex:1}.msg{max-width:94%}.hint{display:none}}
+@media(pointer:coarse){textarea{font-size:16px}#newchat,#today,#conn,#books,.item button.open{min-height:42px}.bk button{min-height:42px}}
+.tbl{overflow-x:auto;margin:6px 0}.tbl table{border-collapse:collapse}.tbl td{padding:5px 14px 5px 0;border-bottom:1px solid var(--rule)}.tbl .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.tbl .b,.tbl tr:first-child{font-weight:600}
 </style>
 </head>
 <body>
 <aside aria-label="Your chats">
-  <div class="side-top"><div class="logo"><i></i>AI Edge Lab</div></div>
-  <button id="newchat" type="button">New chat</button>
-  <button id="today" type="button" hidden title="A to-do list for today from your mail, calendar and notes (read-only)">Plan my day</button>
-  <button id="conn" type="button" hidden>Connections</button>
+  <div class="side-top"><div class="mark"><i></i>AI Edge Lab</div></div>
+  <button id="newchat" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+  <button id="today" type="button" hidden title="A to-do list for today from your mail, calendar and notes (read-only)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4M9 15l2 2 4-4"/></svg>Plan my day</button>
+  <button id="conn" type="button" hidden><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 01-10 0zM12 16v5"/></svg>Connections</button>
+  <a id="books" href="/books" hidden title="Shop accounts: sales, purchases, stock, reports"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM5 18a2 2 0 012-2h12M9 8h6"/></svg>Books</a>
   <input id="search" type="search" placeholder="Search chats" aria-label="Search chats">
   <button id="import" type="button" hidden></button>
   <div id="list"></div>
   <div class="side-note" id="savenote">Chats are saved in this browser only.</div>
   <div class="acct" id="acct" hidden>
     <div class="who"><i id="avatar"></i><span id="who"></span></div>
-    <div class="row"><button type="button" id="clearall" title="Delete every chat in this account">Delete all chats</button>
+    <div class="row"><button type="button" id="clearall" title="Delete every chat in this account">Delete all</button>
     <button type="button" id="logout">Log out</button></div>
   </div>
 </aside>
@@ -216,13 +197,12 @@ select:focus-visible,#search:focus{outline:3px solid color-mix(in srgb,var(--blu
 
 <template id="welcome">
   <div class="empty">
-    <h1>Ask your documents</h1>
-    <p>Answers come from your own files, on this computer. Try one:</p>
+    <h1>What do you need?</h1>
+    <p>Type it below in your own words, or start with one of these.</p>
     <div class="try">
-      <button type="button" style="--c:var(--red)" data-q="What should I do when the robot shows error E04?" data-rag="1">What should I do when the robot shows error E04?<small>my docs · example product manual</small></button>
-      <button type="button" style="--c:var(--red)" data-q="What is the minimum password length in the IT security policy?" data-rag="1">What is the minimum password length in the IT security policy?<small>my docs · example policy</small></button>
-      <button type="button" style="--c:var(--red)" data-q="What is the fax number of the Antarctica office?" data-rag="1">What is the fax number of the Antarctica office?<small>my docs · a trick question: it should say "not found"</small></button>
-      <button type="button" style="--c:var(--blue)" data-q="What is the capital of Australia?" data-web="1">What is the capital of Australia?<small>internet</small></button>
+      <button type="button" data-q="What is the minimum password length in the IT security policy?" data-rag="1">What is the minimum password length in the IT security policy?<small>from your documents</small></button>
+      <button type="button" data-q="EMI for 500000 at 9% for 5 years">EMI for 500000 at 9% for 5 years<small>exact maths</small></button>
+      <button type="button" data-q="What is the capital of Australia?" data-web="1">What is the capital of Australia?<small>from the internet</small></button>
     </div>
   </div>
 </template>
@@ -244,6 +224,7 @@ const browserChats = () => { try { const a = JSON.parse(store.get('chats') || '[
 const signedIn = () => !!(ME && ME.user);
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
   .then(r => { if (r.status === 401) location.replace('/login'); return r; });
+let BOOKS = [];   // [sentence, what it is] for the start screen
 let cur = null;   // the open chat (not saved until the first question)
 let busy = false;
 const save = c => {  // c: the chat that changed (saved to your account); in-browser mode saves them all
@@ -261,20 +242,25 @@ function dayLabel(t) {
   return d.toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
 }
 
+let listed = 20;  // chats shown at first; "Show older" adds more
 function renderList() {
   const term = $('search').value.trim().toLowerCase();
   const shown = chats.filter(c => !term || c.title.toLowerCase().includes(term) || c.msgs.some(m => m.content.toLowerCase().includes(term)));
   if (!shown.length) { $('list').innerHTML = `<div class="none">${chats.length ? 'No chat matches.' : 'Your chats will appear here.'}</div>`; return; }
   let html = '', last = '';
-  for (const c of shown) {
+  const open = cur ? shown.findIndex(c => c.id === cur.id) : -1;  // the open chat is always in the list
+  const upTo = Math.max(listed, open + 1);
+  for (const c of shown.slice(0, upTo)) {
     const day = dayLabel(c.t);
     if (day !== last) { html += `<div class="day">${esc(day)}</div>`; last = day; }
     html += `<div class="item${cur && cur.id === c.id ? ' on' : ''}" data-id="${esc(c.id)}"><button class="open" type="button" title="${esc(c.title)}">${esc(c.title)}</button><button class="del" type="button" aria-label="Delete chat">×</button></div>`;
   }
+  if (shown.length > upTo) html += `<button type="button" class="older">Show older chats (${shown.length - upTo})</button>`;
   $('list').innerHTML = html;
 }
 
 $('list').addEventListener('click', e => {
+  if (e.target.classList.contains('older')) { listed += 20; return renderList(); }
   const item = e.target.closest('.item'); if (!item || busy) return;
   const id = item.dataset.id;
   if (e.target.classList.contains('del')) {
@@ -302,6 +288,10 @@ function openChat(c) {
   $('log').innerHTML = '';
   if (!c || !c.msgs.length) {
     $('log').append($('welcome').content.cloneNode(true));
+    for (const [q, what] of BOOKS) {  // what this person may do in the books, with the shop's own names
+      const b = document.createElement('button'), w = document.createElement('small');
+      b.type = 'button'; b.dataset.q = q; w.textContent = what; b.append(q, w); $('log').querySelector('.try').prepend(b);
+    }
     $('log').querySelectorAll('.try button').forEach(b => b.addEventListener('click', () => {
       $('rag').checked = !!b.dataset.rag; $('web').checked = !!b.dataset.web; $('think').checked = false;
       for (const id of ['rag', 'web', 'think']) store.set(id, $(id).checked ? '1' : '0');
@@ -323,11 +313,13 @@ async function loadModels() {
     const r = await fetch('/api/tags'); const j = await r.json();
     const models = (j.models || []).filter(m => !/embed/i.test(m.name)).sort((a, b) => a.size - b.size);  // embedding models can't chat
     const names = models.map(m => m.name);
-    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · recommended' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
+    $('model').innerHTML = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)} · ${(m.size / 1e9).toFixed(1)} GB${m.name === j.recommended ? ' · recommended' : ''}${m.fits === false ? ' · not enough free RAM now' : ''}</option>`).join('') || '<option disabled>No models: run make models</option>';
     // the recommended model by default; once (quality update) an older saved choice moves to it, after that yours wins
     if (j.recommended && names.includes(j.recommended) && store.get('best-v2') !== '1') { store.set('model', j.recommended); store.set('best-v2', '1'); }
     const saved = store.get('model');
-    $('model').value = saved && names.includes(saved) ? saved : (names.includes(j.recommended) ? j.recommended : names[0] || '');
+    // a model that does not fit in the free RAM right now is not preselected (your saved choice is kept for later)
+    const fits = names.filter(n => models.find(m => m.name === n).fits !== false), pool = fits.length ? fits : names;
+    $('model').value = pool.includes(saved) ? saved : pool.includes(j.recommended) ? j.recommended : pool[0] || '';
   } catch (e) { $('model').innerHTML = '<option disabled>AI engine not reachable: run make start</option>'; }
 }
 const warmUp = () => fetch('/api/warm', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -349,9 +341,18 @@ function add(cls, text) {
 }
 // Light formatting for answers: "## Heading" and "- item" / "1. item" lines. Text only, never HTML from the model.
 function format(el, text) {
-  if (!/^(#{1,4} |\s*[-*] |\s*\d+[.)] )/m.test(text)) { el.textContent = text; return; }
-  el.textContent = ''; let list = null;
+  if (!/^(#{1,4} |\s*[-*] |\s*\d+[.)] |\|)/m.test(text)) { el.textContent = text; return; }
+  el.textContent = ''; let list = null, table = null;
   for (const line of text.split('\n')) {
+    if (/^\|.*\|$/.test(line)) {  // a report from the books, or a table the model wrote
+      if (/^[|\s:-]+$/.test(line)) continue;
+      if (!table) { const w = document.createElement('div'); w.className = 'tbl'; table = document.createElement('table'); w.append(table); el.append(w); }
+      const tr = table.insertRow(); if (/\*\*/.test(line)) tr.className = 'b';
+      line.slice(1, -1).split('|').forEach(c => { const x = c.trim().replace(/\*\*/g, ''), td = tr.insertCell(); td.textContent = x; if (/^-?₹|^-?[\d,.]+$/.test(x)) td.className = 'r'; });
+      continue;
+    }
+    table = null;
+    if (/^_.+_$/.test(line)) { const x = document.createElement('div'); x.className = 'meta'; x.textContent = line.slice(1, -1); el.append(x); continue; }
     const h = line.match(/^#{1,4}\s+(.*)/), li = line.match(/^\s*(?:[-*]|\d+[.)])\s+(?:\[[ x]\]\s*)?(.*)/);
     if (li) { if (!list) { list = document.createElement('ul'); el.append(list); } const x = document.createElement('li'); x.textContent = li[1].replace(/\*\*/g, ''); list.append(x); continue; }
     list = null;
@@ -367,6 +368,7 @@ function finish(box, m) {  // sources, warning and speed line under an answer (a
     t.innerHTML = '<summary></summary><div></div>'; t.firstChild.textContent = m.thoughtLabel || 'Thinking (click to show)';
     t.lastChild.textContent = m.thought; box.insertBefore(t, box.firstChild);
   }
+  if (m.books) booksBox(box, m);
   if (m.warn) { const w = document.createElement('div'); w.className = 'warn'; w.textContent = m.warn; box.append(w); }
   if ((m.sources && m.sources.length) || m.asof) {
     const sp = document.createElement('div'); sp.className = 'srcs';
@@ -382,6 +384,34 @@ function finish(box, m) {  // sources, warning and speed line under an answer (a
   }
   if (m.check) box.append(checkBox(m.check));
   if (m.meta) { const s = document.createElement('div'); s.className = 'meta'; s.textContent = m.meta; box.append(s); }
+}
+// An entry for the shop's books, prepared by a sentence in the chat: saved only when the button is pressed, and the
+// server checks the person's role again at that moment.
+function booksBox(box, m) {
+  const d = document.createElement('div'); d.className = 'bk'; box.append(d);
+  if (m.books === String(m.books)) m.books = {};  // chats from an older version
+  const chat = cur, link = (href, t) => { const a = document.createElement('a'); a.className = 'src'; a.href = href; a.textContent = t; return a; };
+  const note = t => { const p = document.createElement('div'); p.textContent = t.replace(/\*\*/g, ''); return p; };
+  if (m.books.download) return d.append(link(m.books.download, 'Download'));
+  if (m.booksDone) return d.append(note(m.booksDone), ...(m.booksBill ? [link('/books/invoice/' + m.booksBill, 'Invoice')] : []), link('/books', 'Open Books'));
+  if (!m.books.card) return;
+  const yes = document.createElement('button'), no = document.createElement('button');
+  yes.type = no.type = 'button'; yes.className = 'yes';
+  yes.textContent = /^(cancel|delete)$/.test(m.books.action.action) ? 'Yes, do it' : 'Save'; no.textContent = 'No';
+  const done = (text, keep) => { m.booksDone = keep || text; if (chat) save(chat); d.replaceChildren(note(text), ...(m.booksBill ? [link('/books/invoice/' + m.booksBill, 'Invoice')] : []), link('/books', 'Open Books')); scrollDown(); };
+  no.onclick = () => done('Not saved.');
+  yes.onclick = async () => {
+    yes.disabled = no.disabled = true;
+    const bad = t => { const e = d.querySelector('.bad') || d.appendChild(document.createElement('div')); e.className = 'bad'; e.textContent = t; yes.disabled = no.disabled = false; };
+    try {
+      const r = await fetch('/api/books/do', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: m.books.action})}), j = await r.json();
+      if (!r.ok || j.question) return bad(j.question || j.error || 'Something went wrong.');
+      const a = m.books.action; if (a.action === 'sale' || a.action === 'bill' && a.kind === 'sale') m.booksBill = j.bill || j.id;
+      // a temporary password is shown once and not kept in the saved chat
+      done(j.answer, j.login ? '✅ ' + j.login.username + ' can log in. The temporary password was shown once; type "reset password of ' + j.login.username + '" for a new one.' : '');
+    } catch { bad('Server not reachable. Look in Books before saving it again.'); }
+  };
+  d.append(yes, no);
 }
 function checkBox(c) {  // fact check under a research answer: numbers vs sources + the council's review
   const d = document.createElement('div'), bad = c.missing.length || (c.bad_cites || []).length || (c.wrong || []).length;
@@ -401,7 +431,7 @@ function checkBox(c) {  // fact check under a research answer: numbers vs source
 }
 
 const q = $('q');
-const grow = () => { q.style.height = '48px'; q.style.height = Math.min(q.scrollHeight + 2, 160) + 'px'; q.style.overflowY = q.scrollHeight > 158 ? 'auto' : 'hidden'; };
+const grow = () => { q.style.height = '36px'; q.style.height = Math.min(q.scrollHeight + 2, 160) + 'px'; q.style.overflowY = q.scrollHeight > 158 ? 'auto' : 'hidden'; };
 q.addEventListener('input', grow);
 q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('f').requestSubmit(); } });
 
@@ -549,7 +579,7 @@ async function ask(question, isToday = false, title = null) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
         const j = JSON.parse(line);
         if (j.sources) {
-          sources = j.sources; stamp = {asof: j.asof, auto: j.auto, live: j.live, understood: j.understood};
+          sources = j.sources; stamp = {asof: j.asof, auto: j.auto, live: j.live, understood: j.understood, books: j.books};
           const n = sources.filter(x => !x.startsWith('(') && !x.startsWith('nothing')).length;
           if (!text && n) { const st = document.createElement('div'); st.className = 'meta status'; st.textContent = `Reading ${n} source${n > 1 ? 's' : ''}…`; box.append(st); }
           continue;
@@ -582,8 +612,8 @@ async function ask(question, isToday = false, title = null) {
   if (thinkBox.isConnected) thinkBox.remove();  // finish() redraws it, collapsed
   const tps = last && last.eval_duration ? (last.eval_count / (last.eval_duration / 1e9)).toFixed(1) : '?';
   const m = {role: 'assistant', content: text, sources,
-    asof: stamp.asof, auto: stamp.auto, check, understood: stamp.understood,
-    meta: last && (last.live === 'greeting' || last.live === 'notes') ? 'instant reply' : last && last.live === 'calc' ? `calculated exactly by code · ${((performance.now() - t0) / 1000).toFixed(1)}s` : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
+    asof: stamp.asof, auto: stamp.auto, check, understood: stamp.understood, books: stamp.books,
+    meta: last && (last.live === 'greeting' || last.live === 'notes' || last.live === 'books') ? (performance.now() - t0 < 2000 ? 'instant reply' : `read by the AI model · ${((performance.now() - t0) / 1000).toFixed(0)}s`) : last && last.live === 'calc' ? `calculated exactly by code · ${((performance.now() - t0) / 1000).toFixed(1)}s` : last && last.live ? `live data, no model needed · ${((performance.now() - t0) / 1000).toFixed(1)}s` :
       error && !first ? $('model').value : (firstThought ? `thinking started ${((firstThought - t0) / 1000).toFixed(1)}s · ` : '') +
       `first word ${first ? ((first - t0) / 1000).toFixed(1) : '?'}s · ${tps} tok/s · total ${((performance.now() - t0) / 1000).toFixed(1)}s · ${$('model').value}`};
   if (thought) { m.thought = thought; m.thoughtLabel = thinkBox.firstChild.textContent; }
@@ -629,10 +659,10 @@ $('clearall').onclick = async e => {
   const b = e.currentTarget;
   if (b.dataset.sure !== '1') {  // two clicks: the first one asks
     b.dataset.sure = '1'; b.textContent = 'Click again to delete all';
-    setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete all chats'; }, 3000);
+    setTimeout(() => { b.dataset.sure = ''; b.textContent = 'Delete all'; }, 3000);
     return;
   }
-  b.dataset.sure = ''; b.textContent = 'Delete all chats';
+  b.dataset.sure = ''; b.textContent = 'Delete all';
   const r = await post('/api/chats/delete', {all: true}).catch(() => null);
   if (r && r.ok) { chats = []; openChat(null); $('savenote').textContent = 'All chats deleted.'; }
 };
@@ -642,6 +672,13 @@ async function start() {
   if (ME && ME.accounts && !ME.user) return location.replace('/login');
   if (signedIn()) {
     $('acct').hidden = false;
+    fetch('/api/books/state', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+      .then(r => r.json()).then(j => {
+        $('books').hidden = !(j.perms && j.perms.length);
+        const ex = j.examples || {};
+        BOOKS = [[(ex['Ask'] || []).find(x => /owes/.test(x)) || (ex['Ask'] || [])[0], 'from your books'], [(ex['Sell and buy'] || [])[0], 'enter a sale or purchase']].filter(x => x[0]);
+        if (!cur && !busy && $('log').querySelector('.empty') && !$('q').value) openChat(null);
+      }).catch(() => {});
     $('who').innerHTML = ''; $('who').append(ME.user);
     if (ME.admin) { const o = document.createElement('small'); o.textContent = ' · owner'; $('who').append(o); }
     $('avatar').textContent = ME.user.slice(0, 1);

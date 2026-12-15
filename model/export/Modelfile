@@ -1,0 +1,36 @@
+# Ollama model file for the fine-tuned model (to_gguf.sh copies it next to the GGUF and fills in FROM).
+#   ollama create edge-lab-1.7b -f Modelfile
+FROM ./edge-lab-1.7b.Q4_K_M.gguf
+
+# Qwen3 chat format. Trained without thinking: with "think": false (what the app sends) or no think flag the
+# reply starts right after an empty <think></think> block, exactly as in training.
+TEMPLATE """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+{{- if eq .Role "user" }}<|im_start|>user
+{{ .Content }}<|im_end|>
+{{ else if eq .Role "assistant" }}<|im_start|>assistant
+{{ .Content }}{{ if not $last }}<|im_end|>
+{{ end }}
+{{- end }}
+{{- if and (ne .Role "assistant") $last }}<|im_start|>assistant
+{{ if $.Think }}<think>
+{{ else }}<think>
+
+</think>
+
+{{ end }}
+{{- end }}
+{{- end }}"""
+
+# Low temperature: it mostly writes JSON and short answers from documents
+PARAMETER temperature 0.2
+PARAMETER top_p 0.8
+PARAMETER top_k 20
+PARAMETER num_ctx 4096
+PARAMETER stop <|im_end|>
+PARAMETER stop <|im_start|>
+
+LICENSE """Apache License 2.0. Fine-tuned (LoRA) from Qwen3 by the AI Edge Lab project; base model Copyright 2024 Alibaba Cloud, Apache-2.0. Full text: https://www.apache.org/licenses/LICENSE-2.0"""

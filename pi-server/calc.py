@@ -99,7 +99,7 @@ def money_params(q):
     for a in _AMOUNT.finditer(masked):
         unit = (a["unit"] or "").lower()
         val = _num(a[2])
-        if unit == "l" and not (finance or a["cur"]):
+        if unit == "l" and not (finance or a["cur"] or "rate" in p):
             continue  # "50L" is litres unless the sentence is about money
         mult = 1e5 if unit == "l" else next((v for u, v in _MONEY_UNITS if re.fullmatch(u, unit)), 1)
         if not (a["cur"] or unit or val >= 1000):
@@ -471,6 +471,11 @@ WORD_PROBLEM_PROMPT = (
     '"expression": "<the same formula with the numbers from the question: digits, + - * / ** ( ), sqrt(), pi only>", '
     '"unit": "<unit of the answer, or empty>", "answer_is": "<what the number means, a few words>"} '
     "If the question is not a calculation, reply {\"expression\": \"\"}.")
+
+
+WORD_PROBLEM_SCHEMA = {"type": "object", "required": ["formula", "expression", "unit", "answer_is"], "properties": {
+    "formula": {"type": "string"}, "expression": {"type": "string"}, "unit": {"type": "string"},
+    "answer_is": {"type": "string"}}}
 
 
 def is_word_problem(q):

@@ -68,4 +68,22 @@ docker-down: ## Stop the Docker home server
 clean: ## Remove generated files (.run/, index, caches): keeps models, Ollama, .env
 	rm -rf .run rag-index.json pi-server/__pycache__ tests/__pycache__
 
-.PHONY: help setup start stop restart status logs models index search ask chat test smoke compare fit eval bench check docker-up docker-down clean
+demo: ## Fill empty books with a month of made-up data + 3 demo users (logins in .run/demo-logins.txt)
+	@source scripts/lib.sh && python3 scripts/demo_data.py
+
+usecases: ## Run every use case in tests/USECASES.md against the real server (no AI model needed)
+	@python3 -W ignore tests/test_usecases.py 2>&1 | grep -E '^[A-Z][0-9]+ |^Ran|^OK|^FAILED|Error'
+
+model-data: ## Build fine-tune data → model/data/out  (SKILLS=books,formula SCALE=0.2)
+	@python3 model/data/build_dataset.py $(if $(SKILLS),--skills $(SKILLS)) $(if $(SCALE),--scale $(SCALE))
+
+model-eval: ## Base vs our fine-tuned model on held-out data, via Ollama  (LIMIT=20)
+	@source scripts/lib.sh && { ollama_up || bash scripts/lab.sh ollama; } && python3 model/eval/compare.py $(if $(LIMIT),--limit $(LIMIT))
+
+model-install: ## Load a downloaded GGUF into Ollama  (GGUF_DIR=folder with .gguf + Modelfile)
+	@source scripts/lib.sh && cd "$${GGUF_DIR:-model/outputs/edge-lab-1.7b}" && "$$OLLAMA_BIN" create edge-lab-1.7b -f Modelfile
+
+model-publish: ## Publish to Hugging Face + Ollama (only after a passing model-eval; HF_TOKEN in env)
+	@python3 model/publish/push_hf.py && bash model/publish/push_ollama.sh
+
+.PHONY: help setup start stop restart status logs models index search ask chat test smoke compare fit eval bench check docker-up docker-down clean demo usecases model-data model-eval model-install model-publish

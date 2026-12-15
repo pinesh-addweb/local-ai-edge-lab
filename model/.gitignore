@@ -1,0 +1,11 @@
+# Built data: may hold private chat logs (.data/understand.jsonl)
+data/out/
+# Training / export output: adapters, merged weights, GGUF files, checkpoints
+outputs/
+checkpoints/
+*.gguf
+*.safetensors
+llama.cpp/
+eval/results.json
+eval/answers-*.jsonl
+__pycache__/

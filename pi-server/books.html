@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Books · AI Edge Lab</title>
+<link rel="stylesheet" href="/ui.css">
+<style>
+/* Books. Font, colours and sizes come from ui.css. Green and red are used for money only.
+   One view at a time; long lists come in pages of 20; every form opens in one side panel (bottom on phones). */
+body{display:grid;grid-template-columns:200px minmax(0,1fr);height:100dvh;overflow:hidden}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.in{color:var(--green)}.out{color:var(--red)}
+nav{background:var(--soft);border-right:1px solid var(--rule);display:flex;flex-direction:column;gap:1px;padding:16px 10px}
+nav .mark{padding:0 8px 14px}
+nav a{display:flex;align-items:center;gap:9px;min-height:32px;padding:0 8px;border-radius:7px;color:var(--ink);text-decoration:none;font-weight:500}
+nav a .ico{color:var(--mute)}
+nav a:hover{background:var(--hover)}
+nav a[aria-current]{background:var(--sel);color:var(--blue)}
+nav a[aria-current] .ico{color:inherit}
+.chat{margin-top:auto}
+.who{font-size:11.5px;color:var(--mute);padding:6px 8px 0}
+.col{display:flex;flex-direction:column;height:100dvh}
+.top{border-bottom:1px solid var(--rule);padding:8px 24px}
+.bar{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto}
+.say{flex:1;display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
+.say:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.say input{flex:1;border:0;background:none;height:28px;padding:0 9px;text-overflow:ellipsis}
+.say input:focus{outline:none}
+.say .btn{min-height:28px;border-radius:6px}
+input::placeholder{color:var(--mute);opacity:1}
+main{flex:1;overflow-y:auto;scrollbar-width:thin;scrollbar-gutter:stable both-edges;padding:22px 24px 32px}
+.page{max-width:980px;margin:0 auto}
+.head{display:flex;align-items:center;gap:6px;min-height:32px;margin-bottom:14px}
+h1{font-size:18px;font-weight:650;letter-spacing:-.018em;line-height:1.3;margin:0 auto 0 0}
+h2{font-size:13px;font-weight:600;margin:24px 0 4px;display:flex;align-items:center;justify-content:space-between}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--bg);font-weight:550;white-space:nowrap}
+.btn:hover{background:var(--soft)}
+.btn.main{background:var(--fill);border-color:transparent;color:#fff}
+.btn.main:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.45;cursor:default}
+.link{border:0;background:none;color:var(--blue);font-weight:500;padding:4px 6px;margin:-4px -6px;border-radius:5px;white-space:nowrap}
+.link:hover{background:var(--sel)}
+.add{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px}
+.add .btn{flex:1 1 120px;min-height:38px;justify-content:flex-start}
+.add .ico{color:var(--blue)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border:1px solid var(--rule);border-radius:9px}
+.stats div{padding:11px 14px}
+.stats div+div{border-left:1px solid var(--rule)}
+.stats span{font-size:12px;color:var(--mute);display:block}
+.stats b{font-size:18px;font-weight:600;letter-spacing:-.02em}
+/* lists: a table on a computer, two-line rows on a phone */
+table{width:100%;border-collapse:collapse}
+th{font-size:11.5px;font-weight:500;color:var(--mute);text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:8px 14px 8px 0;border-bottom:1px solid var(--rule);vertical-align:baseline;overflow-wrap:anywhere}
+td.n,th.n{text-align:right}
+td.a,th.a{width:1%;padding-right:0;white-space:nowrap;text-align:right}
+td.a .link+.link{margin-left:8px}
+tbody tr:hover{background:var(--soft)}
+td b{font-weight:550}
+td .name{border:0;background:none;padding:0;font-weight:550;text-align:left}
+td .name:hover{color:var(--blue);text-decoration:underline}
+td small{display:none;color:var(--mute);font-size:12px;font-weight:400}
+.dim{color:var(--mute)}
+.gone td:not(.a){color:var(--mute);text-decoration:line-through}
+.gone td.s{text-decoration:none}
+.tag{font-size:11.5px;font-weight:550;color:var(--amber)}
+.empty{color:var(--mute);padding:26px 0}
+.empty b{display:block;color:var(--ink);font-weight:600}
+.pager{display:flex;align-items:center;gap:4px;padding-top:12px;color:var(--mute);font-size:12px}
+.pager span:first-child{margin-right:auto}
+.pager button{min-width:28px;height:28px;padding:0 8px;border:0;border-radius:6px;background:none;font-variant-numeric:tabular-nums}
+.pager button:hover:not(:disabled){background:var(--hover)}
+.pager button[aria-current]{background:var(--sel);color:var(--blue);font-weight:600}
+.pager button:disabled{opacity:.4;cursor:default}
+.seg{display:flex;flex-wrap:wrap;gap:2px;padding:2px;border-radius:8px;background:light-dark(#ededf0,#2c2c31)}
+.seg label{flex:1 0 auto;position:relative;display:grid;place-items:center;min-height:28px;padding:0 11px;border-radius:6px;font-size:12.5px;font-weight:550;color:var(--mute);cursor:pointer;white-space:nowrap}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(:checked){background:light-dark(#fff,#46464d);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.seg label:has(:focus-visible){outline:2px solid var(--blue)}
+.filters{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.find{flex:1 1 170px;height:32px;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:0 10px}
+.find:focus{outline:2px solid var(--blue);outline-offset:-1px;border-color:transparent}
+.check{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:12.5px;cursor:pointer;white-space:nowrap}
+input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:var(--fill)}
+select{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:0 8px}
+.kv,.rows{list-style:none;margin:6px 0;padding:0}
+.kv li,.rows li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:8px 0;border-bottom:1px solid var(--rule)}
+.kv li>:last-child:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.rows .t{flex:1}
+.rows .t b{font-weight:550;display:block;overflow-wrap:anywhere}
+.rows .t span{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.ans{max-width:640px}
+.ans h3{font-size:15px;font-weight:650;letter-spacing:-.012em;margin:0 0 6px}
+.ans p{margin:6px 0}
+.ans small{color:var(--mute);font-size:12px}
+.said a,.ans a{color:var(--blue)}
+.ans.wide{max-width:none}
+.ans table{margin:4px 0 8px}
+.ans td:not(:first-child),.ans th:not(:first-child){text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ans.dated td:nth-child(2){min-width:84px}
+@media(max-width:760px){.ans.dated table{font-size:12px}.ans.dated :is(td,th){padding-left:3px;padding-right:3px}.ans.dated :is(td,th):first-child{padding-left:0}}
+.ans.dated td:first-child{white-space:nowrap;padding-right:14px}
+.ans.dated td:nth-child(2),.ans.dated th:nth-child(2){text-align:left;white-space:normal}
+.ans tr.h td{font-weight:600;padding-top:18px}
+.ans tr.t td{font-weight:600;border-bottom-color:var(--line)}
+.lines{display:grid;gap:8px}
+.line{display:grid;grid-template-columns:minmax(0,1fr) 62px 84px 24px;gap:6px;align-items:end}
+.line .x{height:34px;width:24px}
+.line:only-child .x{visibility:hidden}
+/* the panel: every form, confirmation and answer */
+dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(380px,100vw);height:100dvh;max-height:none;border:0;border-left:1px solid var(--rule);padding:0;background:var(--bg);color:var(--ink);box-shadow:-8px 0 32px rgba(0,0,0,.1)}
+dialog[open]{display:flex;flex-direction:column;animation:side .16s ease-out}
+dialog::backdrop{background:rgba(0,0,0,.22)}
+@keyframes side{from{transform:translateX(24px);opacity:0}}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.p-head{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 8px}
+.p-head h2{margin:0;font-size:15px;font-weight:650;letter-spacing:-.012em}
+.x{border:0;background:none;width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--mute)}
+.x:hover{background:var(--hover)}
+.p-body{flex:1;overflow-y:auto;padding:8px 18px 18px}
+.p-foot{display:flex;gap:8px;padding:12px 18px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--rule)}
+.p-foot .btn{min-height:34px}
+.p-foot .main{flex:1}
+.f{display:grid;gap:12px}
+.f .l>span:first-child,.f legend{font-size:12px;font-weight:550}
+.f .l{display:grid;gap:4px}
+.f fieldset{border:0;padding:0;margin:0}
+.f legend{padding:0 0 4px}
+.f input:not([type=radio],[type=checkbox]),.f select{width:100%;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:0 10px}
+.f input[type=file]{height:auto!important;padding:7px 10px!important}
+.f input:focus,.f select:focus{outline:2px solid var(--blue);outline-offset:-1px;border-color:transparent}
+.f .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f details summary{color:var(--blue);font-size:12.5px;font-weight:500;cursor:pointer}
+.f details[open] summary{margin-bottom:10px}
+.f details>div{display:grid;gap:12px}
+.checks label{display:flex;align-items:center;gap:8px;min-height:28px;cursor:pointer}
+.total{position:sticky;bottom:-18px;background:var(--bg);padding:11px 0 8px;display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid var(--rule);color:var(--mute)}
+.total b{font-size:18px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+.err{color:var(--red);margin:0 0 12px}
+.warn{color:var(--amber)}
+.sum p{margin:0;padding:8px 0;border-bottom:1px solid var(--rule)}
+.sum p:first-child{font-size:14px;font-weight:600}
+.said{color:var(--mute);margin:0 0 10px}
+.ex{display:block;width:100%;border:0;border-bottom:1px solid var(--rule);background:none;text-align:left;padding:8px 0}
+.ex:hover{color:var(--blue)}
+.code{white-space:nowrap;display:flex;align-items:center;justify-content:space-between;background:var(--soft);border-radius:8px;padding:10px 12px;margin:0 0 12px;font-size:17px;font-weight:650;letter-spacing:.02em}
+.code .btn{font-size:13px;letter-spacing:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:light-dark(#1c1c1f,#f2f2f5);color:light-dark(#fff,#1c1c1f);padding:9px 14px;border-radius:8px;font-weight:500;width:max-content;max-width:min(480px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.18);opacity:0;pointer-events:none;transition:opacity .2s;white-space:pre-line}
+#toast.on{opacity:1}
+@media (max-width:760px){
+ body{display:flex;flex-direction:column-reverse}
+ nav{flex-direction:row;justify-content:space-around;gap:0;padding:3px 4px max(3px,env(safe-area-inset-bottom));border:0;border-top:1px solid var(--rule)}
+ nav .mark,.who{display:none}
+ nav a{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:0 2px;font-size:10.5px}
+ nav a .ico{width:18px;height:18px}
+ nav a[aria-current]{background:none}
+ .chat{margin:0}
+ .col{flex:1;height:auto;min-height:0}
+ .top{padding:8px 14px}main{padding:16px 14px 24px}
+ .head{flex-wrap:wrap}
+ .add{display:grid;grid-template-columns:1fr 1fr}
+ .stats{grid-template-columns:1fr 1fr}
+ .stats div:nth-child(odd){border-left:0}
+ .stats div:nth-child(n+3){border-top:1px solid var(--rule)}
+ .stats div:nth-child(5){grid-column:span 2}
+ .filters .seg{flex-basis:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+ .d,#list thead,.home thead{display:none}
+ #list table,#list tbody,.home table,.home tbody{display:block}
+ #list tbody tr,.home tbody tr{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--rule);padding:8px 0}
+ #list td,.home td{border:0;padding:0}
+ .ans{overflow-x:auto}.ans td,.ans th{padding-right:8px}
+ td.m{flex:1}td.a{width:auto}
+ td small{display:block;text-decoration:none}
+ dialog{inset:auto 0 0 0;width:100vw;max-width:none;height:auto;max-height:92dvh;border:0;border-radius:14px 14px 0 0}
+ dialog[open]{animation-name:up}
+ #toast{bottom:68px}
+}
+.date{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--bg);padding:0 8px}
+a.link{text-decoration:none}
+@media print{body{display:block;height:auto;overflow:visible}nav,.top,.head .btn,.filters,#toast{display:none!important}.col,main{height:auto;overflow:visible;padding:0}}
+@media (pointer:coarse){
+ .btn,.p-foot .btn{min-height:40px}.say .btn{min-height:36px}.say input{height:36px}
+ .say input,.find,.f input:not([type=radio],[type=checkbox]),.f select,select{font-size:16px!important}
+ .f input:not([type=radio],[type=checkbox]),.f select,.find,select{height:42px}
+ .seg label{min-height:36px}.checks label{min-height:38px}.pager button{min-width:36px;height:36px}.link{padding:10px 8px;margin:-10px -8px}.ex{padding:12px 0}
+}
+</style>
+</head>
+<body>
+<nav id="nav" aria-label="Books"><div class="mark"><i></i>Books</div></nav>
+<div class="col">
+  <div class="top"><div class="bar"><form class="say" id="sayf"><input id="say" autocomplete="off" maxlength="400" aria-label="Type what happened"><button class="btn main">Enter</button></form><button class="link" id="help">What can I type?</button></div></div>
+  <main><div class="page" id="page"></div></main>
+</div>
+<dialog id="panel" aria-labelledby="ptitle"><div class="p-head"><h2 id="ptitle"></h2><button class="x" id="close" aria-label="Close"></button></div>
+  <div class="p-body" id="pbody"></div><div class="p-foot" id="pfoot"></div></dialog>
+<div id="toast" role="status"></div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const PATHS = {home: 'M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z', entries: 'M7 4h12v16H7a2 2 0 01-2-2V6a2 2 0 012-2zM9 9h6M9 13h6',
+  stock: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', people: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.5 2.500-6 6-6s6 2.500 6 6M16 4.500a3.500 3.500 0 010 6M18 14.500c2 .8 3 2.800 3 5.500',
+  reports: 'M5 20V11M12 20V4M19 20v-6', team: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', chat: 'M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-5 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z',
+  sale: 'M6 18L18 6M9 6h9v9', purchase: 'M18 6L6 18M15 18H6V9', payment: 'M3 7h18v10H3zM12 14.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5', expense: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', transfer: 'M4 8h15l-4-4M20 16H5l4 4', x: 'M5 5l14 14M19 5L5 19'};
+const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
+const rs = n => (n < 0 ? '−' : '') + '₹' + Math.abs(n || 0).toLocaleString('en-IN', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
+const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+const plain = t => t.replace(/^[\p{Extended_Pictographic}️✅↩✏\s]+/u, '');  // the server's lines start with an emoji: not needed here
+let S = {perms: []}, view = 'home', shown = 0;
+const can = (...p) => p.some(x => S.perms.includes(x));
+
+async function post(url, body) {
+  const r = await fetch('/api/books/' + url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  if (r.status === 401) { location.replace('/login'); throw new Error('Please log in.'); }
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Something went wrong. Try again.');
+  return j;
+}
+const offline = x => x instanceof TypeError ? 'Server not reachable. Check that it is running.' : x.message;
+let tt;
+function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 4500); }
+
+// ── the panel ──
+const panel = $('panel');
+let seq = 0;  // a late reply for a panel that was closed or replaced is ignored
+$('close').innerHTML = icon('x');
+$('close').onclick = () => panel.close();
+panel.onclose = () => { if (!panel.open) seq++; };  // the event comes late: a panel opened again meanwhile is a new one
+panel.onclick = e => { if (e.target === panel && !panel.querySelector('form')) panel.close(); };  // a click outside never loses a half-filled form
+function show(title, body, foot = []) {  // foot: [label, click, main?]
+  $('ptitle').textContent = title;
+  $('pbody').replaceChildren();
+  if (typeof body === 'string') $('pbody').innerHTML = body; else $('pbody').append(body);
+  $('pfoot').replaceChildren(...foot.map(([label, click, main]) => {
+    const b = Object.assign(document.createElement('button'), {type: 'button', className: 'btn' + (main ? ' main' : ''), textContent: label}); b.onclick = () => click(b); return b; }));
+  $('pfoot').hidden = !foot.length;
+  if (!panel.open) panel.showModal();
+  $('pbody').scrollTop = 0;
+  return ++seq;
+}
+function fail(msg) {
+  let e = $('pbody').querySelector('.err');
+  if (!e) { e = Object.assign(document.createElement('p'), {className: 'err'}); e.setAttribute('role', 'alert'); $('pbody').prepend(e); }
+  e.textContent = msg; $('pbody').scrollTop = 0;
+}
+
+// "- label: value" lines become rows; **bold** stays bold. Everything is escaped first.
+function rich(t) {
+  const bold = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  let out = '', list = false, rows = null, dated = false;
+  const flush = () => { if (!rows) return; const [h, ...b] = rows; dated = h[0] === 'Date';
+    out += '<table><thead><tr>' + h.map(x => `<th scope="col">${esc(x)}</th>`).join('') + '</tr></thead><tbody>' + b.map(r => {
+      const bold_ = r.some(x => /^\*\*/.test(x)), head = bold_ && r.slice(1).every(x => !x);
+      return `<tr class="${head ? 'h' : bold_ ? 't' : ''}">` + r.map((x, i) => `<td>${esc(dated && !i ? x.replace(' ' + new Date().getFullYear(), '') : x.replace(/\*\*/g, ''))}</td>`).join('') + '</tr>'; }).join('') + '</tbody></table>'; rows = null; };
+  plain(t).split('\n').forEach((l, i) => {
+    if (/^\|/.test(l)) { if (!/^\|[-|]+$/.test(l)) (rows = rows || []).push(l.slice(1, -1).split('|').map(x => x.trim())); return; }
+    flush();
+    const li = l.startsWith('- ');
+    if (li !== list) { out += li ? '<ul class="kv">' : '</ul>'; list = li; }
+    if (li) {
+      let s = l.slice(2).replace(/^[\p{Extended_Pictographic}️]+\s*/u, ''), wrap = /^\*\*.*\*\*$/.test(s) && s.slice(2, -2).indexOf('**') < 0;
+      if (wrap) s = s.slice(2, -2);
+      const at = s.lastIndexOf(': '), cell = x => wrap ? '<b>' + esc(x) + '</b>' : '<span>' + bold(x) + '</span>';
+      out += '<li>' + (at > 0 ? cell(s.slice(0, at)) + cell(s.slice(at + 2)) : cell(s)) + '</li>';
+    } else if (l.trim()) out += i === 0 && /^\*\*/.test(plain(l)) ? '<h3>' + esc(l.replace(/\*\*/g, '').replace(/\d{4}-\d\d-\d\d/g, day)) + '</h3>' : /^_.*_$/.test(l) ? '<small>' + esc(l.slice(1, -1)) + '</small>' : '<p>' + bold(l) + '</p>';
+  });
+  flush();
+  return `<div class="ans${dated ? ' dated' : ''}${/<table/.test(out) ? ' wide' : ''}">` + out + (list ? '</ul>' : '') + '</div>';
+}
+
+// ── one way to save anything: check → confirm → saved. "Back" returns to the form with everything still filled in ──
+function confirmCard(j, back, said) {
+  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
+  const my = show(head, (said ? '<p class="said">“' + esc(said) + '”</p>' : '') + '<div class="sum">' + lines.map(l =>
+    '<p' + (l.startsWith('⚠') ? ' class="warn"' : '') + '>' + esc(plain(l)) + '</p>').join('') + '</div>', [
+    [back ? 'Back' : 'Cancel', back || (() => panel.close())],
+    [j.action.action === 'cancel' ? 'Yes, cancel it' : j.action.action === 'delete' ? 'Delete' : head === 'Check and save' ? 'Save' : 'Confirm', async b => {
+      b.disabled = true;
+      let r;
+      try { r = await post('do', {action: j.action}); }
+      catch (x) { if (my === seq) { fail(offline(x) + ' Look in Entries before saving it again.'); b.disabled = false; } return; }
+      if (r.question) { if (my === seq) { fail(r.question); b.disabled = false; } return; }
+      const a = j.action, sold = (a.action === 'sale' || a.action === 'bill' && a.kind === 'sale') && can('sale.view', 'reports.view');
+      if (my === seq) { if (r.login) newLogin(r.login); else if (sold) show('Saved', '<p>' + esc(plain(r.answer)) + '</p>', [['Close', () => panel.close()], ['Open invoice', () => { window.open('/books/invoice/' + (r.bill || r.id)); panel.close(); }, true]]); else panel.close(); }
+      if (sold) { $('say').value = ''; return load(); }
+      if (!r.login) toast(plain(r.answer).replace(/\*\*/g, ''));
+      $('say').value = '';
+      load();
+    }, true]]);
+  $('pfoot').lastChild.focus();
+}
+function newLogin(l) {  // shown once: the server keeps only a hash
+  show('Login for ' + l.username, `<div class="code"><span id="code">${esc(l.password)}</span><button class="btn" id="copy">Copy</button></div>
+    <ul class="kv"><li><span>Username</span><b>${esc(l.username)}</b></li><li><span>Temporary password</span><b>${esc(l.password)}</b></li><li><span>Log in at</span><span>${esc(location.origin)}/login</span></li></ul>
+    <p>At the first login they choose their own password.</p><p class="said">The temporary password works for 7 days and is shown only now.</p>`, [['Done', () => panel.close(), true]]);
+  $('copy').onclick = async e => {
+    try { await navigator.clipboard.writeText(`Login: ${location.origin}/login\nUsername: ${l.username}\nTemporary password: ${l.password}`); e.target.textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren($('code')); }  // no clipboard (plain http on the network): selected, ready to copy
+  };
+}
+async function ask(action, back) {  // an action that needs only a confirmation
+  try { const j = await post('say', {action}); if (j.question) show('Not possible', '<p>' + esc(j.question) + '</p>', [[back ? 'Back' : 'Close', back || (() => panel.close()), true]]); else confirmCard(j, back); }
+  catch (x) { toast(offline(x)); }
+}
+$('sayf').onsubmit = e => { e.preventDefault(); const text = $('say').value.trim(); if (text) read(text); };
+async function read(text, before, question) {  // before + question: text is the answer to what the books asked
+  const my = show('Reading…', '<p class="said">“' + esc(text) + '”</p><p>Unusual sentences can take up to a minute.</p>', [['Cancel', () => panel.close()]]);
+  let j; try { j = await post('say', before ? {text, before, question} : {text}); } catch (x) { j = {question: offline(x)}; }
+  if (my !== seq) return;
+  if (before && j.said) text = j.said;
+  if (j.card) return confirmCard(j, null, text);
+  if (j.download) { $('say').value = ''; return void show('Export', '<p>' + esc(j.answer) + '</p>', [['Download', () => { location.href = j.download; panel.close(); }, true]]); }
+  if (j.answer) { $('say').value = ''; return void show('Answer', rich(j.answer), [['Close', () => panel.close(), true]]); }
+  if (!/\?\s*$/.test(j.question)) return void show('One more thing', '<p class="said">“' + esc(text) + '”</p><p>' + esc(j.question) + '</p>', [['Change my sentence', () => { panel.close(); $('say').focus(); }, true]]);
+  const f = document.createElement('form'); f.className = 'f';  // a question: answer it right here
+  f.innerHTML = '<p class="said" style="margin:0">“' + esc(text) + '”</p><label class="l"><span>' + esc(j.question) + '</span><input name="a" autocomplete="off" required list="who"></label>' +
+    (/^.*Who did you/.test(j.question) ? '<datalist id="who">' + parties().map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' : '') + '<button hidden></button>';
+  f.onsubmit = e => { e.preventDefault(); const a = f.a.value.trim(); if (a) read(a, text, j.question); };
+  show('One more thing', f, [['Continue', () => f.requestSubmit(), true]]); f.a.focus();
+}
+
+$('help').onclick = () => {  // only what this person may do; a click puts the sentence in the bar, nothing is saved
+  show('What can I type?', '<p class="said">Use your own words, English or Hinglish. Pick one to try it: you always see a card before anything is saved.</p>' +
+    Object.entries(S.examples || {}).map(([t, l]) => `<h2>${esc(t)}</h2>` + l.map(x => `<button class="ex">${esc(x)}</button>`).join('')).join(''));
+  $('pbody').querySelectorAll('.ex').forEach(b => b.onclick = () => { panel.close(); $('say').value = b.textContent; $('say').focus(); });
+};
+
+// ── form parts ──
+const field = (label, name, o = {}) => `<label class="l"><span>${label}</span><input name="${name}" autocomplete="off" ${o.num ? 'inputmode="decimal"' : ''} ${o.req ? 'required' : ''} ${o.type ? 'type="' + o.type + '"' : ''} ${o.list ? 'list="l-' + name + '"' : ''} ${o.ph ? 'placeholder="' + o.ph + '"' : ''} value="${esc(o.val)}">${o.list ? '<datalist id="l-' + name + '">' + o.list.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist>' : ''}</label>`;
+const pick = (label, name, o, val) => `<fieldset><legend>${label}</legend><div class="seg">` + Object.entries(o).map(([k, v], i) => `<label><input type="radio" name="${name}" value="${k}" ${val ? (k === val ? 'checked' : '') : i ? '' : 'checked'}>${v}</label>`).join('') + '</div></fieldset>';
+const select = (label, name, o, val) => `<label class="l"><span>${label}</span><select name="${name}">` + o.map(([k, v]) => `<option value="${esc(k)}" ${k === val ? 'selected' : ''}>${esc(v)}</option>`).join('') + '</select></label>';
+const own = (table, v = {}) => (S.columns || []).filter(c => c.tbl === table).map(c => field(esc(cap(c.col.replace(/_/g, ' '))), 'x:' + c.col, {num: c.type === 'number', type: c.type === 'date' ? 'date' : '', val: (v.extra || {})[c.col]})).join('');  // the owner's own columns
+const more = (table, v = {}) => own(table, v) + `<details ${v.note ? 'open' : ''}><summary>Date and note</summary><div>` + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>';
+const items = () => S.items || [], parties = () => S.parties || [];
+const HOW = {cash: 'Cash', bank: 'Bank / UPI'};
+function form(title, html, build, live) {
+  let side;  // [label, action] for a delete / cancel button
+  const o = typeof title === 'string' ? {title} : title;  // {title, edit, side}: a form that changes something that exists
+  title = o.title; side = o.side;
+  const f = document.createElement('form'); f.className = 'f'; f.innerHTML = html + '<button hidden></button>';
+  const open = () => { show(title, f, [...(side ? [[side[0], () => ask(side[1], open)]] : []), ['Continue', () => f.requestSubmit(), true]]); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const b = $('pfoot').lastChild, my = seq; if (b.disabled) return; b.disabled = true;
+    const err = $('pbody').querySelector('.err'); if (err) err.remove();
+    let a, extra = {};
+    try { a = Object.fromEntries(Object.entries(build(Object.fromEntries(new FormData(f)), f)).filter(([, v]) => v !== '')); } catch (x) { fail(x.message); b.disabled = false; return; }
+    for (const k of Object.keys(a)) if (k.startsWith('x:')) { extra[k.slice(2)] = a[k]; delete a[k]; }
+    if (Object.keys(extra).length) a.extra = extra;
+    const send = o.edit ? {...o.edit, changes: a} : a;
+    try { const j = await post('say', {action: send}); if (my !== seq) return; if (j.question) fail(j.question); else confirmCard(j, open); }
+    catch (x) { if (my === seq) fail(offline(x)); }
+    b.disabled = false;
+  };
+  if (live) { f.oninput = e => live(f, e); live(f); }
+  open();
+  const first = [...f.querySelectorAll('input:not([type=radio],[type=checkbox])')].find(i => !i.value); if (first && !o.edit) first.focus();
+  return f;
+}
+const val = x => parseFloat(String(x).replace(/[,₹\s]/g, '')) || 0;
+// e: an entry being changed (its values fill the form; saving replaces it with the corrected one)
+const editing = e => e ? {edit: {action: 'edit', table: e.table, id: e.id}, side: ['Cancel entry', {action: 'cancel', table: e.table, id: e.id}], title: `Change ${e.back ? 'goods back' : NAMES[e.table].toLowerCase()} #${e.id}`} : {};
+function trade(kind, e) {
+  const sale = kind === 'sale', v = e ? e.raw : {}, back = v.back;
+  const lineHtml = (x = {}) => '<div class="line">' + field('Item', 'item', {req: 1, list: items().map(i => i.name), val: x.item}) + field('Qty', 'qty', {num: 1, req: 1, val: x.qty}) +
+    field('Rate (₹)', 'rate', {num: 1, req: 1, val: x.rate}) + `<button type="button" class="x" aria-label="Remove this item">${icon('x')}</button></div>`;
+  const f = form({title: sale ? 'New sale' : 'New purchase', ...editing(e)},
+    field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(v) + '</div>' +
+    (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') +
+    pick('Payment', 'paid', {...HOW, credit: 'Credit'}, v.paid) + `<details ${v.note ? 'open' : ''}><summary>GST, date and note</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
+    own(kind + 's', v) + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
+    '<div class="total"><span>Total</span><b class="num"></b></div>',
+    (o, f) => {
+      const {item, qty, rate, gst, ...rest} = o, lines = linesOf(f).map(l => ({...l, gst}));
+      const x = Object.keys(rest).some(k => k.startsWith('x:') && rest[k]);
+      if (lines.length > 1 && x) throw new Error('Your own columns can be filled for one item at a time.');
+      return lines.length > 1 ? {action: 'bill', kind, ...rest, lines} : {action: kind, ...rest, item, qty, rate, gst, ...(back ? {back} : {})};
+    },
+    (f, ev) => {
+      const t = ev && ev.target, row = t && t.closest('.line');
+      if (row && t.name === 'item') {  // a known item fills its usual selling rate, but never over what was typed
+        const it = known(t.value), r = row.querySelector('[name=rate]');
+        if (sale && (!r.value || r.dataset.auto)) { r.value = it && it.sell_price ? it.sell_price : ''; r.dataset.auto = '1'; }
+      }
+      if (row && t.name === 'rate') delete t.dataset.auto;
+      let sum = 0, tax = 0;
+      for (const l of linesOf(f)) { const it = known(l.item), a = Math.round(val(l.qty) * val(l.rate) * 100) / 100, g = f.gst.value === '' ? (it ? it.gst || 0 : 0) : val(f.gst.value); sum += a; tax += Math.round(a * g) / 100; }
+      f.querySelector('.total span').textContent = tax ? 'Total with GST' : 'Total';
+      f.querySelector('.total b').textContent = rs(Math.round((sum + tax) * 100) / 100);
+    });
+  const add = f.querySelector('#addline');
+  if (add) add.onclick = () => { f.querySelector('.lines').insertAdjacentHTML('beforeend', lineHtml()); f.querySelector('.line:last-child input').focus(); };
+  f.querySelector('.lines').onclick = e => { const x = e.target.closest('.x'); if (x) { x.closest('.line').remove(); f.oninput(); } };
+}
+const known = n => items().find(i => i.name.toLowerCase() === n.trim().toLowerCase());
+const linesOf = f => [...f.querySelectorAll('.line')].map(l => Object.fromEntries([...l.querySelectorAll('input')].map(i => [i.name, i.value])));
+const GROUPS = {sale: 'Sales', purchase: 'Purchases', payment: 'Payments', expense: 'Expenses', transfer: 'Transfers', items: 'Stock', parties: 'People', reports: 'Reports', data: 'Files'};
+const permChecks = have => Object.entries(GROUPS).map(([g, n]) => `<fieldset class="checks"><legend>${n}</legend>` + Object.entries(S.perm_names || {}).filter(([k]) => k.startsWith(g + '.')).map(([k, v]) =>
+  `<label><input type="checkbox" name="p:${k}" ${have.includes(k) ? 'checked' : ''}>${esc(cap(v))}</label>`).join('') + '</fieldset>').join('') + '<p class="said">Only you, the owner, can manage people, roles and columns.</p>';
+const ticked = f => Object.keys(f).filter(k => k.startsWith('p:')).map(k => k.slice(2));
+const openingFields = n => '<div class="two">' + field('Opening balance (₹)', 'opening', {num: 1, val: n ? Math.abs(n) : ''}) + select('That is money', 'way', [['1', 'to get'], ['-1', 'to pay']], n < 0 ? '-1' : '1') + '</div>';
+const opened = ({opening, way, ...f}, was) => opening === undefined ? f : opening === '' ? {...f, ...(was ? {opening: 0} : {})} : {...f, opening: val(opening) * way};
+const FORMS = {
+  sale: () => trade('sale'), purchase: () => trade('purchase'),
+  payment: (o = {}, e) => form({title: 'Payment', ...editing(e)}, pick('Direction', 'direction', {received: 'I received', paid: 'I paid'}, o.direction) +
+    field('Person or shop', 'party', {req: 1, list: parties(), val: o.party}) + field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + pick('Payment by', 'mode', HOW, o.mode) + more('payments', o),
+    f => ({action: 'payment', ...f})),
+  expense: (o = {}, e) => form({title: 'Expense', ...editing(e)}, field('What for', 'category', {req: 1, val: o.category, list: ['Rent', 'Electricity', 'Salary', 'Transport', 'Tea', 'Repair', 'Phone', 'Internet']}) +
+    field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + pick('Payment by', 'mode', HOW, o.mode) + more('expenses', o), f => ({action: 'expense', ...f})),
+  // money that is no sale, purchase, payment or expense. Each choice is a plain "from → to".
+  transfer: (o, e) => {
+    if (e) return form({title: 'Transfer', ...editing(e)}, select('From', 'src', places(), o.src) + select('To', 'dst', places(), o.dst) + field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + more('transfers', o), f => ({action: 'transfer', ...f}));
+    const KIND = {'cash>bank': ['Put cash in the bank'], 'bank>cash': ['Take cash from the bank'], 'owner>': ['Owner puts money in'], '>owner': ['Owner takes money out'],
+      'loan>': ['Take a loan', 'From whom', 'loan'], '>loan': ['Pay back a loan', 'To whom', 'loan'], '>asset': ['Buy something to keep (computer, shop fitting)', 'What', 'asset'],
+      'asset>': ['Sell something you kept', 'What', 'asset'], 'income>': ['Other income (commission, interest)', 'What', 'income']};
+    const kind = f => KIND[f.kind.value], names = g => (S.accounts || []).filter(a => a.grp === g).map(a => a.name);
+    const f = form('Transfer', select('What happened', 'kind', Object.entries(KIND).map(([k, v]) => [k, v[0]])) + field('Name', 'name', {list: []}) + field('Amount (₹)', 'amount', {num: 1, req: 1}) +
+      pick('Cash or bank', 'place', HOW) + more('transfers'), (o, f) => {
+        const [a, b] = o.kind.split('>'), k = kind(f), side = x => ['cash', 'bank', 'owner'].includes(x) ? x : x ? o.name : o.place, {kind: _, name, place, ...rest} = o;
+        return {action: 'transfer', ...rest, src: side(a), dst: side(b), ...(k[2] ? {group: k[2]} : {})};
+      }, f => { const k = kind(f), n = f.elements.name; n.closest('label').hidden = !k[1]; n.required = !!k[1]; if (k[1]) { n.previousElementSibling.textContent = k[1]; n.list.innerHTML = names(k[2]).map(x => `<option value="${esc(x)}">`).join(''); }
+        f.querySelector('fieldset').hidden = /^(cash|bank)>/.test(f.kind.value); });
+    f.amount.focus();
+  },
+  shop: () => form('Shop details', '<p class="said">They are printed on your invoices.</p>' + field('Shop name', 'name', {req: 1, val: S.shop.name}) + field('Address', 'address', {val: S.shop.address}) + field('Phone', 'phone', {type: 'tel', val: S.shop.phone}) +
+    field('GSTIN', 'gstin', {val: S.shop.gstin}), f => ({action: 'shop_details', ...f})),
+  close: () => form('Close a period', '<p class="said">After this, nothing dated up to that day can be entered, changed or cancelled. Use it once a month is checked. Only you can open the books again.</p>' +
+    field('Closed up to', 'date', {type: 'date', req: 1, val: S.closed || span('last')[1]}), f => ({action: 'lock_books', ...f})),
+  item: () => form('New item', field('Name', 'name', {req: 1}) + '<div class="two">' + field('Unit', 'unit', {ph: 'bag, kg, pcs'}) + field('In stock now', 'stock', {num: 1}) + '</div><div class="two">' +
+    field('Buying price (₹)', 'buy_price', {num: 1}) + field('Selling price (₹)', 'sell_price', {num: 1}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1}) + field('Warn me at', 'low_alert', {num: 1}) + '</div>' + field('HSN code', 'hsn', {num: 1}) + own('items'),
+    f => ({action: 'add_item', ...f})),
+  edititem: i => form({title: 'Change ' + i.name, edit: {action: 'edit_item', name: i.name}, side: ['Delete', {action: 'delete', table: 'items', name: i.name}]},
+    field('Name', 'new_name', {req: 1, val: i.name}) + '<div class="two">' + field('Unit', 'unit', {val: i.unit}) + field('In stock now', 'stock', {num: 1, val: i.stock}) + '</div><div class="two">' +
+    field('Buying price (₹)', 'buy_price', {num: 1, val: i.buy_price}) + field('Selling price (₹)', 'sell_price', {num: 1, val: i.sell_price}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1, val: i.gst}) + field('Warn me at', 'low_alert', {num: 1, val: i.low_alert}) + '</div>' + field('HSN code', 'hsn', {num: 1, val: i.hsn}),
+    f => Object.fromEntries(Object.entries(f).filter(([k, v]) => String(v) !== String(k === 'new_name' ? i.name : i[k] ?? '')))),
+  person: () => form('New customer or supplier', field('Name', 'name', {req: 1}) + field('Phone', 'phone', {type: 'tel'}) + field('GSTIN', 'gstin') + openingFields(0), f => ({action: 'add_party', ...opened(f)})),
+  editperson: p => form({title: 'Change ' + p.name, edit: {action: 'edit_party', name: p.name}, side: ['Delete', {action: 'delete', table: 'parties', name: p.name}]},
+    field('Name', 'new_name', {req: 1, val: p.name}) + field('Phone', 'phone', {type: 'tel', val: p.phone}) + field('GSTIN', 'gstin', {val: p.gstin}) + (p.opening === undefined ? '' : openingFields(p.opening)),
+    f => Object.fromEntries(Object.entries(opened(f, p.opening)).filter(([k, v]) => String(v) !== String(k === 'new_name' ? p.name : p[k] ?? '')))),
+  perms: r => form('What ' + r + ' can do', permChecks(S.roles[r]), f => ({action: 'set_perms', role: r, perms: ticked(f)})),
+  invite: () => form('New user', field('Username', 'username', {req: 1}) + select('Role', 'role', Object.keys(S.roles || {}).map(r => [r, cap(r)])) +
+    '<p class="said">You get a temporary password to give them. They choose their own at the first login.</p>', f => ({action: 'invite_user', ...f})),
+  role: () => form('New role', field('Role name', 'role', {req: 1, ph: 'cashier'}) + permChecks([]),
+    f => ({action: 'create_role', role: f.role, perms: ticked(f)})),
+  setrole: u => form({title: 'Role for ' + u.name, side: ['New password', {action: 'reset_password', username: u.name}]}, select('Role', 'role', [...Object.keys(S.roles || {}).map(r => [r, cap(r)]), ['', 'No access to the books']], u.role || ''), f => ({action: 'set_role', username: u.name, role: f.role})),
+  column: () => form('New column', select('Add to', 'table', [['items', 'Stock items'], ['sales', 'Sales'], ['purchases', 'Purchases'], ['parties', 'People'], ['payments', 'Payments'], ['expenses', 'Expenses'], ['transfers', 'Transfers']]) +
+    field('Column name', 'column', {req: 1, ph: 'batch no'}) + pick('It holds', 'type', {text: 'Text', number: 'Number', date: 'Date'}), f => ({action: 'add_column', ...f})),
+};
+const places = () => [['cash', 'Cash'], ['bank', 'Bank'], ['owner', 'Owner'], ...(S.accounts || []).map(a => [a.name, a.name])];
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+// ── views ──
+const VIEWS = {home: ['Home', () => true], entries: ['Entries', () => can('sale.view', 'purchase.view', 'payment.view', 'expense.view', 'transfer.view', 'reports.view')],
+  stock: ['Stock', () => can('items.view')], people: ['People', () => can('parties.view', 'reports.view')], reports: ['Reports', () => can('reports.view')], team: ['Team', () => can('admin')]};
+const ADD = {sale: ['Sale', 'sale.add'], purchase: ['Purchase', 'purchase.add'], payment: ['Payment', 'payment.add'], expense: ['Expense', 'expense.add'], transfer: ['Transfer', 'transfer.add']};
+const NAMES = {sales: 'Sale', purchases: 'Purchase', payments: 'Payment', expenses: 'Expense', transfers: 'Transfer'}, PAID = {cash: 'Cash', bank: 'Bank / UPI', credit: 'Credit'};
+const day = d => { const now = new Date(), y = new Date(); y.setDate(y.getDate() - 1); return d === iso(now) ? 'Today' : d === iso(y) ? 'Yesterday' : new Date(d + 'T12:00').toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}); };
+const dayS = d => { const t = day(d); return t.endsWith(String(new Date().getFullYear())) ? t.slice(0, -5) : t; };  // this year needs no year
+const kindOf = e => e.table === 'payments' ? (e.direction === 'received' ? 'Received' : 'Paid') : e.back ? (e.table === 'sales' ? 'Goods back' : 'Sent back') : NAMES[e.table];
+const HEAD = (...c) => '<thead><tr>' + c.map(([t, k]) => `<th scope="col" class="${k || ''}">${t}</th>`).join('') + '</tr></thead>';
+const entryTable = (list, act) => {
+  const bill = e => e.table === 'sales' && !e.status, edit = act && list.some(e => e.can_cancel || bill(e));
+  return '<table>' + HEAD(['Date', 'd'], ['Entry', 'd'], ['Name', 'm'], ['Details', 'd'], ['Payment', 'd'], ['Amount', 'n'], ...(edit ? [['', 'a']] : [])) + '<tbody>' + list.map(e => {
+    const income = e.table === 'sales' && !e.back || e.table === 'purchases' && e.back || e.direction === 'received', details = [e.what, e.note].filter(Boolean).join(' · ');
+    const state = e.status === 'reverse' ? 'takes back #' + e.cancels : e.status ? 'cancelled' : '';
+    return `<tr class="${e.status ? 'gone' : ''}" title="Entered by ${esc(e.by)}"><td class="d num">${dayS(e.date)}</td><td class="d num s dim">${kindOf(e)} #${e.id}${state ? ', ' + state : ''}</td>
+      <td class="m"><b>${esc(cap(e.who))}</b><small>${[dayS(e.date), kindOf(e) + ' #' + e.id, esc(details), state].filter(Boolean).join(' · ')}</small></td><td class="d">${esc(details)}</td><td class="d num dim">${PAID[e.paid] || ''}</td>
+      <td class="n num ${e.status ? '' : income ? 'in' : ''}">${rs(Math.abs(e.amount))}</td>${edit ? `<td class="a">${bill(e) ? `<a class="link" href="/books/invoice/${e.id}" target="_blank" aria-label="Invoice of sale ${e.id}">${e.back ? 'Credit note' : 'Invoice'}</a>` : ''}${e.can_cancel ? `<button class="link" data-edit="${e.table}:${e.id}" aria-label="Change ${NAMES[e.table].toLowerCase()} ${e.id}">Change</button>` : ''}</td>` : ''}</tr>`; }).join('') + '</tbody></table>';
+};
+const editEntry = list => on('[data-edit]', b => { const e = list.find(x => x.table + ':' + x.id === b.dataset.edit); e.table === 'payments' ? FORMS.payment(e.raw, e) : e.table === 'expenses' ? FORMS.expense(e.raw, e) : e.table === 'transfers' ? FORMS.transfer(e.raw, e) : trade(e.table.slice(0, -1), e); });
+// ── long lists: 20 rows a page, searched and filtered on the server ──
+const Q = {entries: {}, stock: {}, people: {}};  // what is searched and which page, per list
+function pager(p) {
+  if (!p || p.pages < 2) return p && p.total > 5 ? `<div class="pager"><span>${p.total.toLocaleString('en-IN')} in the list</span></div>` : '';
+  const near = [...new Set([1, p.page - 1, p.page, p.page + 1, p.pages])].filter(n => n >= 1 && n <= p.pages);
+  const btn = (n, t, label, off) => `<button data-page="${n}" ${off ? 'disabled' : ''} ${label ? 'aria-label="' + label + '"' : ''} ${t === n && n === p.page ? 'aria-current="page"' : ''}>${t}</button>`;
+  const at = (p.page - 1) * p.size;
+  return `<div class="pager" role="navigation" aria-label="Pages"><span>${at + 1}–${Math.min(at + p.size, p.total)} of ${p.total.toLocaleString('en-IN')}</span>` + btn(p.page - 1, '‹', 'Previous page', p.page === 1) +
+    near.map((n, i) => (i && n - near[i - 1] > 1 ? '<span>…</span>' : '') + btn(n, n, 'Page ' + n)).join('') + btn(p.page + 1, '›', 'Next page', p.page === p.pages) + '</div>';
+}
+let relist = null;  // loads the list of the open view again (same page, same search)
+// name: the view; fill(d) → [html, after]; d is what the server sent for this page
+function lister(name, fill, first) {
+  const q = Q[name]; let n = 0, tt2;
+  const put = d => { q.page = (d.pager || {}).page || 1; const [html, after] = fill(d); $('list').innerHTML = html + pager(d.pager);
+    $('list').querySelectorAll('[data-page]').forEach(b => b.onclick = async () => { q.page = +b.dataset.page; await run(); document.querySelector('main').scrollTop = 0; }); if (after) after(); };
+  const run = async () => {
+    const my = ++n, where = shown;
+    try { const d = await post('view', {view: name, ...q}); if (my === n && where === shown && $('list')) put(d); } catch (x) { toast(offline(x)); }
+  };
+  relist = run;
+  const f = $('page').querySelector('.find');
+  if (f) f.oninput = () => { clearTimeout(tt2); tt2 = setTimeout(() => { q.find = f.value.trim(); q.page = 1; run(); }, 200); };
+  $('page').querySelectorAll('[name=kind]').forEach(r => r.onchange = () => { q.kind = r.value; q.page = 1; run(); });
+  put(first);
+  return run;
+}
+const finder = (name, what) => `<input class="find" type="search" placeholder="${what}" aria-label="${what}" value="${esc(Q[name].find)}">`;
+const kinds = (name, o) => '<div class="seg">' + Object.entries(o).map(([k, n]) => `<label><input type="radio" name="kind" value="${k}" ${(Q[name].kind || '') === k ? 'checked' : ''}>${n}</label>`).join('') + '</div>';
+const none = name => Q[name].find || Q[name].kind || Q[name].from ? empty('Nothing found', 'Try another word, or clear the search and filters.') : '';
+const empty = (b, t) => `<div class="empty"><b>${b}</b>${t}</div>`;
+const head = (title, btns = '') => `<div class="head"><h1>${title}</h1>${btns}</div>`;
+const on = (sel, fn) => $('page').querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+
+const DRAW = {
+  async home() {
+    const d = await post('view', {view: 'home'}), s = d.stats, adds = Object.entries(ADD).filter(([, [, p]]) => can(p));
+    return [head('Home') + (adds.length ? '<div class="add">' + adds.map(([k, [n]]) => `<button class="btn" data-add="${k}">${icon(k)}${n}</button>`).join('') + '</div>' : '') +
+      (s ? `<div class="stats"><div><span>You will get</span><b class="num in">${rs(s.get)}</b></div><div><span>You will give</span><b class="num ${s.give ? 'out' : ''}">${rs(s.give)}</b></div>
+        <div><span>Sales today</span><b class="num">${rs(s.sales)}</b></div><div><span>Cash in hand</span><b class="num ${s.cash < 0 ? 'out' : ''}">${rs(s.cash)}</b></div><div><span>In the bank</span><b class="num ${s.bank < 0 ? 'out' : ''}">${rs(s.bank)}</b></div></div>` : '') +
+      (s && (s.cash < 0 || s.bank < 0) && can('transfer.add') ? '<p class="said">Below zero: the money you started with is missing. <button class="link" data-open="1">Enter opening money</button></p>' : '') +
+      ((d.low || []).length ? `<h2>Running low${d.low.length > 4 ? '<button class="link" data-low="1">See all ' + d.low.length + '</button>' : ''}</h2><ul class="kv">${d.low.slice(0, 4).map(i => `<li><span>${esc(i.name)}</span><span class="num tag">${esc(i.stock.toLocaleString('en-IN', {maximumFractionDigits: 2}) + ' ' + i.unit)} left</span></li>`).join('')}</ul>` : '') +
+      (VIEWS.entries[1]() ? `<h2>Latest entries${d.entries.length ? '<button class="link" data-go="entries">See all</button>' : ''}</h2>` +
+        (d.entries.length ? entryTable(d.entries) : empty('No entries yet', 'Add your first one with a button above, or type it in the bar at the top.')) : ''), () => { on('[data-low]', () => jump('stock', {kind: 'low'})); on('[data-open]', () => form('Opening money', '<p class="said">How much you had on the day you started these books.</p>' +
+        pick('Where', 'dst', HOW, s.cash < 0 ? 'cash' : 'bank') + field('Amount (₹)', 'amount', {num: 1, req: 1}) + field('Date', 'date', {type: 'date', val: iso(new Date())}), f => ({action: 'transfer', src: 'owner', note: 'Opening balance', ...f}))); }];
+  },
+  async entries() {
+    const q = Q.entries; if (q.cancelled === undefined) q.cancelled = false;
+    const d = await post('view', {view: 'entries', ...q}), k = d.kinds || [];
+    return [head('Entries', files('sales', 'purchases', 'payments', 'expenses', 'transfers')) + '<div class="filters">' +
+      (k.length > 1 ? kinds('entries', {'': 'All', ...Object.fromEntries(Object.entries({sales: 'Sales', purchases: 'Purchases', payments: 'Payments', expenses: 'Expenses', transfers: 'Transfers'}).filter(([x]) => k.includes(x)))}) : '') +
+      finder('entries', 'Find a name, item or number') + '<select id="per" aria-label="Period">' + [['', 'All time'], ['today', 'Today'], ['month', 'This month'], ['last', 'Last month'], ['year', 'This financial year']].map(([v, n]) => `<option value="${v}" ${(q.per || '') === v ? 'selected' : ''}>${n}</option>`).join('') + '</select>' +
+      `<label class="check"><input type="checkbox" id="gone" ${q.cancelled ? 'checked' : ''}>Show cancelled</label></div><div id="list"></div>`,
+      () => {
+        const run = lister('entries', d => [(d.entries || []).length ? entryTable(d.entries, true) : none('entries') || empty('No entries yet', 'Sales, purchases, payments and expenses appear here.'), () => editEntry(d.entries || [])], d);
+        $('per').onchange = () => { q.per = $('per').value; [q.from, q.to] = q.per ? span(q.per) : ['', '']; q.page = 1; run(); };
+        $('gone').onchange = () => { q.cancelled = $('gone').checked; q.page = 1; run(); };
+      }];
+  },
+  async stock() {
+    const d = await post('view', {view: 'stock', ...Q.stock}), edit = can('items.edit'), worth = d.worth !== undefined;
+    return [head('Stock', files('items') + (edit ? '<button class="btn main" data-add="item">New item</button>' : '')) + (d.any ? '<div class="filters">' + kinds('stock', {'': 'All', low: 'Running low'}) + finder('stock', 'Find an item') + '</div>' : '') + '<div id="list"></div>',
+      () => lister('stock', d => [(d.stock || []).length ? '<table>' + HEAD(['Item', 'm'], ['Selling price', 'n d'], ['GST', 'n d'], ['In stock', 'n'], ...(worth ? [['Value', 'n d']] : []), ...(edit ? [['', 'a']] : [])) + '<tbody>' + d.stock.map((i, n) =>
+        `<tr><td class="m"><b>${esc(i.name)}</b>${i.low ? ' <span class="tag">Low</span>' : ''}${i.extra ? ` <span class="dim">${esc(i.extra)}</span>` : ''}<small>${i.sell_price ? 'Sells at ' + rs(i.sell_price) : 'No selling price'}${worth ? ' · worth ' + rs(i.value) : ''}</small></td><td class="d n num">${i.sell_price ? rs(i.sell_price) : '<span class="dim">not set</span>'}</td><td class="d n num dim">${i.gst}%</td>
+        <td class="n num ${i.stock < 0 ? 'out' : ''}">${i.stock.toLocaleString('en-IN', {maximumFractionDigits: 3})} ${esc(i.unit)}</td>${worth ? `<td class="d n num">${rs(i.value)}</td>` : ''}${edit ? `<td class="a"><button class="link" data-item="${n}" aria-label="Change ${esc(i.name)}">Change</button></td>` : ''}</tr>`).join('') +
+        '</tbody></table>' + (worth && !Q.stock.find && !Q.stock.kind ? `<h2>All stock is worth<span class="num">${rs(d.worth)}</span></h2>` : '') : none('stock') || empty('No items yet', 'Items are added by themselves with your first purchase or sale.'),
+        () => on('[data-item]', b => FORMS.edititem(d.stock[b.dataset.item]))], d)];
+  },
+  async people() {
+    const d = await post('view', {view: 'people', ...Q.people}), edit = can('parties.edit'), money = can('reports.view'), see = VIEWS.entries[1]();
+    return [head('People', files('parties') + (edit ? '<button class="btn main" data-add="person">New person</button>' : '')) + (d.any ? '<div class="filters">' + (money ? kinds('people', {'': 'All', get: 'You will get', give: 'You will give'}) : '') + finder('people', 'Find a name or phone') + '</div>' : '') + '<div id="list"></div>',
+      () => lister('people', d => [(d.people || []).length ? '<table>' + HEAD(['Name', 'm'], ['Phone', 'd'], ...(money ? [['Balance', 'n']] : []), ['', 'a']) + '<tbody>' + d.people.map((p, i) => { const b = p.balance, word = b > 0 ? 'You will get' : b < 0 ? 'You will give' : 'Settled';
+        return `<tr><td class="m">${see ? `<button class="name" data-see="${i}" title="See all entries">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`}<small>${[esc(p.phone), money ? word : ''].filter(Boolean).join(' · ')}</small></td><td class="d num dim">${esc(p.phone)}</td>` +
+        (money ? `<td class="n num"><span class="dim d">${b ? word : ''}</span> <span class="${b > 0 ? 'in' : b < 0 ? 'out' : 'dim'}">${b ? rs(Math.abs(b)) : 'Settled'}</span></td>` : '') +
+        `<td class="a">${b && can('payment.add') ? `<button class="link" data-pay="${i}">${b > 0 ? 'Receive' : 'Pay'}</button>` : ''}${money ? `<button class="link" data-ledger="${i}">Ledger</button>` : ''}${edit ? `<button class="link" data-person="${i}" aria-label="Change ${esc(p.name)}">Change</button>` : ''}</td></tr>`; }).join('') + '</tbody></table>'
+        : none('people') || empty('Nobody here yet', 'Customers and suppliers are added by themselves with their first entry.'),
+        () => { on('[data-see]', b => jump('entries', {find: d.people[b.dataset.see].name})); on('[data-person]', b => FORMS.editperson(d.people[b.dataset.person]));
+          on('[data-ledger]', b => { Q.reports = {kind: 'ledger', per: 'year', acc: d.people[b.dataset.ledger].name}; location.hash = 'reports'; });
+          on('[data-pay]', x => { const p = d.people[x.dataset.pay]; FORMS.payment({party: p.name, amount: Math.abs(p.balance), direction: p.balance > 0 ? 'received' : 'paid'}); }); }], d)];
+  },
+  async reports() {
+    const R = {Accounts: {profit: 'Profit and loss', balance_sheet: 'Balance sheet', trial_balance: 'Trial balance', ledger: 'Ledger'}, Money: {money: 'Cash and bank now', overdue: 'Overdue', expenses: 'Expenses'},
+      Business: {daybook: 'Day book', sales: 'Sales by item', purchases: 'Purchases by item', gst: 'GST'}};
+    const was = Q.reports || (Q.reports = {}), names = [...new Set(['Cash', 'Bank', ...parties(), ...items().map(i => i.name), ...(S.accounts || []).map(a => a.name)])];
+    return [head('Reports', (can('data.export') ? '<button class="btn" id="xl">Excel</button>' : '') + '<button class="btn" id="pr">Print</button>') +
+      '<div class="filters"><select id="rep1" aria-label="Report">' + Object.entries(R).map(([g, o]) => `<optgroup label="${g}">` + Object.entries(o).map(([k, n]) => `<option value="${k}" ${was.kind === k ? 'selected' : ''}>${n}</option>`).join('') + '</optgroup>').join('') + '</select>' +
+      `<select id="per" aria-label="Period">` + [['today', 'Today'], ['yesterday', 'Yesterday'], ['month', 'This month'], ['last', 'Last month'], ['year', 'This financial year'], ['lastyear', 'Last financial year'], ['own', 'Choose dates']].map(([k, n]) => `<option value="${k}" ${(was.per || 'month') === k ? 'selected' : ''}>${n}</option>`).join('') + '</select>' +
+      `<input type="date" id="from" class="date" aria-label="From" value="${was.from || span('month')[0]}"><input type="date" id="to" class="date" aria-label="To" value="${was.to || iso(new Date())}">` +
+      `<input class="find" id="acc" list="accs" placeholder="Cash, bank, a person or an item" aria-label="Account" value="${esc(was.acc || 'Cash')}"><datalist id="accs">${names.map(x => `<option value="${esc(x)}">`).join('')}</datalist></div><div id="rep" aria-live="polite"></div>`,
+      () => {
+        let n = 0, tt2;
+        const now = () => {
+          const kind = $('rep1').value, per = $('per').value, [from, to] = per === 'own' ? [$('from').value, $('to').value] : span(per);
+          Object.assign(was, {kind, per, from: $('from').value, to: $('to').value, acc: $('acc').value});
+          $('from').hidden = $('to').hidden = per !== 'own' || kind === 'money'; $('per').hidden = kind === 'money'; $('acc').hidden = kind !== 'ledger';
+          if ($('xl')) $('xl').hidden = !['profit', 'balance_sheet', 'trial_balance', 'ledger', 'overdue', 'gst'].includes(kind);
+          return {kind, from: ['balance_sheet', 'trial_balance', 'overdue'].includes(kind) ? '' : from, to, ...(kind === 'ledger' ? {account: $('acc').value.trim() || 'Cash'} : {})};
+        };
+        const run = async () => {
+          const my = ++n, a = now();
+          let h; try { const j = await post('say', {action: {action: 'report', ...a}}); h = j.answer ? rich(j.answer) : empty('Nothing to show', esc(j.question)); } catch (x) { h = '<p class="err">' + esc(offline(x)) + '</p>'; }
+          if (my === n && $('rep')) $('rep').innerHTML = h;
+        };
+        for (const id of ['rep1', 'per', 'from', 'to']) $(id).onchange = run;
+        $('acc').oninput = () => { clearTimeout(tt2); tt2 = setTimeout(run, 350); }; $('acc').onfocus = e => e.target.select();
+        $('pr').onclick = () => print();
+        if ($('xl')) $('xl').onclick = () => { const {kind, ...a} = now(); location.href = '/api/books/export?' + new URLSearchParams({report: kind, ...a}); };
+        relist = run; run();
+      }];
+  },
+  async team() {
+    const users = S.users || [], pn = S.perm_names || {};
+    return [head('Team', '<button class="btn" id="act">Activity</button><button class="btn main" data-add="invite">New user</button>') + '<ul class="rows">' + users.map((u, i) => `<li><div class="t"><b>${esc(u.name)}</b><span>${u.owner ? 'Owner, can do everything' : esc(cap(u.role || 'no access'))}</span></div>${u.owner ? '' : `<button class="link" data-role="${i}">Change role</button>`}</li>`).join('') + '</ul>' +
+      '<h2>Roles<button class="link" data-add="role">New role</button></h2><ul class="rows">' + Object.entries(S.roles || {}).map(([r, p]) => `<li><div class="t"><b>${esc(cap(r))}</b><span>${Object.keys(pn).every(k => p.includes(k)) ? 'Everything except the team' : Object.keys(pn).every(k => k.startsWith('data.') || p.includes(k)) ? 'Everything except the team and import / export' : esc(cap(p.map(x => pn[x] || x).join(', ') || 'nothing yet'))}</span></div><button class="link" data-perms="${esc(r)}" aria-label="Change role ${esc(r)}">Change</button></li>`).join('') + '</ul>' +
+      '<h2>Shop and books</h2><ul class="rows">' + `<li><div class="t"><b>${esc((S.shop || {}).name || 'Shop details')}</b><span>${esc([(S.shop || {}).address, (S.shop || {}).gstin && 'GSTIN ' + S.shop.gstin].filter(Boolean).join(' · ') || 'Name, address and GSTIN for your invoices')}</span></div><button class="link" data-add="shop">Change</button></li>` +
+      `<li><div class="t"><b>${S.closed ? 'Closed up to ' + esc(day(S.closed)) : 'All periods are open'}</b><span>A closed period can't be changed by anyone</span></div>${S.closed ? '<button class="link" id="reopen">Open</button>' : ''}<button class="link" data-add="close">Close a period</button></li></ul>` +
+      '<h2>Your own columns<button class="link" data-add="column">New column</button></h2>' + ((S.columns || []).length ? '<ul class="rows">' + S.columns.map(c => `<li><div class="t"><b>${esc(cap(c.col.replace(/_/g, ' ')))}</b><span>In ${esc({items: 'stock items', parties: 'people'}[c.tbl] || c.tbl)}, holds ${esc(c.type)}</span></div></li>`).join('') + '</ul>' : '<div class="empty">Add a column when you want to keep something extra, like a batch number.</div>'),
+      () => { on('[data-role]', b => FORMS.setrole(users[b.dataset.role])); on('[data-perms]', b => FORMS.perms(b.dataset.perms)); $('act').onclick = () => activity(); if ($('reopen')) $('reopen').onclick = () => ask({action: 'lock_books', date: ''}); }];
+  },
+};
+// ── who did what (owner only) ──
+async function activity(page = 1) {
+  let d; try { d = await post('view', {view: 'activity', page}); } catch (x) { return toast(offline(x)); }
+  show('Activity', '<ul class="rows">' + (d.activity || []).map(a => `<li><div class="t"><b>${esc(a.what)}</b><span>${esc(a.user)}, ${new Date(a.t * 1000).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'})}</span></div></li>`).join('') + '</ul>' + pager(d.pager));
+  $('pbody').querySelectorAll('[data-page]').forEach(b => b.onclick = () => activity(+b.dataset.page));
+}
+
+// ── import and export: only lists this person may enter or see are offered, and the server checks again ──
+const LISTS = {sales: 'Sales', purchases: 'Purchases', payments: 'Payments', expenses: 'Expenses', transfers: 'Transfers', items: 'Stock items', parties: 'People'};
+function files(...lists) {
+  const btn = (k, n) => { const l = (S[k] || []).filter(t => lists.includes(t)); return l.length ? `<button class="btn" data-file="${k}:${l[0]}">${n}</button>` : ''; };
+  return btn('import', 'Import') + btn('export', 'Export');
+}
+function exporter(table) {
+  const f = document.createElement('form'); f.className = 'f';
+  f.innerHTML = select('What', 'table', [...S.export.map(t => [t, LISTS[t]]), ...(S.export.length > 1 ? [['all', 'Everything, one Excel file']] : [])], table) +
+    pick('File type', 'format', {xlsx: 'Excel', csv: 'CSV'}) + select('Period', 'per', [['', 'All time'], ['month', 'This month'], ['last', 'Last month'], ['year', 'This financial year']]);
+  f.oninput = () => { const t = f.elements.table.value; f.per.closest('label').hidden = t === 'items' || t === 'parties'; f.querySelector('fieldset').hidden = t === 'all'; };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f)), q = new URLSearchParams({table: v.table, format: v.format});
+    if (v.per && !f.per.closest('label').hidden) { const [from, to] = span(v.per); q.set('from', from); q.set('to', to); }
+    location.href = '/api/books/export?' + q; panel.close(); toast('Your file is downloading.');
+  };
+  show('Export', f, [['Download', () => f.requestSubmit(), true]]); f.oninput();
+}
+const b64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1] || ''); r.onerror = () => no(new Error('The file could not be read.')); r.readAsDataURL(file); });
+function importer(table) {
+  const f = document.createElement('form'); f.className = 'f';
+  f.innerHTML = select('What is in the file', 'table', S.import.map(t => [t, LISTS[t]]), table) +
+    '<label class="l"><span>Excel or CSV file</span><input type="file" name="file" accept=".xlsx,.csv,text/csv" required></label><p class="said">The first row needs the column titles. Start from a template: <a id="tx">Excel</a> or <a id="tc">CSV</a>. Dates are read as day/month/year.</p>';
+  const links = () => { for (const [id, x] of [['#tx', 'xlsx'], ['#tc', 'csv']]) f.querySelector(id).href = `/api/books/export?template=1&table=${f.elements.table.value}&format=${x}`; };
+  f.onchange = links; links();
+  const open = () => show('Import', f, [['Check the file', () => f.requestSubmit(), true]]);
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const file = f.file.files[0], b = $('pfoot').lastChild, my = seq, t = f.elements.table.value; if (b.disabled) return;
+    const err = $('pbody').querySelector('.err'); if (err) err.remove();
+    if (file.size > 5e6) return fail('The file is too big (limit 5 MB).');
+    b.disabled = true;
+    try {
+      const body = {table: t, name: file.name, data: await b64(file)}, r = await post('import', body);
+      if (my !== seq) return;
+      if (r.question) fail(r.question); else checked(r, body, open);
+    } catch (x) { if (my === seq) fail(offline(x)); }
+    b.disabled = false;
+  };
+  open();
+}
+const count = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+function checked(r, body, back) {  // what the file would do; nothing is saved before the last button
+  const p = (t, c) => `<p${c ? ' class="' + c + '"' : ''}>${esc(t)}</p>`;
+  const my = show('Check and import', '<div class="sum">' + p(`${count(r.ready, 'row')} ready for ${LISTS[body.table]}`) + (r.changed ? p(`${r.new} new, ${r.changed} already there and updated${body.table === 'items' ? ' (their stock is not touched)' : ''}`) : '') +
+    (r.again ? p('You imported this same file before. Importing it again enters everything twice.', 'warn') : '') + (r.bad ? p(count(r.bad, 'row') + ' with a problem will be left out', 'warn') : '') +
+    (r.skipped ? p(count(r.skipped, 'cancelled entry').replace('entrys', 'entries') + ' left out') : '') + (r.ignored.length ? p('Columns not used: ' + r.ignored.join(', ')) : '') + '</div>' +
+    (r.problems.length ? '<h2>Problems</h2><ul class="kv">' + r.problems.map(x => `<li><span>Row ${x.row}</span><span>${esc(x.why)}</span></li>`).join('') + '</ul>' : '') +
+    (r.sample.length ? '<h2>First rows</h2><ul class="kv">' + r.sample.map(x => '<li><span>' + esc(x) + '</span></li>').join('') + '</ul>' : ''),
+    [['Back', back], ...(r.ready ? [['Import ' + count(r.ready, 'row'), async b => {
+      b.disabled = true;
+      let d; try { d = await post('import', {...body, save: true}); } catch (x) { if (my === seq) { fail(offline(x) + ' Look in the list before importing again.'); b.disabled = false; } return; }
+      if (d.question) { if (my === seq) { fail(d.question); b.disabled = false; } return; }
+      if (my === seq) panel.close();
+      toast(`Imported ${count(d.saved, 'row')} into ${LISTS[body.table]}.`); load();
+    }, true]] : [])]);
+}
+function span(per) {
+  const t = new Date(), y = t.getFullYear(), m = t.getMonth(), D = (a, b, c) => iso(new Date(a, b, c));
+  return {today: [iso(t), iso(t)], yesterday: [D(y, m, t.getDate() - 1), D(y, m, t.getDate() - 1)], month: [D(y, m, 1), iso(t)], last: [D(y, m - 1, 1), D(y, m, 0)], year: [D(m < 3 ? y - 1 : y, 3, 1), iso(t)], lastyear: [D(m < 3 ? y - 2 : y - 1, 3, 1), D(m < 3 ? y - 1 : y, 2, 31)]}[per];
+}
+const VIEW0 = () => ({page: 1});
+let keep = false;
+function jump(to, q) { Q[to] = {...VIEW0(), ...q}; keep = true; if (view === to) go(); else location.hash = to; }  // open a list already searched or filtered
+
+async function draw() {
+  const my = ++shown;
+  let html, after; relist = null;
+  try { [html, after] = await DRAW[view](); } catch (x) { html = empty('Could not load this page', esc(offline(x))); }
+  if (my !== shown) return;
+  $('page').innerHTML = html; $('page').className = 'page ' + view;
+  on('[data-add]', b => FORMS[b.dataset.add]());
+  on('[data-file]', b => { const [k, t] = b.dataset.file.split(':'); (k === 'import' ? importer : exporter)(t); });
+  on('[data-go]', b => { location.hash = b.dataset.go; });
+  if (after) after();
+}
+function go() {
+  const h = location.hash.slice(1);
+  view = VIEWS[h] && VIEWS[h][1]() ? h : 'home';
+  if (Q[view] && !keep && view !== 'reports') Q[view] = VIEW0();  // a fresh visit starts without an old search
+  keep = false;
+  $('nav').innerHTML = '<div class="mark"><i></i>Books</div>' + Object.entries(VIEWS).filter(([, v]) => v[1]()).map(([k, [n]]) => `<a href="#${k}" ${k === view ? 'aria-current="page"' : ''}>${icon(k)}${n}</a>`).join('') +
+    `<a class="chat" href="/">${icon('chat')}Chat</a><div class="who">${S.super ? 'Signed in as owner' : S.role ? 'Signed in as ' + esc(S.role) : ''}</div>`;
+  document.querySelector('main').scrollTop = 0;
+  return draw();
+}
+async function load() {  // after a change: fresh lists and permissions, same view and scroll position
+  try { S = await post('state'); } catch (x) { $('page').innerHTML = empty('Could not load your books', esc(offline(x))); return false; }
+  if (!S.perms.length) {
+    $('sayf').closest('.top').hidden = true; $('nav').innerHTML = `<div class="mark"><i></i>Books</div><a class="chat" href="/">${icon('chat')}Chat</a>`;
+    $('page').innerHTML = empty('You have no access to the books yet', 'Ask the owner to give you a role.'); return false;
+  }
+  const bar = $('say');
+  bar.placeholder = matchMedia('(max-width:760px)').matches ? 'Type what happened…' : can('sale.add') ? 'Type what happened, like: sold 5 bags rice to Ramesh at 1200 cash' : 'Type what happened, like: bought 10 bags rice from Kumar at 1000';
+  await draw();
+  return true;
+}
+addEventListener('hashchange', go);
+// Someone else saved something (or you did in the chat): the lists refresh by themselves. Never while a form is open,
+// and only when the books really changed.
+async function watch() {
+  if (document.hidden || !S.perms.length) return;
+  try {
+    const v = (await post('view', {view: 'version'})).version;
+    if (v === S.version || panel.open) return;  // nothing new, or later: a form is open
+    if (relist) { S = await post('state'); await relist(); } else await load();  // a search stays as it is
+  } catch { /* offline: the next try */ }
+}
+setInterval(watch, 5000);
+addEventListener('visibilitychange', watch);
+load().then(async ok => {
+  if (!ok) return;
+  await go();
+  // from the chat: /books?say=… shows what that sentence would do (nothing is saved until it is confirmed)
+  const said = new URLSearchParams(location.search).get('say');
+  if (said) { history.replaceState(null, '', '/books'); $('say').value = said; $('sayf').requestSubmit(); }
+});
+}
+</script>
+</body>
+</html>

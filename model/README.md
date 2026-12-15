@@ -1,0 +1,117 @@
+# Our own small accounting model
+
+> **Status: not trained yet.** The data, training, test and publish scripts are ready and checked; the training run needs
+> a free cloud GPU and your own Hugging Face account. Until then the app reads sentences with rules in code.
+
+**A small model trained for the jobs AI Edge Lab gives it, so a 1.7B model on an old laptop does them as well as a
+bigger one.** We take an open model (Qwen3-1.7B, Apache-2.0), teach it four narrow skills with LoRA on a free cloud
+GPU, check it really beats the original, and publish it for Ollama.
+
+| Skill | The app asks | The model answers (JSON or text) |
+|---|---|---|
+| understand | question + recent chat, before a web search | `{"task", "queries", "use": "web\|calc\|docs\|chat", "answer", "fresh"}` |
+| formula | a maths word problem | `{"formula", "expression", "unit", "answer_is"}`: code computes the number |
+| books | "5 bori chawal becha Ramesh ko 1200 ke rate se cash" | `{"action": "sale", "party": "Ramesh", "qty": 5, "rate": 1200, ...}` |
+| honest | CONTEXT from your files + question | short answer citing [1], or "I don't find that in your documents." |
+
+The training prompts are **the exact strings the app sends** (read from `pi-server/` when the data is built), so
+the model is trained on what it will see. A skill whose prompt is not in the app yet is skipped with a warning.
+
+## How it works
+
+```
+  1. DATA (laptop)        2. TRAIN (free GPU)      3. EXPORT (GPU)          4. EVAL                 5. PUBLISH
+  build_dataset.py  ──▶  train_lora.py      ──▶  to_gguf.sh         ──▶  compare.py       ──▶  push_hf.py
+  train/val.jsonl        LoRA adapter            Q4_K_M .gguf +          ours vs base,           push_ollama.sh
+  stdlib, seeded         ~25 min on a T4         Modelfile               must beat it            (only if it passed)
+```
+
+## Run it
+
+**On the laptop** (plain python3, no packages):
+```bash
+python3 model/data/build_dataset.py              # → model/data/out/train.jsonl + val.jsonl, counts per skill
+python3 model/data/build_dataset.py --skills books,formula --scale 0.2   # fewer skills / examples
+python3 -m unittest tests.test_model_data        # data checks: format, every formula evaluates, determinism
+```
+
+**On a free GPU:** open [`train/colab.ipynb`](train/colab.ipynb) in Google Colab (Runtime → T4 GPU) and run the cells.
+It clones the repo, builds the data, then runs:
+```bash
+pip install -r model/train/requirements.txt
+python3 model/train/train_lora.py                # → model/outputs/edge-lab-1.7b/lora/
+bash model/export/to_gguf.sh                     # → model/outputs/edge-lab-1.7b/edge-lab-1.7b.Q4_K_M.gguf + Modelfile
+python3 model/eval/compare.py                    # base vs ours in Ollama → model/eval/results.json
+HF_TOKEN=... python3 model/publish/push_hf.py --repo your-user/edge-lab-1.7b
+```
+The notebook uses the code on GitHub: commit and push `model/` (and the app's prompts) first.
+
+**Back on the laptop:** download the `.gguf` and `Modelfile` into one folder, then
+```bash
+ollama create edge-lab-1.7b -f Modelfile         # then MODEL=edge-lab-1.7b in .env
+python3 model/eval/compare.py --limit 10         # the real speed on this machine (slow CPU: ~10 s per example)
+bash model/publish/push_ollama.sh your-ollama-user/edge-lab-1.7b
+```
+
+Settings are in [`config.yaml`](config.yaml): base model, LoRA size, epochs, learning rate, names.
+For the smaller model: `--base Qwen/Qwen3-0.6B --name edge-lab-0.6b` (and `--base qwen3:0.6b` for compare.py).
+
+## The rule: publish only if it beats the base
+
+`compare.py` asks the base model and ours the same held-out questions, with the app's settings (no thinking,
+temperature 0, JSON mode), and scores each skill:
+
+| Skill | Right when |
+|---|---|
+| formula | the expression has the same value as the reference (computed by the app's `calc.evaluate`) |
+| books | same action and exactly the same fields and numbers |
+| understand | same tool (`use`), and search queries given when they should be |
+| honest | says "not found" when the answer is not in the context; otherwise gives the facts |
+
+It passes when ours is better overall **and** no skill is more than 5 points worse. `push_hf.py` and
+`push_ollama.sh` refuse otherwise (`--force` / `FORCE=1` to override, and say so in the model card).
+The app's own test questions (`tests/eval/*.json`) are used only for scoring, never for training, so
+`make eval` and `make fit` stay fair.
+
+## The data
+
+- **Generated, seeded, checked.** `build_dataset.py` writes the same files every run (`--seed`). Every formula is
+  computed by the app's calculator when the data is built, so no wrong maths goes into training.
+- **Numbers are copied, never computed** by the model: totals, interest and GST are done by code.
+- **The same list as the app.** Books actions and permissions are compared with `pi-server/books.py` by the tests, and the
+  sentences the app is tested with (`tests/test_usecases.py`) are never trained on.
+- **Hinglish and simple English**, because the people using the books helper may not write formal English.
+- **Hand-written seeds** in `data/sources/*.json`: add your own examples there (fictional names only).
+- **Real questions**: the app logs `understand` requests to `.data/understand.jsonl`; they are added to training
+  (not to the eval set). They are private: `model/data/out/` is git-ignored. `--no-logs` leaves them out.
+
+## Costs and limits
+
+| | Free option | Limit |
+|---|---|---|
+| Training GPU | Google Colab T4 | a few hours a day, not guaranteed, session lost when closed |
+| | Kaggle T4 / P100 | 30 GPU hours a week, 12 h per session, phone number needed |
+| Hugging Face | free account | public models free; a write token for uploads |
+| Ollama | free account at ollama.com | add your machine's key to push |
+
+One full run (1.7B, about 3000 examples, 2 epochs) takes about 25 minutes of training plus 10 minutes of export on
+a T4. The 0.6B model trains in about half that. Nothing here needs a paid service.
+
+**Limits:** a 1.7B model still makes mistakes. The app checks its JSON, computes numbers in code and shows sources.
+See [`MODEL_CARD.md`](MODEL_CARD.md) for the published card.
+
+## Files
+
+| Path | What |
+|---|---|
+| `config.yaml` | all settings |
+| `common.py` | shared helpers: config, reading the app's prompts |
+| `data/build_dataset.py`, `data/sources/` | dataset builder + hand-written seeds; output in `data/out/` (git-ignored) |
+| `train/train_lora.py`, `train/colab.ipynb`, `train/requirements.txt` | training (GPU) |
+| `export/merge_lora.py`, `export/to_gguf.sh`, `export/Modelfile` | GGUF for Ollama |
+| `eval/compare.py` | base vs ours → `eval/results.json` |
+| `publish/push_hf.py`, `publish/push_ollama.sh` | publish (only after a passing eval) |
+| `MODEL_CARD.md` | Hugging Face card template (scores filled in by push_hf.py) |
+
+License: the base model is Apache-2.0 (fine-tuning and sharing allowed; keep its license and say what changed),
+so the published model is Apache-2.0 too. The code here is MIT like the rest of the repo.

@@ -11,7 +11,8 @@ Limited-hardware protections:
   - chat history trimmed to the last MAX_HISTORY messages (prompt time stays flat in long chats)
   - one generation at a time (a second request waits instead of doubling RAM/CPU)
 """
-import json, urllib.parse, os, re, sys, threading, time, urllib.error, urllib.request
+import traceback
+import base64, binascii, json, urllib.parse, os, re, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -21,13 +22,17 @@ import live  # noqa: E402  (weather, currency, crypto, time: free live data)
 import notes, official  # noqa: E402  (notes to yourself; official version/support facts)
 import send, settings, today  # noqa: E402  (local file today.py: to-do list from mail/calendar/notes)
 
-OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("MODEL", "qwen3:1.7b")
 SYSTEM = os.environ.get("SYSTEM", "You are a voice assistant on a small device. Answer in 1-2 short sentences.")
 PORT = int(os.environ.get("PORT", "8080"))
 from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
 import access, accounts  # noqa: E402
 import calc  # noqa: E402  (exact maths: interest, EMI, percent, arithmetic, equations; never the model's arithmetic)
+import books, books_io, invoice  # noqa: E402  (shop accounts, roles and permissions; import / export)
+import llm, intent, checks  # noqa: E402  (the one Ollama client; rules for understanding; answer checks)
+from llm import GEN_LOCK, MAX_NUM_CTX, clean_options, mem_available_mb, ollama, ram_check, with_think_fallback  # noqa: E402,F401
+from intent import future_result, is_follow_up, now_note, on_topic, resolve_follow_up, search_topic, small_talk  # noqa: E402,F401
+from checks import check_numbers, claims, council_model, council_review  # noqa: E402,F401
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -46,220 +51,18 @@ AUTO_WEB = os.environ.get("AUTO_WEB", "1") == "1"
 COUNCIL = os.environ.get("COUNCIL", "1") == "1"
 MARKET_SITES = ["www.moneycontrol.com", "economictimes.indiatimes.com", "www.livemint.com", "www.business-standard.com",
                 "www.sebi.gov.in", "www.nseindia.com"]  # market news: these first, then the open web
-COUNCIL_MODEL = os.environ.get("COUNCIL_MODEL", "")  # empty = the answering model (fast: reuses its prompt cache)
+BOOKS_MODEL = os.environ.get("BOOKS_MODEL", "")  # empty = MODEL; reads sentences for the books page
+UNDERSTAND_MODEL = os.environ.get("UNDERSTAND_MODEL", "")  # empty = the answering model (already loaded: no extra RAM)
 KEEPALIVE_S = float(os.environ.get("KEEPALIVE_S", "10"))  # proxies (Codespaces, nginx) drop quiet connections
 TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your mail: this computer only by default  # "think" mode: reasoning + answer
+BOOKS_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "books.html")
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 LOGIN_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "login.html")
-OPEN_PATHS = {"/login", "/api/me", "/api/login", "/api/signup", "/api/logout"}  # usable before signing in
-GEN_LOCK = threading.Lock()
-
-
-def ollama(path, body=None, timeout=600):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(OLLAMA + path, data, {"Content-Type": "application/json"})
-    return urllib.request.urlopen(req, timeout=timeout)
-
-
-def ollama_json(path, body=None):
-    with ollama(path, body, timeout=15) as r:
-        return json.load(r)
-
-
-def mem_available_mb():
-    try:
-        with open("/proc/meminfo") as f:
-            for line in f:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) // 1024
-    except OSError:
-        pass
-    return None  # not Linux: guard disabled
-
-
-_SIZES_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".run", "model_ram.json")
-
-
-def _seen_sizes(loaded=()):
-    """RAM each model really used when Ollama last had it loaded (disk size can be far off: qwen3.5 ships
-    image weights it never loads for text). Remembered in .run/ so a restart keeps it."""
-    try:
-        seen = json.load(open(_SIZES_FILE))
-    except (OSError, ValueError):
-        seen = {}
-    new = {m["name"]: m["size"] for m in loaded if m.get("size")}
-    if new and any(seen.get(k) != v for k, v in new.items()):
-        seen.update(new)
-        try:
-            os.makedirs(os.path.dirname(_SIZES_FILE), exist_ok=True)
-            with open(_SIZES_FILE, "w") as f:
-                json.dump(seen, f)
-        except OSError:
-            pass
-    return seen
-
-
-def ram_check(model):
-    """None if OK, else a human-readable reason. Already-loaded models are always OK."""
-    free = mem_available_mb()
-    if free is None:
-        return None
-    loaded = ollama_json("/api/ps").get("models", [])
-    seen = _seen_sizes(loaded)
-    names = {m["name"] for m in loaded}
-    if model in names or model + ":latest" in names:
-        return None
-    sizes = {m["name"]: m["size"] for m in ollama_json("/api/tags").get("models", [])}
-    size = sizes.get(model) or sizes.get(model + ":latest")
-    if size is None:
-        return f"Model '{model}' is not downloaded. Run: ollama pull {model}"
-    need = ram_need_mb(seen.get(model) or seen.get(model + ":latest") or size)
-    # Ollama keeps at most OLLAMA_MAX_LOADED_MODELS: when full it unloads one, and that RAM comes back
-    if loaded and len(loaded) >= int(os.environ.get("OLLAMA_MAX_LOADED_MODELS") or 2):
-        free += int(min(m.get("size", 0) for m in loaded) / 1e6)
-    if free - need < MIN_FREE_MB:
-        return (f"Not enough free RAM for {model}: needs ~{need} MB, {free} MB available "
-                f"(keeping {MIN_FREE_MB} MB for the system). Close some apps or pick a smaller model.")
-    return None
-
-
-def with_think_fallback(body):
-    """Some models reject the 'think' flag: retry without it."""
-    try:
-        return ollama("/api/chat", body)
-    except urllib.error.HTTPError as e:
-        msg = e.read().decode(errors="ignore")
-        if "think" in msg.lower() and "think" in body:
-            body = dict(body)
-            body.pop("think")
-            return ollama("/api/chat", body)
-        raise RuntimeError(msg or str(e))
-
-
-def now_note():
-    """Models have no clock: give them the local date and time."""
-    return time.strftime("Current local date and time: %A, %d %B %Y, %H:%M (%Z).")
-
-
-_FOLLOW_UP = re.compile(r"(?i)\b(it|its|it's|that|this|those|these|they|them|their|he|she|him|her|there|"
-                        r"same|above|previous|more|else|also|what about|how about|and why|why not)\b")
-
-
-def is_follow_up(question):
-    """Does the question refer back to the conversation? Short or pronoun-led questions usually do."""
-    words = re.sub(r"\b[A-Z]{2,}\b", "", question)  # "IT security", "US office" are not pronouns
-    return len(question.split()) <= 4 or bool(_FOLLOW_UP.search(words))
-
-
-# ── follow-ups: "and TCS?", "what about its target price?", "and tomorrow?" get the subject of the previous
-#    question filled in (no model, ~0 s), so live data, news and searches know what "it" is ──
-_NEW_SUBJECT = re.compile(r"(?i)^\W*(?:and|what about|how about|same for|also|now|then|ok(?:ay)?,? (?:and|now)|"
-                          r"compare (?:it |this )?(?:with|to)|vs\.?|versus)\s+(?:for\s+)?(?P<name>[^?]{2,40}?)\W*$")
-_PRONOUN = re.compile(r"(?i)\b(it|its|it's|this|that|them|their|same|this stock|this company|the stock|the company|"
-                      r"there|here)\b")
-_TIME_ONLY = re.compile(r"(?i)^\W*(?:and|what about|how about)?\s*(today|tomorrow|tonight|this week(?:end)?|now)\W*$")
+OPEN_PATHS = {"/login", "/ui.css", "/api/me", "/api/login", "/api/signup", "/api/logout"}  # usable before signing in
 
 
 LIVE_CARD = re.compile(r"52-week range|\(now, \d\d:\d\d local time\)|European Central Bank reference rate|"
                        r"\*\*Top headlines\*\*|24 h change|this computer's clock")
-
-
-def _prev_question(msgs, depth=0):
-    """The user's previous real question (not a greeting or a note) in this chat, itself resolved when it was a
-    follow-up too ("Canara Bank price" → "its target?" → "and TCS?" still knows it is about stocks)."""
-    users = [i for i, m in enumerate(msgs) if m.get("role") == "user"][:-1]
-    for i in reversed(users[-4:]):
-        q = msgs[i]["content"]
-        if not small_talk(q) and not notes.parse(q):
-            return resolve_follow_up(q, msgs[:i + 1], depth + 1) if depth < 3 else q
-    return ""
-
-
-def resolve_follow_up(q, msgs, depth=0):
-    """Rewrite a follow-up into a full question using the previous one; returns q unchanged otherwise."""
-    prev = _prev_question(msgs, depth)
-    if not prev or len(q) > 120:
-        return q
-    if live.detect(q) and not _PRONOUN.search(q):
-        return q  # already names its own subject ("TCS share price")
-    try:
-        k = live.detect(prev)
-    except Exception:
-        k = None
-    new = _NEW_SUBJECT.match(q)
-    if new and (_PRONOUN.search(new["name"]) or _TIME_ONLY.match(q)):
-        new = None  # "what about its target price?", "and tomorrow?": same subject, not a new one
-    if k and k[0] == "movers":  # "deep check and give me the top 5": the same market list, with its wording
-        return q if live.detect(q) else f"{prev} ({q.strip()})"
-    if k and k[0] in ("stock", "weather", "time", "crypto") and k[1]:
-        subject = k[1]
-        if new:  # "and TCS?" → the previous question about TCS
-            name = new["name"].strip()
-            out = re.sub(re.escape(subject), name, prev, count=1, flags=re.I)
-            if out == prev:  # subject came from a shortcut (index alias): ask the same kind of thing
-                out = {"stock": f"{name} stock analysis", "weather": f"weather in {name}", "time": f"time in {name}",
-                       "crypto": f"{name} price"}[k[0]]
-            return out
-        if _TIME_ONLY.match(q) and k[0] == "weather":  # "and tomorrow?"
-            return f"weather in {subject} {_TIME_ONLY.match(q)[1]}"
-        if _PRONOUN.search(q) or len(q.split()) <= 5:  # "what about its target price?"
-            prefix = {"stock": f"{subject} stock", "weather": f"weather in {subject}", "time": f"time in {subject}",
-                      "crypto": subject}[k[0]]
-            return f"{prefix}: {q}"
-        return q
-    if new and len(new["name"].split()) <= 4:  # docs / web: "and React?" after "latest Drupal version?"
-        topic = official.topic_sites(prev) and next((w for w in re.findall(r"[A-Za-z][\w.]+", prev)
-                                                    if official.topic_sites(w)), None)
-        if topic:
-            # "Drupal 11" → "React": the old topic's version number goes too
-            return re.sub(re.escape(topic) + r"(?:\s+\d+(?:\.\d+)*)?", new["name"].strip(), prev, count=1, flags=re.I)
-    return q
-
-
-_FUTURE_RESULT = re.compile(r"(?i)\b(won|wins|win|winner|winners|champions?|results?|outcome|happened|scored?|"
-                            r"final score|who (?:was|became|got)|elected)\b")
-
-
-_SEARCH_FOLLOW = re.compile(r"(?i)^\W*(?:and|or|but|per|in|for|with|what\s+about|how\s+about|then|so|also|"
-                            r"monthly|yearly|daily)\b")
-
-
-def search_topic(q, msgs):
-    """What to search for: a follow-up ("per month?", "and its price?") gets the previous question in front, so the
-    web search is about the conversation, not about the bare words."""
-    words = re.sub(r"\b[A-Z]{2,}\b", "", q)
-    if len(q.split()) > 8 or not (_SEARCH_FOLLOW.search(q) or _FOLLOW_UP.search(words)):
-        return q
-    prev = _prev_question(msgs)
-    return f"{prev} {q.strip()}" if prev and prev.strip() != q.strip() else q
-
-
-_STOP = set("""the a an and or but of to in on for with at by from as is are was were be been it its this that these those
-what which who whom whose when where why how do does did can could should would will shall may might must i you he she we
-they me my your our their please tell let know about any some more most also just than then there here not no yes
-give show find get make want need much many per""".split())
-_GENERIC = set("""day days daily week weeks weekly month months monthly year years yearly annual time today now number
-amount total price cost value""".split())  # in almost every page: say nothing about the topic
-
-
-def on_topic(question, ctx):
-    """Do the sources talk about the question at all? At least half of its content words must appear in them."""
-    words = {w for w in re.findall(r"[a-z]{3,}", question.lower()) if w not in _STOP and w not in _GENERIC}
-    words |= {w.lower() for w in re.findall(r"\b[A-Z]{2,}\b", question)}  # FD, EMI, GST, SBI
-    if not words or not ctx:
-        return True
-    hay = ctx.lower()
-    return sum(bool(re.search(r"\b" + re.escape(w), hay)) for w in words) * 2 >= len(words)
-
-
-def future_result(q):
-    """"Who won the World Cup 2030?" asked in 2026: an honest instant answer instead of an invented result."""
-    years = [int(y) for y in re.findall(r"\b(20\d\d|21\d\d)\b", q)]
-    year, now = (max(years) if years else 0), time.localtime().tm_year
-    if year <= now or not _FUTURE_RESULT.search(q):
-        return None
-    return (f"That hasn't happened yet: today is {time.strftime('%d %B %Y')}, and {year} is still in the future, "
-            f"so nobody knows the result. I can tell you what is planned for it (dates, hosts, schedule) if you like.")
 
 
 def as_of(stamp=None):
@@ -368,110 +171,11 @@ def _headlines(q):
         return []  # search failed: the normal path reports it
 
 
-# small talk gets a friendly instant reply: no model, no document or web search
-_HELLO = r"(?:hi+|hello+|hey+|hiya|helo|hlo|howdy|namaste|namaskar|yo|greetings|good (?:morning|afternoon|evening|day))"
-_NAME = r"(?:\s+(?:there|all|everyone|buddy|bot|assistant|ai))?"
-SMALL_TALK = [
-    (re.compile(rf"(?i)^\W*{_HELLO}{_NAME}\W*(?:how are (?:you|u)|how r u|how's it going)\W*$"),
-     "{hello}! I'm doing great, thank you for asking. 😊 I hope you're doing well too. How may I help you today?"),
-    (re.compile(rf"(?i)^\W*{_HELLO}{_NAME}\W*$"),
-     "{hello}! 👋 Welcome, it's nice to hear from you. I hope you're doing well. How may I help you today?"),
-    (re.compile(r"(?i)^\W*(?:how are (?:you|u)|how r u|how's it going|how do you do|what'?s up|wassup|sup)\W*$"),
-     "I'm doing great, thank you for asking! 😊 I hope you're doing well too. How may I help you today?"),
-    (re.compile(r"(?i)^\W*(?:thanks?(?: you)?(?: so much| a lot| very much)?|thx|ty|thank u|great,? thanks?)\W*$"),
-     "You're most welcome! 😊 I'm glad I could help. Is there anything else I can do for you?"),
-    (re.compile(r"(?i)^\W*(?:ok(?:ay)?|cool|nice|great|good|fine|i'?m (?:fine|good|ok|well)|all good)\W*$"),
-     "Wonderful! 😊 Please let me know whenever you need anything. I'm happy to help."),
-    (re.compile(r"(?i)^\W*(?:good ?night|gn)\W*$"), "Good night! 🌙 Rest well, and I'll be here whenever you need me."),
-    (re.compile(r"(?i)^\W*(?:bye+|goodbye|see (?:you|ya)|cya|tata)\W*$"),
-     "Goodbye, and thank you for stopping by! 👋 Have a wonderful day."),
-]
-
-
-def small_talk(q):
-    """Friendly reply to 'Hi', 'hello how are you', 'thanks', 'bye'… or None for a real question."""
-    if len(q) > 60:
-        return None
-    for rx, reply in SMALL_TALK:
-        if rx.match(q.strip()):
-            h = time.localtime().tm_hour
-            m = re.search(r"(?i)good (morning|afternoon|evening|day)", q)
-            part = m[1].lower() if m else "morning" if 4 <= h < 12 else "afternoon" if h < 17 else "evening"
-            return reply.format(hello=f"Good {part}" if m or 4 <= h else "Hello")
-    return None
-
-
 RESEARCH_INSTRUCTIONS = (" The [official] extract is the source of truth for versions, release and support dates: "
                          "use it over web pages. For code, follow the official documentation in the CONTEXT and the "
                          "project's coding standards, name the version it is for, and do not use APIs the CONTEXT marks "
                          "as deprecated or removed.")
 CODE_MAX_TOKENS = int(os.environ.get("CODE_MAX_TOKENS", "700"))
-_NUM = re.compile(r"(?<![\w.\[])(\d[\d,]*(?:\.\d+)*)(?![\w\]])")
-
-
-def check_numbers(answer, ctx):
-    """Every version / number / date in the answer (outside code blocks and [n] citations) must appear in the
-    sources. Returns {"checked": n, "missing": [...]} — instant, no model."""
-    prose = re.sub(r"(?s)```.*?```|`[^`]*`", " ", answer)
-    norm = lambda x: x.replace(",", "")
-    hay = norm(ctx)
-    found = [m for m in _NUM.findall(prose) if len(norm(m)) >= 2 or "." in m]
-    found = list(dict.fromkeys(m.rstrip(".,") for m in found))
-    missing = [m for m in found if norm(m) not in hay]
-    cites = {int(c) for c in re.findall(r"\[(\d{1,2})\]", answer)}
-    known = {int(c) for c in re.findall(r"(?m)^\[(\d{1,2})\]", ctx)}
-    return {"checked": len(found), "missing": missing[:8], "bad_cites": sorted(cites - known) if known else []}
-
-
-def council_model(answer_model):
-    """The reviewer: COUNCIL_MODEL if set, installed and fits in RAM, else the answering model itself."""
-    for m in dict.fromkeys([x for x in (COUNCIL_MODEL, answer_model) if x]):
-        try:
-            if not ram_check(m):
-                return m
-        except Exception:
-            pass
-    return None
-
-
-COUNCIL_ASK = ("Fact check of your answer. CLAIM: {claim}\nIs every number, version, name and fact in this CLAIM "
-               "stated in the CONTEXT above (or a direct calculation from it)? Judge only from the CONTEXT. "
-               "Reply only with JSON: {{\"supported\": true}} or {{\"supported\": false}}.")
-COUNCIL_CLAIMS = int(os.environ.get("COUNCIL_CLAIMS", "4"))
-
-
-def claims(answer, n=COUNCIL_CLAIMS):
-    """The sentences of an answer worth checking: facts, not code, greetings or the disclaimer."""
-    prose = re.sub(r"(?s)```.*?```", " ", answer)
-    out = []
-    for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9*\-])|\n+", prose):
-        sent = sent.strip(" -*•")
-        if len(sent) >= 30 and not re.search(r"(?i)not financial advice|i couldn't find|i don't find", sent):
-            out.append(sent[:400])
-    return out[:n]
-
-
-def council_review(answer, messages, model, options=None):
-    """Second look at each claim of the answer, as a follow-up question in the same conversation: the model has
-    just read the CONTEXT, so Ollama reuses it from its prompt cache and each check costs only a few seconds.
-    COUNCIL_MODEL set to another model asks that one instead (it must read the context again: much slower).
-    Returns {"model", "verdict", "checked", "issues"} or with "error"."""
-    issues, checked = [], 0
-    opts = {k: v for k, v in (options or {}).items() if k in ("num_ctx",)}
-    opts.update({"temperature": 0, "num_predict": 12})
-    try:
-        for claim in claims(answer):
-            msgs = list(messages) + [{"role": "assistant", "content": answer},
-                                     {"role": "user", "content": COUNCIL_ASK.format(claim=claim)}]
-            with with_think_fallback({"model": model, "stream": False, "think": False, "format": "json",
-                                      "keep_alive": rag.KEEP_ALIVE, "messages": msgs, "options": opts}) as r:
-                reply = json.load(r)["message"]["content"]
-            checked += 1
-            if re.search(r'(?i)"supported"\s*:\s*false', reply):
-                issues.append(re.sub(r"\s*\[\d{1,2}\]", "", claim))
-        return {"model": model, "verdict": "issues" if issues else "ok", "checked": checked, "issues": issues}
-    except Exception as e:
-        return {"model": model, "error": str(e)[:150], "checked": checked, "issues": issues}
 
 
 def live_answer(q, use_web):
@@ -535,25 +239,6 @@ def warm(model=None, web=False):
     threading.Thread(target=run, daemon=True).start()
 
 
-# what a client may pass on to Ollama: no keep_alive / format / raw prompts, and a context the RAM guard allows
-ALLOWED_OPTIONS = {"temperature", "top_p", "top_k", "min_p", "num_predict", "num_ctx", "seed", "repeat_penalty",
-                   "repeat_last_n", "presence_penalty", "frequency_penalty", "stop"}
-MAX_NUM_CTX = int(os.environ.get("MAX_NUM_CTX", "8192"))
-MAX_NUM_PREDICT = int(os.environ.get("MAX_NUM_PREDICT", "4096"))
-
-
-def clean_options(options):
-    """Client options → only the known ones, numbers capped (a huge num_ctx would get past the RAM guard)."""
-    out = {k: v for k, v in (options if isinstance(options, dict) else {}).items() if k in ALLOWED_OPTIONS}
-    for k, cap in (("num_ctx", MAX_NUM_CTX), ("num_predict", MAX_NUM_PREDICT)):
-        if k in out:
-            try:
-                out[k] = max(1, min(int(out[k]), cap))
-            except (TypeError, ValueError):
-                out.pop(k)
-    return out
-
-
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     timeout = 120  # a client that stops sending its request is dropped (socket timeout)
@@ -584,18 +269,29 @@ class H(BaseHTTPRequestHandler):
             self.user = accounts.session_user(accounts.cookie(self.headers))
             hdr = self.headers.get("X-Token") or (self.headers.get("Authorization") or "")[7:]
             script = self.local() and not self.headers.get("Origin") and not self.headers.get("Cookie") \
-                and path not in ("/", "/index.html")  # curl, make ask, tests on this computer: no browser
+                and path not in ("/", "/index.html", "/books")  # curl, make ask, tests on this computer: no browser
+            if self.user and self.user.get("temp") and path != "/api/password":  # a temporary password opens nothing else
+                if self.command == "GET" and path in ("/", "/index.html", "/books"):
+                    return self._to_login()
+                self._err(403, "Please choose your own password first (open the login page).")
+                return False
+            if not self.user and self.command == "GET" and path.startswith("/books/"):
+                return self._to_login()
             if self.user or access.token_ok(hdr) or script:
                 return True
         elif access.authorized(self.client_address[0], self.headers):
             return True
-        if self.command == "GET" and path in ("/", "/index.html"):
-            self.send_response(303)
-            self.send_header("Location", "/login")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+        if self.command == "GET" and path in ("/", "/index.html", "/books"):
+            return self._to_login()
         else:
             self._err(401, "Please log in first (open the chat page), or send the X-Token header.")
+        return False
+
+    def _to_login(self):
+        self.send_response(303)
+        self.send_header("Location", "/login")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
         return False
 
     def owner(self):
@@ -622,7 +318,7 @@ class H(BaseHTTPRequestHandler):
     def me(self):
         u = self.user
         return {"accounts": accounts.ACCOUNTS, "user": u["name"] if u else None, "admin": bool(u and u.get("admin")),
-                "signup": accounts.signup_open(), "first": accounts.ACCOUNTS and not accounts.has_users()}
+                "temp": bool(u and u.get("temp")), "signup": accounts.signup_open(), "first": accounts.ACCOUNTS and not accounts.has_users()}
 
     def account_api(self, raw):
         """Sign up, log in, log out, password, and the signed-in account's chats."""
@@ -699,9 +395,22 @@ class H(BaseHTTPRequestHandler):
             if not self.user:
                 return self._err(401, "Please log in first.")
             return self._send(200, json.dumps(accounts.chats(self.user)).encode())
+        if self.path.split("?")[0] == "/api/books/export":
+            return self.books_export()
+        m = re.fullmatch(r"/books/invoice/(\d{1,9})", self.path)
+        if m:
+            return self.books_invoice(int(m[1]))
+        if self.path.split("?")[0] == "/books":
+            with open(BOOKS_HTML, "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
         if self.path in ("/", "/index.html"):
             with open(CHAT_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if self.path == "/favicon.ico":
+            return self._send(204, b"")
+        if self.path == "/ui.css":  # the look shared by all pages
+            with open(os.path.join(os.path.dirname(CHAT_HTML), "ui.css"), "rb") as f:
+                return self._send(200, f.read(), "text/css; charset=utf-8")
         m = re.fullmatch(r"/fonts/([\w.-]+\.woff2)", self.path)
         if m:  # optional local font (e.g. Inter): the page stays offline-capable
             f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", m[1])
@@ -714,6 +423,8 @@ class H(BaseHTTPRequestHandler):
                 with ollama("/api/tags", timeout=15) as r:
                     tags = json.load(r)
                 tags["recommended"] = MODEL  # the .env model (chosen by make fit): marked "recommended" in the page
+                for m in tags.get("models", []):  # the page does not preselect a model the RAM guard would refuse
+                    m["fits"] = ram_check(m["name"]) is None
                 return self._send(200, json.dumps(tags).encode())
             except Exception as e:
                 return self._err(502, str(e))
@@ -732,7 +443,8 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._gate():
             return
-        n = access.body_length(self.headers)
+        n = access.body_length(self.headers, books_io.sheets.MAX_FILE * 4 // 3 + 10_000  # a file, as base64
+                               if self.user and self.path == "/api/books/import" else None)
         if n is None:
             return self._err(413, f"Request too big (limit {access.MAX_BODY // 1000} KB) or bad Content-Length.")
         raw = self.rfile.read(n) or b"{}"
@@ -761,7 +473,89 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, b'{"ok": true}')
         if self.path in ("/api/send/draft", "/api/send"):
             return self.send_msg(raw, final=self.path == "/api/send")
+        if self.path in ("/api/books/state", "/api/books/view", "/api/books/say", "/api/books/do", "/api/books/import"):
+            return self.books_api(raw)
         self.send_error(404)
+
+    def books_export(self):
+        """GET /api/books/export?table=sales&format=xlsx[&from=…&to=…][&template=1] → the file, if this person may have it."""
+        if not self.user:
+            return self._err(401, "Please log in first.")
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).items()}
+        try:
+            name, ctype, data = books_io.dump_report(dict({k: q.get(k) for k in ("from", "to", "account")}, kind=q["report"]), self.user) if q.get("report") else \
+                books_io.dump(q.get("table", "all"), q.get("format"), self.user, q.get("from"), q.get("to"),
+                                              template=q.get("template") == "1")
+        except PermissionError as e:
+            return self._err(403, str(e))
+        except (ValueError, KeyError) as e:
+            return self._err(400, str(e) if isinstance(e, ValueError) else "Unknown list.")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def books_invoice(self, bill):
+        """GET /books/invoice/12 → the bill as a page to print."""
+        if not self.user:
+            return self._err(401, "Please log in first.")
+        try:
+            with books.db() as con:
+                html = invoice.page(books.invoice(con, bill, self.user))
+        except PermissionError as e:
+            return self._err(403, str(e))
+        except ValueError as e:
+            return self._err(404, str(e))
+        return self._send(200, html.encode(), "text/html; charset=utf-8")
+
+    def books_api(self, raw):
+        """The books page: state (what this person may see and do), say (a sentence → a confirm card, or the
+        answer for stock / reports), do (carry out a confirmed action). Permissions are checked in books.py."""
+        if not self.same_site():
+            return self._err(403, "Only the books page itself may do this.")
+        if not self.user:
+            return self._err(401, "Please log in first.")
+        b, said = self._json_body(raw), None
+        try:
+            if self.path == "/api/books/state":
+                return self._send(200, json.dumps(books.state(self.user), ensure_ascii=False).encode())
+            if self.path == "/api/books/import":
+                try:
+                    data = base64.b64decode(str(b.get("data") or ""), validate=True)
+                except (binascii.Error, ValueError):
+                    raise ValueError("The file did not arrive in one piece. Try again.")
+                out = books_io.load(str(b.get("table")), str(b.get("name") or "file"), data, self.user, save=b.get("save") is True)
+                return self._send(200, json.dumps(out, ensure_ascii=False).encode())
+            if self.path == "/api/books/view":
+                return self._send(200, json.dumps(books.view(str(b.get("view")), self.user, b), ensure_ascii=False).encode())
+            if self.path == "/api/books/say":
+                if isinstance(b.get("action"), dict):  # a form on the page: already an action, no reading needed
+                    action, question = b["action"], None
+                else:
+                    said = str(b.get("text") or "").strip()[:500]
+                    if b.get("before"):  # the answer to a question from the books ("At what rate …?")
+                        said = books.joined(str(b["before"])[:500], str(b.get("question") or "")[:300], said)
+                    action, question = books.understand(said, self.user, call=llm.json_call, model=BOOKS_MODEL or MODEL)
+                if not action:
+                    return self._send(200, json.dumps({"question": question, "said": said}, ensure_ascii=False).encode())
+                a = books.check(action, self.user)
+                if a["action"] in books.READ_ONLY:
+                    out = books.do(a, self.user)
+                    return self._send(200, json.dumps({"answer": out["text"], "download": out.get("download")}, ensure_ascii=False).encode())
+                return self._send(200, json.dumps({"card": books.card(a, self.user), "action": a, "said": said if b.get("text") else None}, ensure_ascii=False).encode())
+            out = books.do(b.get("action"), self.user)
+            return self._send(200, json.dumps({"answer": out["text"], "id": out.get("id"), "bill": out.get("bill"), "download": out.get("download"), "login": out.get("login")}, ensure_ascii=False).encode())
+        except PermissionError as e:
+            return self._send(200, json.dumps({"question": str(e), "said": said}, ensure_ascii=False).encode())
+        except ValueError as e:
+            return self._send(200, json.dumps({"question": str(e), "said": said}, ensure_ascii=False).encode())
+        except Exception:  # never a dropped connection: the page says what happened, the log says why
+            traceback.print_exc()
+            return self._err(500, "Something went wrong on the server. Look in the list before trying again.")
 
     def chat(self, raw):
         sources, check_ctx, card, council, check_q = None, None, "", False, ""
@@ -788,6 +582,11 @@ class H(BaseHTTPRequestHandler):
             hi = small_talk(last)
             if hi:
                 return self._direct(hi, [], {"live": "greeting"})
+            if self.user and self.same_site():  # "sold 5 bags rice to Ramesh at 1200", "delete sale 3": the shop's books
+                at = max(i for i, m in enumerate(msgs) if m["role"] == "user") if last else 0
+                bk = books.from_chat(str(last), msgs[:at], self.user, llm.json_call, BOOKS_MODEL or body["model"])
+                if bk:
+                    return self._direct(bk["text"], [], {"live": "books", "books": {k: bk[k] for k in ("card", "action", "download") if k in bk}})
             earlier = [m["content"] for m in msgs if m["role"] == "user"][:-1]
             exact = calc.answer(last, earlier)  # maths and money: computed by code, exact, ~0 s
             if exact:
@@ -864,8 +663,22 @@ class H(BaseHTTPRequestHandler):
                 topic = search_topic(last, msgs) if last == asked else last
                 if topic != last:
                     understood = {"understood": topic}
+                note = intent.understand(asked, earlier, UNDERSTAND_MODEL or body.get("model", MODEL)) if use_web else None
+                said = " ".join(m["content"] for m in msgs if m["role"] in ("user", "assistant"))
+                if note and note["use"] == "calc" and intent.numbers_from(note["task"], said):
+                    worked = calc.answer(note["task"], earlier + [asked])
+                    worked = worked["answer"] if worked else self.word_problem(note["task"], body.get("model", MODEL))
+                    if worked:
+                        return self._direct(worked, [], {"live": "calc", "understood": note["task"]})
+                if note and note["queries"]:  # search what the question means, with the chat's subject filled in
+                    topic = note["queries"][0]
+                    if note["fresh"] and not web.recency(topic):
+                        topic += " latest"
+                    understood = {"understood": f"{note['task']} · searched: {topic}" if note["task"] else topic}
                 ctx, sources, instructions, info = build_context(topic, use_docs, use_web, deep=deep,
                                                                  auto_web=AUTO_WEB and web.needs_web(topic))
+                if note:
+                    instructions += intent.ANSWER_SHAPE.get(note["answer"], "")
                 use_web = use_web or info.get("auto", False)
                 info.update(understood)
                 if deep and ctx:
@@ -886,6 +699,11 @@ class H(BaseHTTPRequestHandler):
                         opts["num_predict"] = max(opts.get("num_predict", 0), 250)
                         if check_ctx and official.CODEISH.search(last):
                             opts["num_predict"] = max(opts["num_predict"], CODE_MAX_TOKENS)
+                elif use_web and (note and note["fresh"] or web.recency(topic)):  # rates, prices, news: never guessed
+                    return self._direct(
+                        "I couldn't find this online right now, and it changes often, so I won't guess. "
+                        "Try again in a minute, or check the official website." + (f"\n\n(Searched: {topic})" if topic else ""),
+                        sources, {**info, "live": "honest"})
                 else:  # nothing relevant found: answer from the model's own knowledge, and say so
                     sources.append("nothing relevant found: answered without documents/web")
                     no_results_note = (" A web search found nothing relevant to this question. Answer only if you are "
@@ -917,9 +735,9 @@ class H(BaseHTTPRequestHandler):
             self.wfile.flush()
         if card:  # exact numbers from code, shown before the model's explanation
             self._line({"message": {"role": "assistant", "content": card}, "done": False})
-        answer = []
+        answer, gen = [], llm.generate(body, KEEPALIVE_S)
         try:
-            for line in self._generate(body):  # tokens to the browser as they arrive (keep-alive lines between)
+            for line in gen:  # tokens to the browser as they arrive (keep-alive lines between)
                 if check_ctx:
                     try:
                         answer.append(json.loads(line).get("message", {}).get("content", ""))
@@ -928,52 +746,14 @@ class H(BaseHTTPRequestHandler):
                 self.wfile.write(line)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
-            return  # browser closed: _generate stops the model
+            return  # browser closed
+        finally:
+            gen.close()  # stops the model if the browser left
+            _warm["model"], _warm["want"] = None, None  # this question loaded the model: no warm-up needed
         if check_ctx and "".join(answer).strip():
             self._fact_check("".join(answer), check_ctx, body.get("model", MODEL),
                              lv.get("levels") if lv and lv.get("kind") == "stock" else None, body,
                              council=council or not lv, question=check_q)
-
-    def _generate(self, body):
-        """Ollama's stream, line by line, from a worker thread. While the model is quiet (waiting for its turn,
-        loading, reading a long prompt: a minute or more on a small CPU) a status line goes out every KEEPALIVE_S
-        seconds, so proxies such as GitHub Codespaces do not cut the connection and the page shows progress."""
-        import queue
-        q, stop, t0 = queue.Queue(), threading.Event(), time.time()
-
-        def work():
-            try:
-                with GEN_LOCK:  # one generation at a time on small hardware
-                    if stop.is_set():
-                        return
-                    with with_think_fallback(body) as r:
-                        _warm["model"], _warm["want"] = None, None  # this question loaded the model
-                        for line in r:
-                            if stop.is_set():
-                                return
-                            q.put(line)
-            except Exception as e:
-                q.put((json.dumps({"error": str(e), "done": True}) + "\n").encode())
-            finally:
-                q.put(None)
-
-        threading.Thread(target=work, daemon=True).start()
-        started = False
-        try:
-            while True:
-                try:
-                    line = q.get(timeout=KEEPALIVE_S)
-                except queue.Empty:
-                    waited = int(time.time() - t0)
-                    yield (json.dumps({"status": f"Still working… {waited} s"} if not started else {"ping": waited})
-                           + "\n").encode()
-                    continue
-                if line is None:
-                    return
-                started = True
-                yield line
-        finally:
-            stop.set()
 
     def _with_keepalive(self, fn, status):
         """Run fn() in a thread; status lines every KEEPALIVE_S seconds while it works. Returns its result."""
@@ -996,18 +776,8 @@ class H(BaseHTTPRequestHandler):
 
     def word_problem(self, q, model):
         """A word problem: the model only writes the formula (short JSON, no thinking), code computes the number."""
-        try:
-            if ram_check(model):
-                return None
-            req = {"model": model, "stream": False, "think": False, "keep_alive": rag.KEEP_ALIVE, "format": "json",
-                   "messages": [{"role": "system", "content": calc.WORD_PROBLEM_PROMPT}, {"role": "user", "content": q}],
-                   "options": {"temperature": 0, "num_predict": 160}}
-            with GEN_LOCK:
-                with ollama("/api/chat", req, timeout=120) as r:
-                    reply = json.loads(r.read()).get("message", {}).get("content", "")
-            return calc.word_problem_answer(reply)
-        except Exception:
-            return None
+        d = llm.json_call(model, calc.WORD_PROBLEM_PROMPT, q, num_predict=160, schema=calc.WORD_PROBLEM_SCHEMA)
+        return calc.word_problem_answer(json.dumps(d)) if d else None
 
     def _line(self, obj):
         self.wfile.write((json.dumps(obj) + "\n").encode())

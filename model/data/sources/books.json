@@ -1,0 +1,15 @@
+{
+ "about": "Hand-written 'books' examples (fictional shops and people). Numbers are copied from the sentence; code computes totals.",
+ "examples": [
+  {"today": "2026-03-15", "items": ["chawal", "atta"], "parties": ["Ramesh", "Sita"], "said": "5 bori chawal becha Ramesh ko 1200 ke rate se cash", "reply": {"action": "sale", "party": "Ramesh", "item": "chawal", "qty": 5, "rate": 1200, "paid": "cash"}},
+  {"today": "2026-03-15", "items": ["chawal", "atta"], "parties": ["Ramesh", "Sita"], "said": "ramesh se 2000 aaye", "reply": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 2000}},
+  {"today": "2026-03-15", "items": ["sugar"], "parties": ["Kumar Traders"], "said": "kumar traders se 10 bag sugar liya 1850 rate, 5% gst, udhaar", "reply": {"action": "purchase", "party": "Kumar Traders", "item": "sugar", "qty": 10, "rate": 1850, "gst": 5, "paid": "credit"}},
+  {"today": "2026-03-15", "items": ["chawal"], "parties": ["Ramesh"], "said": "ramesh 500", "reply": {"action": "unclear", "question": "Did you receive 500 from Ramesh, or pay 500 to Ramesh?"}},
+  {"today": "2026-03-15", "items": ["cement"], "parties": ["Sita"], "said": "sita ko cement diya", "reply": {"action": "unclear", "question": "How many bags of cement did you give Sita, and at what rate?"}},
+  {"today": "2026-03-15", "items": ["tea"], "parties": [], "said": "bijli ka bill 1340 bhara online", "reply": {"action": "expense", "category": "electricity", "amount": 1340, "mode": "bank", "note": "bijli ka bill"}},
+  {"today": "2026-03-15", "items": [], "parties": [], "said": "aaj kitna bika", "reply": {"action": "report", "kind": "sales", "from": "2026-03-15", "to": "2026-03-15"}},
+  {"today": "2026-03-15", "items": [], "parties": [], "said": "make a cashier role that can only add sales and see items", "reply": {"action": "create_role", "role": "cashier", "perms": ["sale.add", "items.view"]}},
+  {"today": "2026-03-15", "items": [], "parties": [], "said": "hello", "reply": {"action": "unclear", "question": "What would you like to record: a sale, a purchase, a payment or an expense?"}},
+  {"today": "2026-03-15", "items": ["atta"], "parties": [], "said": "add item atta 50 kg bag buy 1400 sell 1550", "reply": {"action": "add_item", "name": "atta 50 kg bag", "buy_price": 1400, "sell_price": 1550}}
+ ]
+}

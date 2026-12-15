@@ -1,0 +1,11 @@
+# Training + export packages, for the GPU machine only (Colab / Kaggle). The app, build_dataset.py and
+# eval/compare.py need none of these. torch comes preinstalled on Colab/Kaggle: do not reinstall it.
+transformers>=4.51.0      # first version with Qwen3
+peft>=0.14.0              # LoRA
+accelerate>=1.0.0
+bitsandbytes>=0.45.0      # only used when load_in_4bit: true
+huggingface_hub>=0.26.0   # download the base, publish/push_hf.py
+sentencepiece             # GGUF conversion (llama.cpp)
+protobuf
+# Optional, about 2x faster training with less memory (train_lora.py uses it when present):
+#   pip install unsloth

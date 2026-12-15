@@ -1,0 +1,23 @@
+/* One look for every page: login, chat, books. The font is bundled (pi-server/fonts/, OFL licence), nothing comes from
+   the internet. Small type on purpose: 13px text, 12px details, 11px labels; only the numbers that matter are bigger.
+   On touch screens inputs are 16px (or phones zoom in) and buttons are finger-sized. */
+@font-face{font-family:"Inter UI";src:url(/fonts/InterVariable.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;
+ --font:"Inter UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Ubuntu,system-ui,sans-serif;
+ --bg:light-dark(#fff,#1b1b1d);--ink:light-dark(#1c1c1f,#f2f2f5);--mute:light-dark(#696970,#9c9ca3);
+ --rule:light-dark(#e8e8ec,#313135);--line:light-dark(#d2d2d8,#4a4a50);--soft:light-dark(#f6f6f8,#26262a);--hover:light-dark(#efeff2,#2e2e33);
+ --blue:light-dark(#0068d6,#4b9dff);--fill:light-dark(#0068d6,#1672e0);--sel:light-dark(#e5f0fc,#1c3350);
+ --green:light-dark(#17733a,#4cc474);--red:light-dark(#c4242b,#ff7a72);--amber:light-dark(#855200,#f0ad45)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.5 var(--font);letter-spacing:-.003em;font-feature-settings:"cv11","ss03";
+ -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+button,select{cursor:pointer}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+.mark{display:flex;align-items:center;gap:8px;font-weight:650;letter-spacing:-.012em;white-space:nowrap}
+.mark i{width:18px;height:18px;border-radius:5px;background:var(--fill);display:grid;place-items:center;flex:none}
+.mark i::before{content:"";width:8px;height:8px;border-radius:2px;border:2px solid #fff}
+.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

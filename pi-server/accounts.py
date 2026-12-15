@@ -80,16 +80,38 @@ def signup(username, password):
     name = check_new(username, password)
     with _lock:
         all_users = users()
-        if all_users and not SIGNUP:
-            raise ValueError("Sign-up is closed on this server. Ask its owner for an account.")
         if name in all_users:
             raise ValueError("That username is taken.")
+        if all_users and not SIGNUP:
+            raise ValueError("Sign-up is closed on this server. Ask its owner for an account.")
         salt = secrets.token_hex(16)
         rec = {"id": secrets.token_hex(8), "salt": salt, "hash": _hash(password, salt), "iter": ITERATIONS,
                "admin": not all_users, "created": int(time.time())}
         all_users[name] = rec
         _write(_path("users.json"), all_users)
     return dict(rec, name=name)
+
+
+TEMP_DAYS = 7
+
+
+def give_password(username, new):
+    """The owner makes an account (new=True) or helps someone who forgot: → a temporary password, shown once. It works
+    for TEMP_DAYS, and the only thing it opens is "choose your own password" (server.py _gate)."""
+    letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I: easy to read out on the phone
+    password = "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(3))
+    name, salt = check_new(username, password), secrets.token_hex(16)
+    with _lock:
+        all_users = users()
+        if new == (name in all_users):
+            raise ValueError(f"\"{name}\" already has an account." if new else f"There is no user \"{name}\".")
+        if all_users.get(name, {}).get("admin"):
+            raise ValueError("The owner's password can't be replaced this way.")
+        rec = all_users.get(name) or {"id": secrets.token_hex(8), "admin": False, "created": int(time.time())}
+        all_users[name] = dict(rec, salt=salt, hash=_hash(password, salt), iter=ITERATIONS, temp=int(time.time()) + TEMP_DAYS * 86400)
+        _write(_path("users.json"), all_users)
+        _drop_sessions(name)
+    return password
 
 
 def login(username, password, ip=""):
@@ -104,6 +126,8 @@ def login(username, password, ip=""):
     good = _hash(password or "", rec["salt"] if rec else "00" * 16, rec["iter"] if rec else ITERATIONS)
     if rec and hmac.compare_digest(good, rec["hash"]):
         _fails.pop(key, None)
+        if rec.get("temp") and rec["temp"] < now:
+            raise PermissionError("This temporary password has expired. Ask the owner for a new one.")
         return dict(rec, name=name)
     _fails[key] = recent + [now]
     return None
@@ -114,10 +138,13 @@ def change_password(username, old, new):
     if not rec:
         raise ValueError("Current password is wrong.")
     check_new(username, new)
+    if new == old:
+        raise ValueError("Please choose a password that is different from the old one.")
     with _lock:
         all_users = users()
         salt = secrets.token_hex(16)
         all_users[rec["name"]].update(salt=salt, hash=_hash(new, salt), iter=ITERATIONS)
+        all_users[rec["name"]].pop("temp", None)
         _write(_path("users.json"), all_users)
         _drop_sessions(rec["name"])  # other devices must log in again
 

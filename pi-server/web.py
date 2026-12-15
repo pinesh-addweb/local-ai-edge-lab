@@ -100,7 +100,8 @@ def searxng(q, n, news=False, time_range=None):
         data = json.loads(_get(f"{SEARXNG_URL}/search?" + urllib.parse.urlencode(params)))
     return [{"title": r.get("title", ""), "url": r.get("url", ""),
              "snippet": ((r.get("publishedDate") or "")[:10] + " " if news and r.get("publishedDate") else "")
-             + r.get("content", "")} for r in data.get("results", [])][:n]
+             + r.get("content", "")} for r in data.get("results", [])
+            if urllib.parse.urlparse(r.get("url", "")).hostname][:n]  # "http:///go/…" ad links have no site
 
 
 PROVIDERS = {"wikipedia": wikipedia, "searxng": searxng}

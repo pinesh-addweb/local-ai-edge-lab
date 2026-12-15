@@ -1,0 +1,30 @@
+{
+ "about": "Hand-written 'understand' examples: recent chat (earlier user questions) + question -> what to search. Fictional, no private data.",
+ "examples": [
+  {"chat": [], "q": "hi", "reply": {"task": "Greeting", "queries": [], "use": "chat", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "thank you, that helped", "reply": {"task": "Thanks, no question", "queries": [], "use": "chat", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "write a short poem about the rain", "reply": {"task": "Write a short poem about rain", "queries": [], "use": "chat", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "translate 'good morning' to Hindi", "reply": {"task": "Translate 'good morning' into Hindi", "queries": [], "use": "chat", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "what is 18% of 2500", "reply": {"task": "Calculate 18% of 2500", "queries": [], "use": "calc", "answer": "number", "fresh": false}},
+  {"chat": ["FD of 5 lakh at 7% for 1 year, how much interest?"], "q": "and for 3 years?", "reply": {"task": "Interest on a 5 lakh FD at 7% for 3 years", "queries": [], "use": "calc", "answer": "number", "fresh": false}},
+  {"chat": ["EMI for 10 lakh loan at 9% for 5 years"], "q": "what if the rate is 8.5", "reply": {"task": "EMI for a 10 lakh loan at 8.5% for 5 years", "queries": [], "use": "calc", "answer": "number", "fresh": false}},
+  {"chat": [], "q": "what does our leave policy say about sick days?", "reply": {"task": "Sick-day rules in the user's leave policy", "queries": ["leave policy sick days"], "use": "docs", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "in my notes, when is the next team meeting?", "reply": {"task": "Date of the next team meeting from the user's notes", "queries": ["next team meeting date"], "use": "docs", "answer": "explanation", "fresh": false}},
+  {"chat": ["How do I reset the R2 robot?"], "q": "and what does error E04 mean on it?", "reply": {"task": "Meaning of error E04 on the R2 robot", "queries": ["R2 robot error E04"], "use": "docs", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "what is the latest version of Python?", "reply": {"task": "Latest stable Python version", "queries": ["Python latest stable version"], "use": "web", "answer": "explanation", "fresh": true}},
+  {"chat": ["what is the latest version of Python?"], "q": "when does it stop getting security fixes?", "reply": {"task": "End of security support for the latest Python version", "queries": ["latest Python version end of life date"], "use": "web", "answer": "explanation", "fresh": true}},
+  {"chat": ["weather in Pune today"], "q": "and tomorrow?", "reply": {"task": "Weather forecast for Pune tomorrow", "queries": ["Pune weather tomorrow"], "use": "web", "answer": "explanation", "fresh": true}},
+  {"chat": ["weather in Pune today"], "q": "what about Jaipur", "reply": {"task": "Weather in Jaipur today", "queries": ["Jaipur weather today"], "use": "web", "answer": "explanation", "fresh": true}},
+  {"chat": [], "q": "kal Lucknow me barish hogi kya?", "reply": {"task": "Will it rain in Lucknow tomorrow", "queries": ["Lucknow rain forecast tomorrow"], "use": "web", "answer": "yes_no", "fresh": true}},
+  {"chat": [], "q": "aaj sone ka bhav kya hai Indore me", "reply": {"task": "Gold price in Indore today", "queries": ["gold price today Indore"], "use": "web", "answer": "number", "fresh": true}},
+  {"chat": [], "q": "1 dollar kitne rupay ka hai abhi", "reply": {"task": "Current US dollar to Indian rupee rate", "queries": ["USD to INR exchange rate today"], "use": "web", "answer": "number", "fresh": true}},
+  {"chat": ["is Debian 11 still supported?"], "q": "and 12?", "reply": {"task": "Whether Debian 12 is still supported", "queries": ["Debian 12 end of life date"], "use": "web", "answer": "yes_no", "fresh": true}},
+  {"chat": [], "q": "best places to visit in Kochi in 2 days", "reply": {"task": "A 2-day list of places to visit in Kochi", "queries": ["Kochi top places to visit 2 days itinerary"], "use": "web", "answer": "list", "fresh": false}},
+  {"chat": [], "q": "how do I change my wifi router password", "reply": {"task": "Steps to change a Wi-Fi router password", "queries": ["how to change wifi router password"], "use": "web", "answer": "explanation", "fresh": false}},
+  {"chat": ["best places to visit in Kochi in 2 days"], "q": "how far is it from the airport?", "reply": {"task": "Distance from Kochi airport to the city centre", "queries": ["Kochi airport to city centre distance"], "use": "web", "answer": "number", "fresh": false}},
+  {"chat": ["what is the latest version of Node.js?", "weather in Pune today"], "q": "is it an LTS release?", "reply": {"task": "Whether the latest Node.js version is an LTS release", "queries": ["Node.js latest version LTS"], "use": "web", "answer": "yes_no", "fresh": true}},
+  {"chat": [], "q": "what's in the news today", "reply": {"task": "Today's top news headlines", "queries": ["top news today"], "use": "web", "answer": "list", "fresh": true}},
+  {"chat": [], "q": "explain what a fixed deposit is in simple words", "reply": {"task": "Explain a fixed deposit simply", "queries": [], "use": "chat", "answer": "explanation", "fresh": false}},
+  {"chat": [], "q": "train timings from Nagpur to Pune tonight", "reply": {"task": "Trains from Nagpur to Pune tonight with timings", "queries": ["Nagpur to Pune trains tonight timings"], "use": "web", "answer": "list", "fresh": true}}
+ ]
+}

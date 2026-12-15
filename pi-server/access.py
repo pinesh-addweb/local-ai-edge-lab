@@ -157,13 +157,13 @@ def authorized(ip, headers):
     return token_ok(given)
 
 
-def body_length(headers):
+def body_length(headers, limit=None):
     """Content-Length as a number, or None when it is missing-bad / too big (then: 413)."""
     try:
         n = int(headers.get("Content-Length") or 0)
     except ValueError:
         return None
-    return n if 0 <= n <= MAX_BODY else None
+    return n if 0 <= n <= (limit or MAX_BODY) else None
 
 
 def public_bind():

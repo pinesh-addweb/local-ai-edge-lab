@@ -1,5 +1,5 @@
 """Offline unit tests for pi-server/web.py (network is mocked)."""
-import json, os, sys, unittest, unittest.mock
+import datetime, json, os, sys, unittest, unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pi-server"))
 import web  # noqa: E402
@@ -69,7 +69,8 @@ class NewsAndRelevanceTest(unittest.TestCase):
         self.assertTrue(web.is_news("todays hot news on internet? top 5"))
         self.assertFalse(web.is_news("What is the capital of Australia?"))
         self.assertEqual(web.clean_query("todays hot news on internet? top 5"), "todays hot news top 5")
-        heads = [{"title": "Shutdown talks stall in Congress", "url": "https://n.example/1", "snippet": "2026-12-08 ..."},
+        today = datetime.date.today().isoformat()   # "todays" keeps only the last 2 days, so no fixed date here
+        heads = [{"title": "Shutdown talks stall in Congress", "url": "https://n.example/1", "snippet": today + " ..."},
                  {"title": "Chef dies after subway attack", "url": "https://n.example/2", "snippet": "..."}]
         with unittest.mock.patch.object(web, "search", return_value=heads) as s:
             ctx, results = web.context("todays hot news on internet? top 5", start=1)

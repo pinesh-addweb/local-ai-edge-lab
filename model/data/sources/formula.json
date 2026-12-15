@@ -1,0 +1,22 @@
+{
+ "about": "Hand-written 'formula' examples. Every expression is checked with calc.evaluate() at build time; 'value' must match.",
+ "examples": [
+  {"q": "A tank holds 1200 litres. A pipe fills 40 litres per minute. How long to fill it?", "reply": {"formula": "time = capacity / rate", "expression": "1200 / 40", "unit": "minutes", "answer_is": "time to fill the tank"}, "value": 30},
+  {"q": "The sum of two numbers is 50 and one of them is 18. What is the other?", "reply": {"formula": "other = sum - known number", "expression": "50 - 18", "unit": "", "answer_is": "the other number"}, "value": 32},
+  {"q": "A ladder 10 m long leans on a wall with its foot 6 m from the wall. How high does it reach?", "reply": {"formula": "height = sqrt(ladder ** 2 - distance ** 2)", "expression": "sqrt(10 ** 2 - 6 ** 2)", "unit": "m", "answer_is": "height on the wall"}, "value": 8},
+  {"q": "3 pens cost 45 rupees. How much do 7 pens cost?", "reply": {"formula": "cost = price of 3 pens / 3 * 7", "expression": "45 / 3 * 7", "unit": "rupees", "answer_is": "cost of 7 pens"}, "value": 105},
+  {"q": "mera salary 18000 hai, 30% kiraya me jata hai, kiraya kitna?", "reply": {"formula": "rent = salary * percent / 100", "expression": "18000 * 30 / 100", "unit": "rupees", "answer_is": "monthly rent"}, "value": 5400},
+  {"q": "A shop sold 120 items on Monday and 150 on Tuesday. By what percent did sales grow?", "reply": {"formula": "growth % = (new - old) / old * 100", "expression": "(150 - 120) / 120 * 100", "unit": "%", "answer_is": "sales growth"}, "value": 25},
+  {"q": "A cube has a side of 4 cm. What is its volume?", "reply": {"formula": "volume = side ** 3", "expression": "4 ** 3", "unit": "cubic cm", "answer_is": "volume of the cube"}, "value": 64}
+ ],
+ "not_calculation": [
+  "Who won the 2011 cricket world cup?",
+  "What happened in 1947 in India?",
+  "Is 2 BHK better than 3 BHK for 4 people?",
+  "Tell me 2 tips for my exam on 5 May",
+  "Which is better, plan A with 2 GB data or plan B with 3 GB data?",
+  "What is the capital of France? I have 2 friends there and 3 cousins",
+  "Write a poem with 4 lines about 2 birds",
+  "My phone has 128 GB and 6 GB RAM, is it good?"
+ ]
+}

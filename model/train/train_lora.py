@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""LoRA fine-tune of the base model on model/data/out/train.jsonl. Needs a GPU (free Colab T4 / Kaggle).
+
+  pip install -r model/train/requirements.txt        # on the GPU machine, not on the laptop
+  python3 model/train/train_lora.py                  # settings from model/config.yaml
+  python3 model/train/train_lora.py --base Qwen/Qwen3-0.6B --name edge-lab-0.6b
+  python3 model/train/train_lora.py --max-steps 20   # quick check that everything runs
+
+Uses Unsloth when installed (about 2x faster, less memory), else transformers + peft. Either way the same data
+prep: Qwen3 chat template with thinking disabled (what the app sends: "think": false), and the loss is on the
+assistant's reply only (system + user tokens are masked), so the model learns to answer, not to repeat prompts.
+Output: model/outputs/<name>/lora/ (adapter + tokenizer) and train_info.json.
+"""
+import argparse, json, os, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import common  # noqa: E402
+
+END = "<|im_end|>\n"  # Qwen chat turn end; Ollama stops on <|im_end|>
+
+
+def args():
+    cfg = common.read_config()
+    ap = argparse.ArgumentParser(description="LoRA fine-tune (GPU)")
+    ap.add_argument("--base", default=cfg["base_model"])
+    ap.add_argument("--name", default=cfg["output_name"])
+    ap.add_argument("--data", default=common.DATA_OUT, help="folder with train.jsonl / val.jsonl")
+    ap.add_argument("--epochs", type=float, default=cfg["epochs"])
+    ap.add_argument("--lr", type=float, default=cfg["learning_rate"])
+    ap.add_argument("--max-steps", type=int, default=-1, help="stop after N steps (quick test)")
+    ap.add_argument("--no-unsloth", action="store_true", help="use plain transformers + peft")
+    a = ap.parse_args()
+    a.cfg = cfg
+    return a
+
+
+def load_model(a):
+    """(model with LoRA attached, tokenizer, engine name)"""
+    cfg = a.cfg
+    if not a.no_unsloth:
+        try:
+            from unsloth import FastLanguageModel  # must be imported before transformers
+            model, tok = FastLanguageModel.from_pretrained(model_name=a.base, max_seq_length=cfg["max_seq_len"],
+                                                           load_in_4bit=cfg["load_in_4bit"], dtype=None)
+            model = FastLanguageModel.get_peft_model(
+                model, r=cfg["lora_r"], lora_alpha=cfg["lora_alpha"], lora_dropout=cfg["lora_dropout"],
+                target_modules=cfg["lora_targets"], use_gradient_checkpointing="unsloth", random_state=cfg["seed"])
+            return model, tok, "unsloth"
+        except ImportError:
+            print("Unsloth not installed: using transformers + peft")
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+    dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+    kw = {"torch_dtype": dtype, "device_map": "auto"}
+    if cfg["load_in_4bit"]:
+        from transformers import BitsAndBytesConfig
+        kw["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                                       bnb_4bit_compute_dtype=dtype)
+    tok = AutoTokenizer.from_pretrained(a.base)
+    model = AutoModelForCausalLM.from_pretrained(a.base, **kw)
+    if cfg["load_in_4bit"]:
+        model = prepare_model_for_kbit_training(model)
+    else:
+        model.gradient_checkpointing_enable()
+        model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(r=cfg["lora_r"], lora_alpha=cfg["lora_alpha"],
+                                             lora_dropout=cfg["lora_dropout"], target_modules=cfg["lora_targets"],
+                                             task_type="CAUSAL_LM"))
+    for p in model.parameters():  # fp16 mixed precision needs fp32 trainable weights
+        if p.requires_grad:
+            p.data = p.data.float()
+    model.print_trainable_parameters()
+    return model, tok, "transformers+peft"
+
+
+def encode(tok, row, max_len):
+    """input_ids + labels; labels = -100 (ignored) everywhere except the assistant reply."""
+    msgs = row["messages"]
+    prompt = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True, enable_thinking=False)
+    p_ids = tok(prompt, add_special_tokens=False)["input_ids"]
+    a_ids = tok(msgs[-1]["content"] + END, add_special_tokens=False)["input_ids"]
+    if len(p_ids) + len(a_ids) > max_len:
+        return None
+    return {"input_ids": p_ids + a_ids, "labels": [-100] * len(p_ids) + a_ids}
+
+
+def check_template(tok, row):
+    """Our prompt + reply must equal the template's own rendering of the whole chat (same tokens as inference)."""
+    msgs = row["messages"]
+    ours = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True,
+                                   enable_thinking=False) + msgs[-1]["content"] + END
+    theirs = tok.apply_chat_template(msgs, tokenize=False, enable_thinking=False)
+    if ours.strip() != theirs.strip():
+        print("NOTE: chat template renders the reply differently from the generation prompt.\n--- ours\n%s\n--- template\n%s"
+              % (ours[-300:], theirs[-300:]))
+
+
+def collate(pad_id):
+    import torch
+
+    def fn(batch):
+        n = max(len(b["input_ids"]) for b in batch)
+        ids = [b["input_ids"] + [pad_id] * (n - len(b["input_ids"])) for b in batch]
+        lab = [b["labels"] + [-100] * (n - len(b["labels"])) for b in batch]
+        att = [[1] * len(b["input_ids"]) + [0] * (n - len(b["input_ids"])) for b in batch]
+        return {"input_ids": torch.tensor(ids), "labels": torch.tensor(lab), "attention_mask": torch.tensor(att)}
+    return fn
+
+
+def training_args(a, out, n_val, bf16):
+    import inspect
+    from transformers import TrainingArguments
+    cfg = a.cfg
+    kw = dict(output_dir=os.path.join(out, "checkpoints"), per_device_train_batch_size=cfg["batch_size"],
+              per_device_eval_batch_size=cfg["batch_size"], gradient_accumulation_steps=cfg["grad_accum"],
+              num_train_epochs=a.epochs, max_steps=a.max_steps, learning_rate=a.lr, lr_scheduler_type="cosine",
+              warmup_ratio=cfg["warmup_ratio"], logging_steps=10, save_strategy="epoch", save_total_limit=1,
+              bf16=bf16, fp16=not bf16, seed=cfg["seed"], report_to="none", remove_unused_columns=False,
+              group_by_length=True)
+    # the argument was renamed in transformers 4.41 (evaluation_strategy -> eval_strategy)
+    key = "eval_strategy" if "eval_strategy" in inspect.signature(TrainingArguments).parameters else "evaluation_strategy"
+    kw[key] = "epoch" if n_val else "no"
+    return TrainingArguments(**kw)
+
+
+def sample_replies(model, tok, val):
+    """One reply per skill after training: a quick look that it answers in the right shape."""
+    import torch
+    seen = set()
+    model.eval()
+    for row in val:
+        if row["skill"] in seen:
+            continue
+        seen.add(row["skill"])
+        prompt = tok.apply_chat_template(row["messages"][:-1], tokenize=False, add_generation_prompt=True,
+                                         enable_thinking=False)
+        ids = tok(prompt, return_tensors="pt", add_special_tokens=False).to(model.device)
+        with torch.no_grad():
+            out = model.generate(**ids, max_new_tokens=150, do_sample=False)
+        reply = tok.decode(out[0][ids["input_ids"].shape[1]:], skip_special_tokens=True)
+        print("\n[%s] %s\n  want: %s\n  got:  %s" % (row["skill"], row["messages"][1]["content"][-120:].replace("\n", " | "),
+                                                    row["messages"][2]["content"][:200], reply.strip()[:200]))
+
+
+def main():
+    a = args()
+    out = os.path.join(common.OUTPUTS, a.name)
+    os.makedirs(out, exist_ok=True)
+    train_rows = common.read_jsonl(os.path.join(a.data, "train.jsonl"))
+    val_rows = common.read_jsonl(os.path.join(a.data, "val.jsonl"))
+    print("data: %d train, %d val" % (len(train_rows), len(val_rows)))
+
+    model, tok, engine = load_model(a)
+    import torch
+    from transformers import Trainer
+    if tok.pad_token_id is None:
+        tok.pad_token = tok.eos_token
+    check_template(tok, train_rows[0])
+    max_len = a.cfg["max_seq_len"]
+    train = [e for e in (encode(tok, r, max_len) for r in train_rows) if e]
+    val = [e for e in (encode(tok, r, max_len) for r in val_rows) if e]
+    dropped = len(train_rows) - len(train)
+    if dropped:
+        print("dropped %d training examples longer than max_seq_len=%d" % (dropped, max_len))
+
+    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+    trainer = Trainer(model=model, args=training_args(a, out, len(val), bf16), train_dataset=train,
+                      eval_dataset=val or None, data_collator=collate(tok.pad_token_id))
+    t0 = time.time()
+    result = trainer.train()
+    minutes = (time.time() - t0) / 60
+
+    lora = os.path.join(out, "lora")
+    model.save_pretrained(lora)
+    tok.save_pretrained(lora)
+    metrics = trainer.evaluate() if val else {}
+    info = {"name": a.name, "base_model": a.base, "engine": engine, "train_examples": len(train),
+            "val_examples": len(val), "dropped_too_long": dropped, "minutes": round(minutes, 1),
+            "train_loss": round(result.training_loss, 4), "eval_loss": metrics.get("eval_loss"),
+            "skills": {s: sum(1 for r in train_rows if r["skill"] == s) for s in common.SKILLS},
+            "config": dict(a.cfg, epochs=a.epochs, learning_rate=a.lr, max_steps=a.max_steps),
+            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none"}
+    with open(os.path.join(out, "train_info.json"), "w") as f:
+        json.dump(info, f, indent=1)
+    print("\nSaved LoRA adapter to %s (%.1f min, train loss %.3f, eval loss %s)"
+          % (lora, minutes, result.training_loss, metrics.get("eval_loss")))
+    if engine == "unsloth":
+        from unsloth import FastLanguageModel
+        FastLanguageModel.for_inference(model)
+    sample_replies(model, tok, val_rows)
+    print("\nNext: bash model/export/to_gguf.sh %s" % a.name)
+
+
+if __name__ == "__main__":
+    main()

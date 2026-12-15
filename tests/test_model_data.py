@@ -1,0 +1,191 @@
+"""Fine-tune dataset builder (model/data/build_dataset.py): offline, no Ollama, no packages."""
+import json, os, shutil, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "model", "data"))
+sys.path.insert(0, os.path.join(ROOT, "pi-server"))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import build_dataset as bd  # noqa: E402
+import calc  # noqa: E402
+
+# Skills whose app prompt may not exist yet get a stand-in, so their generators are still tested.
+STAND_IN = {"understand": "TEST UNDERSTAND PROMPT", "books": "TEST BOOKS PROMPT"}
+
+
+def read(path):
+    with open(path, encoding="utf8") as f:
+        return [json.loads(line) for line in f]
+
+
+class BuildTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        prompts = {k: v for k, v in STAND_IN.items() if not bd.common.system_prompts().get(k)}
+        cls.counts = bd.build(out_dir=os.path.join(cls.tmp, "a"), scale=0.15, prompts=prompts, use_logs=False,
+                              log=lambda *a: None)
+        bd.build(out_dir=os.path.join(cls.tmp, "b"), scale=0.15, prompts=prompts, use_logs=False, log=lambda *a: None)
+        cls.train = read(os.path.join(cls.tmp, "a", "train.jsonl"))
+        cls.val = read(os.path.join(cls.tmp, "a", "val.jsonl"))
+        cls.rows = cls.train + cls.val
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def of(self, skill):
+        rows = [r for r in self.rows if r["skill"] == skill]
+        self.assertTrue(rows, skill + ": no examples")
+        return rows
+
+    def test_every_skill_built(self):
+        self.assertEqual(sorted(self.counts), sorted(bd.common.SKILLS))
+        for skill, (tr, va) in self.counts.items():
+            self.assertGreater(tr, 0, skill)
+            self.assertGreater(va, 0, skill)
+
+    def test_chat_format(self):
+        for r in self.rows:
+            roles = [m["role"] for m in r["messages"]]
+            self.assertEqual(roles, ["system", "user", "assistant"], r["id"])
+            self.assertTrue(all(isinstance(m["content"], str) and m["content"] for m in r["messages"]), r["id"])
+            self.assertIn(r["skill"], bd.common.SKILLS)
+
+    def test_app_prompts_used_exactly(self):
+        prompts = dict(bd.common.system_prompts(), **STAND_IN)
+        real = bd.common.system_prompts()
+        for r in self.rows:
+            want = real.get(r["skill"]) or prompts[r["skill"]]
+            self.assertEqual(r["messages"][0]["content"], want, r["id"])
+        self.assertEqual(real["formula"], calc.WORD_PROBLEM_PROMPT)
+
+    def test_formula_expressions_evaluate(self):
+        for r in self.of("formula"):
+            d = json.loads(r["messages"][2]["content"])
+            if not d["expression"]:
+                continue  # "not a calculation"
+            self.assertEqual(set(d), {"formula", "expression", "unit", "answer_is"})
+            v = calc.evaluate(d["expression"])
+            self.assertAlmostEqual(v, r["meta"]["value"], places=6, msg=d["expression"])
+            # the app accepts it and shows the exact number
+            self.assertIsNotNone(calc.word_problem_answer(r["messages"][2]["content"]), d["expression"])
+
+    def test_books_actions_and_numbers(self):
+        for r in self.of("books"):
+            d = json.loads(r["messages"][2]["content"])
+            self.assertIn(d["action"], bd.ACTIONS)
+            user = r["messages"][1]["content"]
+            allowed = user.split("Allowed actions: ")[1].split("\n")[0].split(", ")
+            self.assertIn(d["action"], allowed, user)
+            said = user.split("Said: ", 1)[1].replace(",", "")
+            for k in ("qty", "rate", "amount", "buy_price", "sell_price", "stock", "low_alert"):
+                if k in d:  # copied from the sentence, never computed
+                    self.assertIn(bd.n2s(d[k]), said, (k, said))
+            for p in d.get("perms", []):
+                self.assertIn(p, bd.PERMS)
+            if d["action"] not in ("unclear",):  # every example is an action the app itself accepts
+                import books
+                books._clean(dict(d))
+            if d["action"] == "unclear":
+                self.assertTrue(d["question"].endswith("?"))
+
+    def test_books_data_matches_the_app(self):
+        import books
+        self.assertEqual(bd.ACTIONS, books.MODEL_ACTIONS)
+        self.assertEqual(set(bd.PERMS), set(books.PERMS))
+        replies = [json.loads(r["messages"][2]["content"]) for r in self.of("books")]
+        for kind in ("transfer", "report", "sale", "purchase", "unclear"):
+            self.assertTrue(any(d["action"] == kind for d in replies), kind)
+        self.assertTrue(any(d.get("back") for d in replies))
+        for d in replies:
+            self.assertLessEqual(set(d), set(books.PARSE_SCHEMA["properties"]), d)  # the app lets the model write it
+        # the sentences the app is tested with are never trained on
+        from test_usecases import ODD
+        said = {r["messages"][1]["content"].split("Said: ", 1)[1].lower() for r in self.of("books")}
+        self.assertFalse(said & {x[0].lower() for x in ODD})
+
+    def test_understand_shape(self):
+        for r in self.of("understand"):
+            d = json.loads(r["messages"][2]["content"])
+            self.assertEqual(set(d), {"task", "queries", "use", "answer", "fresh"})
+            self.assertIn(d["use"], ("web", "calc", "docs", "chat"))
+            self.assertIn(d["answer"], ("number", "list", "explanation", "yes_no"))
+            self.assertIsInstance(d["fresh"], bool)
+            self.assertLessEqual(len(d["queries"]), 2)
+            if d["use"] == "web":
+                self.assertTrue(d["queries"])
+            self.assertTrue(r["messages"][1]["content"].startswith("Today: "))
+
+    def test_honest_refusals_and_citations(self):
+        rows = self.of("honest")
+        self.assertTrue(any(r["messages"][2]["content"] == bd.NOT_FOUND for r in rows))
+        for r in rows:
+            self.assertIn("CONTEXT:\n[1] (", r["messages"][1]["content"])
+            if r["meta"]["answerable"]:
+                self.assertRegex(r["messages"][2]["content"], r"\[\d\]")
+
+    def test_eval_questions_not_in_train(self):
+        # tests/eval questions are only for scoring unless --evals-in-train
+        self.assertFalse(any(r["meta"].get("eval_set") for r in self.train))
+        self.assertTrue(any(r["meta"].get("eval_set") for r in self.val))
+
+    def test_deterministic(self):
+        for name in ("train.jsonl", "val.jsonl"):
+            with open(os.path.join(self.tmp, "a", name), "rb") as a, open(os.path.join(self.tmp, "b", name), "rb") as b:
+                self.assertEqual(a.read(), b.read(), name)
+
+    def test_no_train_val_overlap(self):
+        key = lambda r: (r["skill"], r["messages"][1]["content"])  # noqa: E731
+        self.assertFalse({key(r) for r in self.train} & {key(r) for r in self.val})
+
+
+class ScoreTest(unittest.TestCase):
+    """eval/compare.py: the reference reply scores 1, a wrong one 0."""
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.join(ROOT, "model", "eval"))
+        import compare
+        cls.cmp = compare
+        cls.tmp = tempfile.mkdtemp()
+        bd.build(out_dir=cls.tmp, scale=0.05, prompts=STAND_IN, use_logs=False, log=lambda *a: None)
+        cls.rows = read(os.path.join(cls.tmp, "val.jsonl")) + read(os.path.join(cls.tmp, "train.jsonl"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp)
+
+    def test_reference_scores_full(self):
+        for r in self.rows:
+            if r["skill"] == "honest" and r["meta"].get("facts"):
+                continue  # reference sentence for eval-set questions need not hold every fact word
+            self.assertEqual(self.cmp.score(r, r["messages"][2]["content"], calc), 1, r["id"])
+
+    def test_wrong_replies_score_zero(self):
+        for r in self.rows:
+            wrong = "I don't find that in your documents." if r["meta"].get("answerable") else "It is 42 [1]."
+            if r["skill"] in ("formula", "books", "understand"):
+                wrong = '{"action": "nope", "expression": "1 + 1", "use": "nope"}'
+                if r["skill"] == "formula" and r["meta"]["value"] == 2:
+                    continue
+            self.assertEqual(self.cmp.score(r, wrong, calc), 0, r["id"])
+
+    def test_books_number_text_equals_number(self):
+        ref = {"skill": "books", "messages": [{}, {}, {"content": '{"action": "payment", "party": "Ramesh", '
+                                                                  '"direction": "received", "amount": 2000}'}]}
+        self.assertEqual(self.cmp.score_books(ref, '{"action":"payment","party":"ramesh","direction":"received",'
+                                                   '"amount":"2,000","mode":null}'), 1)
+        self.assertEqual(self.cmp.score_books(ref, '{"action":"payment","party":"Ramesh","direction":"paid",'
+                                                   '"amount":2000}'), 0)
+
+
+class ConfigTest(unittest.TestCase):
+    def test_config_reads(self):
+        cfg = bd.common.read_config()
+        self.assertEqual(cfg["base_model"], "Qwen/Qwen3-1.7B")
+        self.assertIsInstance(cfg["lora_r"], int)
+        self.assertIsInstance(cfg["learning_rate"], float)
+        self.assertIn("q_proj", cfg["lora_targets"])
+
+
+if __name__ == "__main__":
+    unittest.main()

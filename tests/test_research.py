@@ -131,7 +131,7 @@ class FactCheckTest(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *a): pass
         seen = []
-        with mock.patch.object(server, "with_think_fallback", lambda body: seen.append(body) or R()):
+        with mock.patch.object(server.checks, "with_think_fallback", lambda body: seen.append(body) or R()):
             r = server.council_review(a, [{"role": "user", "content": "CONTEXT: [1] price 1,251.60"}], "m")
         self.assertEqual((r["verdict"], r["checked"], r["issues"]), ("issues", 2, ["It is 27.8% below the 52-week high."]))
         # same conversation: the answer's prompt first (cached by Ollama), then the answer, then the claim
