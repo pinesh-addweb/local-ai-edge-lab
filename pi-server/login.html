@@ -34,7 +34,7 @@ button:disabled{opacity:.6;cursor:default}
     <label for="u" id="ul">Username</label>
     <input id="u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="32">
     <small class="help" id="uhelp" hidden>3–32 characters: letters, numbers, dot, dash or underscore.</small>
-    <div id="tmp" hidden><label for="old">Temporary password (from the owner)</label>
+    <div id="tmp" hidden><label for="old" id="oldl">Temporary password (from the owner)</label>
     <input id="old" type="password" autocomplete="off" maxlength="200"></div>
     <label for="p" id="pl">Password</label>
     <input id="p" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200">
@@ -56,20 +56,21 @@ let mode = 'login', me = {}, temp = '';  // temp: the temporary password just ty
 function show(m) {  // login, signup, or own: the first login with a temporary password from the owner
   mode = m;
   const up = m === 'signup', own = m === 'own';
-  $('h').textContent = own ? 'Choose your own password' : up ? (me.first ? 'Create the owner account' : 'Create an account') : 'Log in';
-  $('sub').textContent = own ? 'Welcome, ' + me.user + '. Replace the temporary password with one that only you know.' : up && me.first
-    ? 'This first account owns the server: it alone can use Plan my day, notes and Connections.'
-    : 'Your chats are saved to your account on this server.';
+  $('h').textContent = own ? (me.temp ? 'Choose your own password' : 'Change password') : up ? (me.first ? 'Create the owner account' : 'Create an account') : 'Log in';
+  $('sub').textContent = own ? me.temp ? 'Welcome, ' + me.user + '. Replace the temporary password with one that only you know.' : 'Choose a new password for ' + me.user + '.' : up && me.first
+    ? 'This first account owns the server' + (me.ai ? ': it alone can use Plan my day, notes and Connections.' : ' and decides what others may do.')
+    : (me.ai ? 'Your chats are saved to your account on this server.' : 'Your books are on this server only.');
   $('go').textContent = own ? 'Save and continue' : up ? 'Create account' : 'Log in';
   $('u').hidden = $('ul').hidden = own;
   $('tmp').hidden = !own || !!temp;
   $('pl').textContent = own ? 'New password' : 'Password';
   $('uhelp').hidden = !up;
   $('again').hidden = $('phelp').hidden = !(up || own);
+  $('oldl').textContent = me.temp ? 'Temporary password (from the owner)' : 'Current password';
   $('p').autocomplete = up || own ? 'new-password' : 'current-password';
   $('p').value = $('p2').value = '';
   $('err').textContent = '';
-  $('sw').innerHTML = me.first ? '' : own ? '<a id="to">Log out</a>' : up ? 'Have an account? <a id="to">Log in</a>'
+  $('sw').innerHTML = me.first ? '' : own ? me.temp ? '<a id="to">Log out</a>' : '<a href="/">Back</a>' : up ? 'Have an account? <a id="to">Log in</a>'
     : me.signup ? 'New here? <a id="to">Create an account</a>' : 'New accounts are made by the owner of this server.';
   const to = $('to'); if (to) to.onclick = async () => { if (own) { await post('logout', {}); location.reload(); } else show(up ? 'login' : 'signup'); };
   $(own ? (temp ? 'p' : 'old') : 'u').focus();
@@ -98,8 +99,9 @@ $('f').onsubmit = async e => {
 
 fetch('/api/me').then(r => r.json()).then(j => {
   me = j;
-  if (j.user && !j.temp) return location.replace('/');
-  show(j.temp ? 'own' : j.first ? 'signup' : 'login');
+  const change = j.user && location.hash === '#password';
+  if (j.user && !j.temp && !change) return location.replace('/');
+  show(j.temp || change ? 'own' : j.first ? 'signup' : 'login');
 }).catch(() => show('login'));
 }
 </script>

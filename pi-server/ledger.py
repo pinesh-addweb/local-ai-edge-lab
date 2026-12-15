@@ -7,7 +7,7 @@ Nothing here is stored. The postings are worked out from the entries, so they ca
 Stock is kept at its moving average cost: a purchase changes the average, a sale takes goods out at the average of that day.
 Cancelled entries and their reverse entries are left out of both sides.
 """
-import datetime, math
+import datetime, math, os, threading
 
 LIVE = "COALESCE(t.cancelled, 0) = 0 AND t.cancels IS NULL"
 GROUPS = {  # group of an own account → (heading in the balance sheet or profit and loss, does it grow with debits)
@@ -15,11 +15,13 @@ GROUPS = {  # group of an own account → (heading in the balance sheet or profi
 BUILT_IN = {"cash": "Cash", "bank": "Bank", "owner": "Owner's money"}
 
 
-def r2(x):
+def r2(x, _floor=math.floor):
     """Rounded to paise the way people do it: 1.005 → 1.01 (round() gives 1.0, because 1.005 is stored as 1.00499…)."""
     x = float(x)
-    n = math.floor(abs(x) * 100 + 0.5 + 1e-6) / 100
-    return -n if x < 0 and n else n
+    if x >= 0:
+        return _floor(x * 100 + 0.500001) / 100
+    n = _floor(-x * 100 + 0.500001) / 100
+    return -n if n else n
 
 
 def times(a, b):
@@ -31,16 +33,16 @@ def percent(amount, rate):
 
 
 # ── stock at moving average cost ─────────────────────────────────────────────────────────────────────────────
-def stock_moves(con, to="9999"):
+def stock_moves(con, to="9999", item=None):
     """Every movement of goods up to a date, oldest first → ([{date, item, table, id, qty, worth, paid, opening}], {item: [qty, worth]}).
     worth: how much the stock account changes. paid: quantity × rate, for goods that came with a price. They differ when
     goods were sold before they were bought, or go back at another price than the average: that difference is cost of goods sold."""
-    ev = []
-    for i, d, item, qty, rate, kind in con.execute("SELECT id, date, item_id, qty, rate, kind FROM adjustments WHERE date <= ?", (to,)):
+    ev, only, args = [], "" if item is None else " AND item_id = ?", (to,) if item is None else (to, item)
+    for i, d, item, qty, rate, kind in con.execute(f"SELECT id, date, item_id, qty, rate, kind FROM adjustments WHERE date <= ?{only}", args):
         ev.append((d, 0 if kind == "opening" else 5, i, "adjustments", item, qty, rate))
-    for i, d, item, qty, rate in con.execute(f"SELECT id, date, item_id, qty, rate FROM purchases t WHERE {LIVE} AND date <= ?", (to,)):
+    for i, d, item, qty, rate in con.execute(f"SELECT id, date, item_id, qty, rate FROM purchases t WHERE {LIVE} AND date <= ?{only}", args):
         ev.append((d, 1 if qty > 0 else 4, i, "purchases", item, qty, rate))
-    for i, d, item, qty in con.execute(f"SELECT id, date, item_id, qty FROM sales t WHERE {LIVE} AND date <= ?", (to,)):
+    for i, d, item, qty in con.execute(f"SELECT id, date, item_id, qty FROM sales t WHERE {LIVE} AND date <= ?{only}", args):
         ev.append((d, 3 if qty > 0 else 2, i, "sales", item, -qty, None))
     ev.sort(key=lambda e: e[:3])
     last = {r[0]: r[1] or 0 for r in con.execute("SELECT id, buy_price FROM items")}  # the cost to use before anything was bought
@@ -66,13 +68,51 @@ def stock_moves(con, to="9999"):
 
 
 # ── every entry as debits and credits ────────────────────────────────────────────────────────────────────────
+_kept, _one = {}, threading.Lock()  # the lines of the books as they are now; one copy, replaced when anything changes
+
+
+def _version(con):
+    """Changes with every saved change: each one writes a line in the activity log. The file itself counts too (a restored backup)."""
+    path = con.execute("PRAGMA database_list").fetchone()[2]
+    return (path, os.stat(path).st_ino if path else 0) + tuple(
+        con.execute(f"SELECT COALESCE(MAX(id), 0) FROM {t}").fetchone()[0]
+        for t in ("audit", "sales", "purchases", "payments", "expenses", "transfers", "adjustments", "items", "parties", "own_accounts"))
+
+
+def _all(con):
+    """(every posting, what is in stock) of the whole books. Worked out once, then kept until something changes."""
+    if con.in_transaction or not con.execute("PRAGMA database_list").fetchone()[2]:
+        return _work_out(con)  # in the middle of a change: nothing to keep
+    with _one:  # two people opening a report together: worked out once
+        con.execute("BEGIN")  # the version and the entries are read from the same moment
+        try:
+            at = _version(con)
+            if _kept.get("at") != at:
+                _kept.clear()
+                _kept.update(at=at, lines=_work_out(con))
+            return _kept["lines"]
+        finally:
+            con.rollback()
+
+
 def postings(con, to="9999"):
+    """Every entry up to a day as debits and credits (see _work_out). Read it, never change it."""
+    lines = _all(con)[0]
+    return lines if to == "9999" else [p for p in lines if p[0] <= to]
+
+
+def in_stock(con):
+    """Item id → [quantity, worth] now."""
+    return _all(con)[1]
+
+
+def _work_out(con, to="9999"):
     """→ [(date, table, entry id, account key, amount)], amount + = debit, − = credit; every entry adds up to 0.
     Account keys: "cash", "bank", "owner", "stock", "sales", "cost", "stock_gap", "gst_out", "gst_in", ("party", id),
     ("expense", name), ("own", id)."""
     out = []
     add = lambda d, t, i, *lines: out.extend((d, t, i, acc, r2(x)) for acc, x in lines if abs(x) >= 0.005)  # noqa: E731
-    moves, _ = stock_moves(con, to)
+    moves, have = stock_moves(con, to)
     cost = {(m["table"], m["id"]): m for m in moves}
     for m in moves:
         if m["opening"]:
@@ -101,7 +141,7 @@ def postings(con, to="9999"):
     key = lambda n: n if n in BUILT_IN else ("own", own[n.lower()])  # noqa: E731
     for i, d, src, dst, amount in con.execute(f"SELECT id, date, src, dst, amount FROM transfers t WHERE {LIVE} AND date <= ?", (to,)):
         add(d, "transfers", i, (key(dst), amount), (key(src), -amount))
-    return out
+    return out, have
 
 
 def totals(posted, frm="", to="9999"):
@@ -178,9 +218,10 @@ WHAT = {"sales": "Sale", "purchases": "Purchase", "payments": "Payment", "expens
 def ledger(con, acc, frm, to):
     """One account: (opening balance, [[date, what, the other side, in (debit), out (credit), balance]], closing balance)."""
     known, posted = names(con), postings(con, to)
-    by = {}
+    by = {(d, t, i): [] for d, t, i, k, x in posted if k == acc}
     for d, t, i, k, x in posted:
-        by.setdefault((d, t, i), []).append((k, x))
+        if (d, t, i) in by:
+            by[(d, t, i)].append((k, x))
     who = {(t, r[0]): known[("party", r[1])] for t in ("sales", "purchases", "payments") for r in con.execute(f"SELECT id, party_id FROM {t}")}
     start, rows = 0.0, []
     for (d, t, i), lines in sorted(by.items(), key=lambda e: (e[0][0], list(WHAT).index(e[0][1]), e[0][2])):
@@ -202,11 +243,9 @@ def ledger(con, acc, frm, to):
 
 def item_ledger(con, item_id, frm, to):
     """Goods in and out of one item, with what is left."""
-    moves, _ = stock_moves(con, to)
+    moves, _ = stock_moves(con, to, item_id)
     start, rows = 0.0, []
     for m in moves:
-        if m["item"] != item_id:
-            continue
         if m["date"] < frm:
             start += m["qty"]
             continue

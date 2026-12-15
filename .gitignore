@@ -15,6 +15,10 @@ home-server/.env
 home-server/data/
 home-server/media/
 
+# The accounting server's data, backups and settings (./books install)
+/deploy/data/
+/deploy/backups/
+
 # Your own documents: only the examples are committed
 /docs/*
 !/docs/examples/

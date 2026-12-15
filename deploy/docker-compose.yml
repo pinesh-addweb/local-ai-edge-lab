@@ -1,0 +1,54 @@
+# The accounting server. Don't start it by hand: ./books does it (./books help).
+name: ${NAME:-ai-edge-books}
+services:
+  books:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    image: ${NAME:-ai-edge-books}:latest
+    restart: unless-stopped
+    init: true                          # stops at once when asked
+    user: "${RUN_AS:-1000:1000}"        # the files stay yours
+    read_only: true                     # only the data and backup folders can be written
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BOOKS_MEM:-512m}
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ${BACKUPS:-./backups}:/backups
+    environment:
+      - TZ=${TZ:-Asia/Kolkata}
+      - ALLOWED_HOSTS=${ADDRESS:-localhost}
+      - SIGNUP=0                        # the owner makes the accounts (Team)
+      - AI=${AI:-0}
+      - OLLAMA_URL=http://ollama:11434
+      - MODEL=${MODEL:-qwen3:1.7b}
+      - UNDERSTAND_LOG=0
+    logging: {options: {max-size: "5m", max-file: "3"}}
+
+  # the only door: HTTPS with a certificate it gets and renews by itself
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [books]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 256m
+    ports: ["${HTTP_PORT:-127.0.0.1:8090}:80", "${HTTPS_PORT:-127.0.0.1:8453}:443"]
+    environment: ["SITE=${SITE:-:80}"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    logging: {options: {max-size: "5m", max-file: "3"}}
+
+  # the AI chat, only after: ./books ai on
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    environment: [OLLAMA_MAX_LOADED_MODELS=1, OLLAMA_NUM_PARALLEL=1, OLLAMA_KEEP_ALIVE=10m, OLLAMA_CONTEXT_LENGTH=4096]
+    mem_limit: ${AI_MEM:-4g}
+    volumes: ["models:/root/.ollama"]
+
+volumes:
+  certificates:
+  models:

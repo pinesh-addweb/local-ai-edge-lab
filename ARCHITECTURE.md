@@ -102,6 +102,15 @@ Flat files in `pi-server/` (no sub-folders, so `make index` and the scripts keep
 - **Safe by design:** every change is in an audit log (who, when, before/after); entries are corrected by a
   reverse entry, not deleted; the superadmin reads the log under Team → Activity.
 
+## 4b. On a server (`./books`, `deploy/`)
+
+Two small containers: **books** (`AI=0`: no chat page, no model; read-only, no rights, only `/data` and `/backups` can be written) and
+**web** (Caddy: HTTPS, compression, the only open door). `./books ai on` adds Ollama.
+- The owner's account is made before the door opens (`owner.py`), and sign-up is closed: nobody else can take the first account.
+- `backup.py` copies the books while people work, checks every copy, and checks an archive completely before it replaces anything.
+- Reports: the ledger lines are worked out once and kept until something changes; after each save that happens in the background.
+  With 40,000 entries a report takes 0.04-0.3 s instead of 1-1.5 s (2011 laptop), and the memory use is about 90 MB.
+
 ## 5. Our own model (`model/`)
 
 One small fine-tuned model (Qwen3-1.7B or 0.6B + LoRA) trained on exactly the app's jobs: the understand

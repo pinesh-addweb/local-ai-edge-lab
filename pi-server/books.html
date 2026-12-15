@@ -20,6 +20,8 @@ nav a[aria-current]{background:var(--sel);color:var(--blue)}
 nav a[aria-current] .ico{color:inherit}
 .chat{margin-top:auto}
 .who{font-size:11.5px;color:var(--mute);padding:6px 8px 0}
+a.pw,nav a.pw{display:inline-block;min-height:0;padding:4px 0;font-weight:400;color:var(--blue);text-decoration:none}
+a.pw.phone{display:none}
 .col{display:flex;flex-direction:column;height:100dvh}
 .top{border-bottom:1px solid var(--rule);padding:8px 24px}
 .bar{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto}
@@ -152,6 +154,7 @@ dialog::backdrop{background:rgba(0,0,0,.22)}
  body{display:flex;flex-direction:column-reverse}
  nav{flex-direction:row;justify-content:space-around;gap:0;padding:3px 4px max(3px,env(safe-area-inset-bottom));border:0;border-top:1px solid var(--rule)}
  nav .mark,.who{display:none}
+ a.pw.phone{display:inline-block;margin-top:18px;font-size:13px}
  nav a{flex:1;flex-direction:column;justify-content:center;gap:2px;min-height:46px;padding:0 2px;font-size:10.5px}
  nav a .ico{width:18px;height:18px}
  nav a[aria-current]{background:none}
@@ -202,8 +205,9 @@ const $ = id => document.getElementById(id);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const PATHS = {home: 'M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z', entries: 'M7 4h12v16H7a2 2 0 01-2-2V6a2 2 0 012-2zM9 9h6M9 13h6',
   stock: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', people: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20c0-3.5 2.500-6 6-6s6 2.500 6 6M16 4.500a3.500 3.500 0 010 6M18 14.500c2 .8 3 2.800 3 5.500',
-  reports: 'M5 20V11M12 20V4M19 20v-6', team: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', chat: 'M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-5 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z',
+  out: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h9', reports: 'M5 20V11M12 20V4M19 20v-6', team: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4', chat: 'M5 5h14a1 1 0 011 1v9a1 1 0 01-1 1h-7l-5 4v-4H5a1 1 0 01-1-1V6a1 1 0 011-1z',
   sale: 'M6 18L18 6M9 6h9v9', purchase: 'M18 6L6 18M15 18H6V9', payment: 'M3 7h18v10H3zM12 14.500a2.500 2.500 0 100-5 2.500 2.500 0 000 5', expense: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6', transfer: 'M4 8h15l-4-4M20 16H5l4 4', x: 'M5 5l14 14M19 5L5 19'};
+const EXIT = () => S.ai ? `<a class="chat" href="/">${icon('chat')}Chat</a>` : `<a class="chat" id="out" href="/login">${icon('out')}Log out</a>`;  // books only: no chat page
 const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[n]}"/></svg>`;
 const rs = n => (n < 0 ? '−' : '') + '₹' + Math.abs(n || 0).toLocaleString('en-IN', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
 const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
@@ -668,6 +672,7 @@ async function draw() {
   let html, after; relist = null;
   try { [html, after] = await DRAW[view](); } catch (x) { html = empty('Could not load this page', esc(offline(x))); }
   if (my !== shown) return;
+  if (view === 'home' && !S.ai) html += '<a class="pw phone" href="/login#password">Change password</a>';  // on a phone there is no side menu
   $('page').innerHTML = html; $('page').className = 'page ' + view;
   on('[data-add]', b => FORMS[b.dataset.add]());
   on('[data-file]', b => { const [k, t] = b.dataset.file.split(':'); (k === 'import' ? importer : exporter)(t); });
@@ -680,14 +685,14 @@ function go() {
   if (Q[view] && !keep && view !== 'reports') Q[view] = VIEW0();  // a fresh visit starts without an old search
   keep = false;
   $('nav').innerHTML = '<div class="mark"><i></i>Books</div>' + Object.entries(VIEWS).filter(([, v]) => v[1]()).map(([k, [n]]) => `<a href="#${k}" ${k === view ? 'aria-current="page"' : ''}>${icon(k)}${n}</a>`).join('') +
-    `<a class="chat" href="/">${icon('chat')}Chat</a><div class="who">${S.super ? 'Signed in as owner' : S.role ? 'Signed in as ' + esc(S.role) : ''}</div>`;
+    EXIT() + `<div class="who">${S.super ? 'Signed in as owner' : S.role ? 'Signed in as ' + esc(S.role) : ''}${S.ai ? '' : '<br><a class="pw" href="/login#password">Change password</a>'}</div>`;
   document.querySelector('main').scrollTop = 0;
   return draw();
 }
 async function load() {  // after a change: fresh lists and permissions, same view and scroll position
   try { S = await post('state'); } catch (x) { $('page').innerHTML = empty('Could not load your books', esc(offline(x))); return false; }
   if (!S.perms.length) {
-    $('sayf').closest('.top').hidden = true; $('nav').innerHTML = `<div class="mark"><i></i>Books</div><a class="chat" href="/">${icon('chat')}Chat</a>`;
+    $('sayf').closest('.top').hidden = true; $('nav').innerHTML = `<div class="mark"><i></i>Books</div>` + EXIT();
     $('page').innerHTML = empty('You have no access to the books yet', 'Ask the owner to give you a role.'); return false;
   }
   const bar = $('say');
@@ -696,6 +701,11 @@ async function load() {  // after a change: fresh lists and permissions, same vi
   return true;
 }
 addEventListener('hashchange', go);
+$('nav').addEventListener('click', e => {
+  if (!e.target.closest('#out')) return;
+  e.preventDefault();
+  fetch('/api/logout', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'}).finally(() => location.replace('/login'));
+});
 // Someone else saved something (or you did in the chat): the lists refresh by themselves. Never while a form is open,
 // and only when the books really changed.
 async function watch() {

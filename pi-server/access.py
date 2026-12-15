@@ -30,6 +30,14 @@ def is_local(ip, headers=None):
     return not (headers and any(headers.get(h) for h in PROXY_HEADERS))
 
 
+def client_ip(ip, headers):
+    """Who is asking, for slowing down password guessing: behind a proxy, the address the proxy itself saw (the last one:
+    the ones before it can be made up by the visitor)."""
+    if BEHIND_PROXY and headers.get("X-Forwarded-For"):
+        return headers.get("X-Forwarded-For").split(",")[-1].strip()[:60]
+    return ip
+
+
 def request_host(headers):
     """The address the visitor opened: behind a proxy its X-Forwarded-Host, else the Host header."""
     if BEHIND_PROXY and headers.get("X-Forwarded-Host"):

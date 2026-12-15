@@ -24,3 +24,16 @@ jobs:
         run: python -m compileall -q pi-server scripts tests
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+
+  server:                          # ./books from nothing to a saved sale, the way a shop owner would do it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, update, back up, restore
+        run: |
+          echo "only-for-this-test" | ./books install --address localhost --owner ravi --password-stdin
+          curl -fsSk https://localhost:8453/health
+          ./books backup
+          ./books update --no-pull
+          ./books restore "$(./books backups | grep manual | cut -d' ' -f1)" --yes
+          ./books status

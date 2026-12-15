@@ -1210,16 +1210,28 @@ def _cancel(con, a, user, now):
 
 
 # ── answers: stock and reports ───────────────────────────────────────────────────────────────────────────────
-_worth = {}  # what the stock is worth, for the books as they are now (one entry: it is replaced when anything changes)
-
-
 def stock_worth(con):
     """Item id → what its stock is worth at average cost."""
-    at = (db_path(), today(), con.execute("SELECT MAX(id) FROM audit").fetchone()[0], con.execute("SELECT COUNT(*) FROM items").fetchone()[0])
-    if _worth.get("at") != at:
-        have = {k: v[1] for k, v in ledger.stock_moves(con)[1].items()}
-        _worth.update(at=at, have=have)
-    return _worth["have"]
+    return {k: v[1] for k, v in ledger.in_stock(con).items()}
+
+
+_soon = []
+
+
+def get_ready(wait=1.0):
+    """Works out the reports in the background, so the next one opens at once (server.py calls it after each change)."""
+    def work():
+        try:
+            with db() as con:
+                ledger.in_stock(con)
+        except Exception:
+            pass  # the report itself will say what is wrong
+    while _soon:
+        _soon.pop().cancel()  # many entries in a row: once, after the last one
+    t = threading.Timer(wait, work)
+    t.daemon = True
+    _soon.append(t)
+    t.start()
 
 
 def stock_text(item=None, costs=True):

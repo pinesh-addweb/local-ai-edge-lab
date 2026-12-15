@@ -1,0 +1,5 @@
+# only the program goes into the image: never .env, the data, the models
+*
+!pi-server
+pi-server/__pycache__
+pi-server/*.log

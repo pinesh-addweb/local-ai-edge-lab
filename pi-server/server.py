@@ -28,11 +28,13 @@ PORT = int(os.environ.get("PORT", "8080"))
 from ram import MIN_FREE_MB, ram_need_mb  # noqa: E402  (shared with make fit)
 import access, accounts  # noqa: E402
 import calc  # noqa: E402  (exact maths: interest, EMI, percent, arithmetic, equations; never the model's arithmetic)
-import books, books_io, invoice  # noqa: E402  (shop accounts, roles and permissions; import / export)
+import backup, books, books_io, invoice  # noqa: E402  (shop accounts, roles and permissions; import / export)
 import llm, intent, checks  # noqa: E402  (the one Ollama client; rules for understanding; answer checks)
 from llm import GEN_LOCK, MAX_NUM_CTX, clean_options, mem_available_mb, ollama, ram_check, with_think_fallback  # noqa: E402,F401
 from intent import future_result, is_follow_up, now_note, on_topic, resolve_follow_up, search_topic, small_talk  # noqa: E402,F401
 from checks import check_numbers, claims, council_model, council_review  # noqa: E402,F401
+AI = os.environ.get("AI", "1") == "1"  # 0 = only the books (a small server): no chat page, no model, nothing goes to the internet
+AI_PATHS = ("/ask", "/api/chat", "/api/tags", "/api/warm", "/api/settings")
 MAX_HISTORY = int(os.environ.get("MAX_HISTORY", "6"))         # chat messages sent per request
 CHAT_MAX_TOKENS = int(os.environ.get("CHAT_MAX_TOKENS", "400"))
 CHAT_SYSTEM = os.environ.get("CHAT_SYSTEM", "You are a careful, honest assistant. Reply in the same language as the user; "
@@ -58,7 +60,7 @@ TODAY_ALLOW_LAN = os.environ.get("TODAY_ALLOW_LAN") == "1"  # "Today" reads your
 BOOKS_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "books.html")
 CHAT_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chat.html")
 LOGIN_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "login.html")
-OPEN_PATHS = {"/login", "/ui.css", "/api/me", "/api/login", "/api/signup", "/api/logout"}  # usable before signing in
+OPEN_PATHS = {"/login", "/ui.css", "/health", "/favicon.ico", "/api/me", "/api/login", "/api/signup", "/api/logout"}  # usable before signing in
 
 
 LIVE_CARD = re.compile(r"52-week range|\(now, \d\d:\d\d local time\)|European Central Bank reference rate|"
@@ -318,7 +320,7 @@ class H(BaseHTTPRequestHandler):
     def me(self):
         u = self.user
         return {"accounts": accounts.ACCOUNTS, "user": u["name"] if u else None, "admin": bool(u and u.get("admin")),
-                "temp": bool(u and u.get("temp")), "signup": accounts.signup_open(), "first": accounts.ACCOUNTS and not accounts.has_users()}
+                "temp": bool(u and u.get("temp")), "signup": accounts.signup_open(), "first": accounts.ACCOUNTS and not accounts.has_users(), "ai": AI}
 
     def account_api(self, raw):
         """Sign up, log in, log out, password, and the signed-in account's chats."""
@@ -333,7 +335,7 @@ class H(BaseHTTPRequestHandler):
                 if path == "/api/signup":
                     rec = accounts.signup(b.get("username"), b.get("password"))
                 else:
-                    rec = accounts.login(b.get("username"), b.get("password"), self.client_address[0])
+                    rec = accounts.login(b.get("username"), b.get("password"), access.client_ip(self.client_address[0], self.headers))
                     if not rec:
                         return self._err(401, "Wrong username or password.")
                 self.user = rec
@@ -403,6 +405,8 @@ class H(BaseHTTPRequestHandler):
         if self.path.split("?")[0] == "/books":
             with open(BOOKS_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
+        if not AI and self._no_ai():
+            return
         if self.path in ("/", "/index.html"):
             with open(CHAT_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -437,6 +441,8 @@ class H(BaseHTTPRequestHandler):
                 return self._err(403, "Connections can only be changed on this computer.")
             return self._send(200, json.dumps(settings.view()).encode())
         if self.path == "/health":
+            if not self.user and not self.local():  # open, so that Docker can look: it tells nothing else
+                return self._send(200, b'{"ok": true}')
             return self._send(200, json.dumps({"ok": True, "model": MODEL, "free_mb": mem_available_mb()}).encode())
         self.send_error(404)
 
@@ -452,6 +458,8 @@ class H(BaseHTTPRequestHandler):
             return self.login(raw)
         if self.path in ("/api/signup", "/api/login", "/api/logout", "/api/password") or self.path.startswith("/api/chats/"):
             return self.account_api(raw)
+        if not AI and self._no_ai():
+            return
         if self.path == "/ask":
             try:
                 out, code = {"a": ask(json.loads(raw).get("q", ""))}, 200
@@ -476,6 +484,20 @@ class H(BaseHTTPRequestHandler):
         if self.path in ("/api/books/state", "/api/books/view", "/api/books/say", "/api/books/do", "/api/books/import"):
             return self.books_api(raw)
         self.send_error(404)
+
+    def _no_ai(self):
+        """Books only (AI=0): the chat page leads to the books, its addresses do not exist. True = answered."""
+        path = self.path.split("?")[0]
+        if path in ("/", "/index.html"):
+            self.send_response(303)
+            self.send_header("Location", "/books")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+        if path in AI_PATHS or path.startswith(("/api/today", "/api/send")):
+            self._err(404, "The AI chat is switched off on this server.")
+            return True
+        return False
 
     def books_export(self):
         """GET /api/books/export?table=sales&format=xlsx[&from=…&to=…][&template=1] → the file, if this person may have it."""
@@ -522,13 +544,14 @@ class H(BaseHTTPRequestHandler):
         b, said = self._json_body(raw), None
         try:
             if self.path == "/api/books/state":
-                return self._send(200, json.dumps(books.state(self.user), ensure_ascii=False).encode())
+                return self._send(200, json.dumps(dict(books.state(self.user), ai=AI), ensure_ascii=False).encode())
             if self.path == "/api/books/import":
                 try:
                     data = base64.b64decode(str(b.get("data") or ""), validate=True)
                 except (binascii.Error, ValueError):
                     raise ValueError("The file did not arrive in one piece. Try again.")
                 out = books_io.load(str(b.get("table")), str(b.get("name") or "file"), data, self.user, save=b.get("save") is True)
+                books.get_ready()
                 return self._send(200, json.dumps(out, ensure_ascii=False).encode())
             if self.path == "/api/books/view":
                 return self._send(200, json.dumps(books.view(str(b.get("view")), self.user, b), ensure_ascii=False).encode())
@@ -548,6 +571,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, json.dumps({"answer": out["text"], "download": out.get("download")}, ensure_ascii=False).encode())
                 return self._send(200, json.dumps({"card": books.card(a, self.user), "action": a, "said": said if b.get("text") else None}, ensure_ascii=False).encode())
             out = books.do(b.get("action"), self.user)
+            books.get_ready()
             return self._send(200, json.dumps({"answer": out["text"], "id": out.get("id"), "bill": out.get("bill"), "download": out.get("download"), "login": out.get("login")}, ensure_ascii=False).encode())
         except PermissionError as e:
             return self._send(200, json.dumps({"question": str(e), "said": said}, ensure_ascii=False).encode())
@@ -899,6 +923,10 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # Python's own 5 refuses people when many ask at the same moment
+
+
 if __name__ == "__main__":
     os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
     lan = access.public_bind()
@@ -906,7 +934,12 @@ if __name__ == "__main__":
           f"RAM guard: keep {MIN_FREE_MB} MB free", flush=True)
     if not lan:
         print("  This computer only. BIND=0.0.0.0 in .env lets phones / other PCs / the ESP32 in.", flush=True)
-    elif not access.ACCESS_TOKEN:
+    elif not access.ACCESS_TOKEN and not accounts.ACCOUNTS:
         print("  ! Open to your whole network without a login: set ACCESS_TOKEN in .env to require one.", flush=True)
-    warm(MODEL)  # load the model in the background so the first question is not slowed by it
-    ThreadingHTTPServer((access.BIND, PORT), H).serve_forever()
+    if os.environ.get("BACKUP_DIR"):
+        backup.every_day()
+    if accounts.has_users():
+        books.get_ready()
+    if AI:
+        warm(MODEL)  # load the model in the background so the first question is not slowed by it
+    Server((access.BIND, PORT), H).serve_forever()

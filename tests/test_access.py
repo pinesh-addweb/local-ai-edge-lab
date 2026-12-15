@@ -156,11 +156,11 @@ class ServerAccessTest(LiveServer):
         self.off.stop()
 
     def test_health_and_page(self):
-        self.assertEqual(self.req("GET", "/health")[0], 200)
+        self.assertEqual(self.req("GET", "/api/today/status")[0], 200)
         self.assertEqual(self.req("GET", "/")[0], 200)
 
     def test_foreign_host_refused(self):  # DNS rebinding
-        self.assertEqual(self.req("GET", "/health", headers={"Host": "evil.example.com"})[0], 403)
+        self.assertEqual(self.req("GET", "/api/today/status", headers={"Host": "evil.example.com"})[0], 403)
         self.assertEqual(self.req("POST", "/api/today", b"{}", {"Host": "evil.example.com"})[0], 403)
 
     def test_plan_my_day_needs_the_chat_page(self):
@@ -179,8 +179,8 @@ class ServerAccessTest(LiveServer):
                 mock.patch.object(access, "is_local", return_value=False):
             st, _, r = self.req("GET", "/")
             self.assertEqual((st, r.getheader("Location")), (303, "/login"))
-            self.assertEqual(self.req("GET", "/health")[0], 401)
-            self.assertEqual(self.req("GET", "/health", headers={"X-Token": "s3cret-test"})[0], 200)
+            self.assertEqual(self.req("GET", "/api/today/status")[0], 401)
+            self.assertEqual(self.req("GET", "/api/today/status", headers={"X-Token": "s3cret-test"})[0], 200)
             self.assertEqual(self.req("GET", "/login")[0], 200)
             self.assertEqual(self.req("POST", "/login", b"token=wrong",
                                       {"Content-Type": "application/x-www-form-urlencoded"})[0], 401)
@@ -190,7 +190,7 @@ class ServerAccessTest(LiveServer):
             cookie = r.getheader("Set-Cookie")
             self.assertIn("HttpOnly", cookie)
             self.assertIn("SameSite=Strict", cookie)
-            self.assertEqual(self.req("GET", "/health", headers={"Cookie": cookie.split(";")[0]})[0], 200)
+            self.assertEqual(self.req("GET", "/api/today/status", headers={"Cookie": cookie.split(";")[0]})[0], 200)
 
     def test_plan_my_day_from_the_lan(self):
         lan = f"192.168.1.50:{self.port}"  # a phone opening http://<this computer's IP>:port
@@ -211,7 +211,7 @@ class ServerAccessTest(LiveServer):
     def test_ip_hosts_pass(self):  # any IP literal is safe: DNS rebinding needs a domain name
         self.assertTrue(access.host_ok("10.1.2.3:8080"))
         self.assertTrue(access.host_ok("[fe80::1]:8080"))
-        self.assertEqual(self.req("GET", "/health", headers={"Host": "192.168.1.50:8080"})[0], 200)
+        self.assertEqual(self.req("GET", "/api/today/status", headers={"Host": "192.168.1.50:8080"})[0], 200)
 
     def test_settings_and_send_stay_on_this_computer(self):
         with mock.patch.object(access, "is_local", return_value=False):
@@ -330,18 +330,18 @@ class AccountsTest(LiveServer):
 
     def test_proxied_visitors_need_an_account(self):
         # through Codespaces / a tunnel the request comes from 127.0.0.1 but is not this computer
-        self.assertEqual(self.req("GET", "/health", headers={"X-Forwarded-For": "203.0.113.9"})[0], 401)
+        self.assertEqual(self.req("GET", "/api/today/status", headers={"X-Forwarded-For": "203.0.113.9"})[0], 401)
         st, data, _ = self.req("POST", "/api/chat", b'{"messages":[{"role":"user","content":"hi"}]}',
                                {"X-Forwarded-For": "203.0.113.9", "Content-Type": "application/json"})
         self.assertEqual(st, 401)
 
     def test_other_devices_need_an_account_or_the_api_token(self):
         with mock.patch.object(access, "is_local", return_value=False):
-            self.assertEqual(self.req("GET", "/health")[0], 401)
+            self.assertEqual(self.req("GET", "/api/today/status")[0], 401)
             with mock.patch.object(access, "ACCESS_TOKEN", "s3cret-test"):
-                self.assertEqual(self.req("GET", "/health", headers={"X-Token": "s3cret-test"})[0], 200)  # ESP32
+                self.assertEqual(self.req("GET", "/api/today/status", headers={"X-Token": "s3cret-test"})[0], 200)  # ESP32
             c, _ = self.signup("owner")
-            self.assertEqual(self.req("GET", "/health", headers={"Cookie": c})[0], 200)
+            self.assertEqual(self.req("GET", "/api/today/status", headers={"Cookie": c})[0], 200)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,20 @@
+{
+	admin off
+}
+{$SITE} {
+	encode zstd gzip
+	header {
+		X-Frame-Options DENY
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+	@secure protocol https
+	header @secure Strict-Transport-Security "max-age=31536000"
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy books:8080 {
+		flush_interval -1
+	}
+}

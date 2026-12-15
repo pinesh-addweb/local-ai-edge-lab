@@ -5,7 +5,7 @@ Before it starts, it **tests which AI model works best on your machine**, so eve
 
 **[Website and full guide →](https://pinesh-addweb.github.io/local-ai-edge-lab/)**
 
-[What it does](#what-it-does) · [Books for a small shop](#books-accounting-for-a-small-shop) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](https://pinesh-addweb.github.io/local-ai-edge-lab/guide.html)
+[What it does](#what-it-does) · [Books for a small shop](#books-accounting-for-a-small-shop) · [On a server](#the-books-on-your-server) · [How it works](#how-it-works) · [Start in 3 steps](#start-in-3-steps) · [Find the best model](#find-the-best-model-make-fit) · [Use it](#use-it) · [Settings](#settings) · [Help](#help) · [Full guide](https://pinesh-addweb.github.io/local-ai-edge-lab/guide.html)
 
 ---
 
@@ -44,6 +44,31 @@ is prepared in [`model/`](model/README.md), **not trained yet**.
 
 **What it is not:** a replacement for Oracle, Tally or your accountant. It has one shop, one cash box and one bank account, and
 no payroll, e-invoice, GST return filing or foreign money. Let an accountant check the GST and the reports before you rely on them.
+
+## The books on your server
+
+You need a Linux server with [Docker](https://docs.docker.com/engine/install/), 512 MB of memory and 1 GB of disk. It asks for three things: the web address, the owner's name and a password.
+
+```bash
+git clone https://github.com/pinesh-addweb/local-ai-edge-lab.git ai-edge-lab && cd ai-edge-lab
+./books install
+```
+
+| Address you give | What you get |
+|---|---|
+| `shop.example.com` (its DNS points to the server, ports 80 and 443 are open) | HTTPS; the certificate comes and is renewed by itself |
+| `wifi` | every device on your network, **not encrypted**: only where you trust everybody |
+| *(nothing)* | this computer only, to try it |
+
+| Command | What it does |
+|---|---|
+| `./books update` | backup, newest version, start; if that does not start, it goes back to the old one by itself |
+| `./books backup` / `backups` / `restore NAME` | every 6 hours one is made by itself when something changed; 14 days and 12 months are kept in `deploy/backups` |
+| `./books ai on` / `off` | the AI chat: needs about 3 GB more memory and 8 GB of disk |
+| `./books password` | a new password for the owner |
+
+Copy `deploy/backups` to another computer now and then: a backup on the same disk does not help when the disk breaks.
+One installation is for one shop.
 
 ## How it works
 

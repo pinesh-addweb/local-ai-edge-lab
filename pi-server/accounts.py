@@ -114,16 +114,35 @@ def give_password(username, new):
     return password
 
 
+def set_owner(username, password):
+    """The first account, or a new password for the owner who forgot it (owner.py, on the server itself) → the name."""
+    if not has_users():
+        return signup(username, password)["name"]
+    name = next(n for n, u in users().items() if u.get("admin"))
+    if (username or "").strip().lower() not in ("", name):
+        raise ValueError(f"The owner of these books is \"{name}\".")
+    check_new(name, password)
+    with _lock:
+        all_users, salt = users(), secrets.token_hex(16)
+        all_users[name].update(salt=salt, hash=_hash(password, salt), iter=ITERATIONS)
+        _write(_path("users.json"), all_users)
+        _drop_sessions(name)
+    return name
+
+
 def login(username, password, ip=""):
-    """Account record when the password is right, else None. 5 wrong tries in 10 min → wait."""
-    name = (username or "").strip().lower()
+    """Account record when the password is right, else None. 5 wrong tries for a name, or 30 in all, in 10 min → wait."""
+    name = str(username or "").strip().lower()[:40]
     key, now = (ip, name), time.time()
+    if len(_fails) > 5000:  # someone tries many names: forget the old tries
+        for k in [k for k, v in list(_fails.items()) if not v or now - v[-1] > 600]:
+            _fails.pop(k, None)
     recent = [t for t in _fails.get(key, []) if now - t < 600]
-    if len(recent) >= 5:
+    if len(recent) >= 5 or sum(now - t < 600 for (i, _), v in list(_fails.items()) if i == ip for t in v) >= 30:
         raise PermissionError("Too many wrong passwords. Wait 10 minutes and try again.")
     rec = users().get(name)
     # same work whether or not the user exists: response time does not reveal usernames
-    good = _hash(password or "", rec["salt"] if rec else "00" * 16, rec["iter"] if rec else ITERATIONS)
+    good = _hash(str(password or "")[:200], rec["salt"] if rec else "00" * 16, rec["iter"] if rec else ITERATIONS)
     if rec and hmac.compare_digest(good, rec["hash"]):
         _fails.pop(key, None)
         if rec.get("temp") and rec["temp"] < now:
