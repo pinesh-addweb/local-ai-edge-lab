@@ -216,5 +216,26 @@ class ConfigTest(unittest.TestCase):
         self.assertIn("q_proj", cfg["lora_targets"])
 
 
+class TrainingArgs(unittest.TestCase):
+    def test_old_and_new_transformers(self):
+        """Colab installs the newest transformers: version 5 dropped warmup_ratio and group_by_length, and training stopped."""
+        import sys
+        import types
+        from unittest import mock
+        sys.path.insert(0, os.path.join(ROOT, "model", "train"))
+        import train_lora
+        same = ("output_dir per_device_train_batch_size per_device_eval_batch_size gradient_accumulation_steps num_train_epochs max_steps "
+                "learning_rate lr_scheduler_type logging_steps save_strategy save_total_limit bf16 fp16 seed report_to remove_unused_columns").split()
+        a = types.SimpleNamespace(cfg=train_lora.common.read_config(), epochs=2, max_steps=-1, lr=2e-4)
+        for own in (["evaluation_strategy", "warmup_ratio", "group_by_length"], ["eval_strategy", "warmup_ratio", "group_by_length"],
+                    ["eval_strategy", "warmup_steps", "train_sampling_strategy"]):
+            space = {}
+            exec("def TrainingArguments(*, %s): return locals()" % ", ".join(same + own), space)
+            with mock.patch.dict(sys.modules, transformers=types.SimpleNamespace(TrainingArguments=space["TrainingArguments"])):
+                got = train_lora.training_args(a, "out", 5, False)
+            self.assertEqual([got[own[0]], got[own[1]]], ["epoch", 0.03])
+            self.assertIn(got[own[2]], (True, "group_by_length"))
+
+
 if __name__ == "__main__":
     unittest.main()

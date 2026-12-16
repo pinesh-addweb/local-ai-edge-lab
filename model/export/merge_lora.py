@@ -32,7 +32,7 @@ def main():
     model = AutoModelForCausalLM.from_pretrained(base, torch_dtype=torch.float16)  # full precision base, not 4-bit
     model = PeftModel.from_pretrained(model, lora).merge_and_unload()
     merged = os.path.join(out, "merged")
-    model.save_pretrained(merged, safe_serialization=True)
+    model.save_pretrained(merged)
     AutoTokenizer.from_pretrained(lora).save_pretrained(merged)
     try:  # Apache-2.0: recipients get a copy of the base model's license
         import shutil

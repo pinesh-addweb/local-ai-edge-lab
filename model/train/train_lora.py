@@ -34,6 +34,12 @@ def args():
     return a
 
 
+def has_bf16():
+    """True on GPUs that really have bfloat16 (Ampere and later). A T4 only emulates it, slowly, yet torch's own check says yes."""
+    import torch
+    return torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
+
+
 def load_model(a):
     """(model with LoRA attached, tokenizer, engine name)"""
     cfg = a.cfg
@@ -51,7 +57,7 @@ def load_model(a):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16
+    dtype = torch.bfloat16 if has_bf16() else torch.float16
     kw = {"torch_dtype": dtype, "device_map": "auto"}
     if cfg["load_in_4bit"]:
         from transformers import BitsAndBytesConfig
@@ -115,12 +121,16 @@ def training_args(a, out, n_val, bf16):
     kw = dict(output_dir=os.path.join(out, "checkpoints"), per_device_train_batch_size=cfg["batch_size"],
               per_device_eval_batch_size=cfg["batch_size"], gradient_accumulation_steps=cfg["grad_accum"],
               num_train_epochs=a.epochs, max_steps=a.max_steps, learning_rate=a.lr, lr_scheduler_type="cosine",
-              warmup_ratio=cfg["warmup_ratio"], logging_steps=10, save_strategy="epoch", save_total_limit=1,
-              bf16=bf16, fp16=not bf16, seed=cfg["seed"], report_to="none", remove_unused_columns=False,
-              group_by_length=True)
-    # the argument was renamed in transformers 4.41 (evaluation_strategy -> eval_strategy)
-    key = "eval_strategy" if "eval_strategy" in inspect.signature(TrainingArguments).parameters else "evaluation_strategy"
-    kw[key] = "epoch" if n_val else "no"
+              logging_steps=10, save_strategy="epoch", save_total_limit=1,
+              bf16=bf16, fp16=not bf16, seed=cfg["seed"], report_to="none", remove_unused_columns=False)
+    # names that changed: eval_strategy (4.41), train_sampling_strategy and warmup_steps as a share of all steps (5)
+    known = inspect.signature(TrainingArguments).parameters
+    kw["eval_strategy" if "eval_strategy" in known else "evaluation_strategy"] = "epoch" if n_val else "no"
+    kw["warmup_ratio" if "warmup_ratio" in known else "warmup_steps"] = cfg["warmup_ratio"]
+    if "group_by_length" in known:
+        kw["group_by_length"] = True
+    elif "train_sampling_strategy" in known:
+        kw["train_sampling_strategy"] = "group_by_length"
     return TrainingArguments(**kw)
 
 
@@ -164,8 +174,7 @@ def main():
     if dropped:
         print("dropped %d training examples longer than max_seq_len=%d" % (dropped, max_len))
 
-    bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
-    trainer = Trainer(model=model, args=training_args(a, out, len(val), bf16), train_dataset=train,
+    trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16()), train_dataset=train,
                       eval_dataset=val or None, data_collator=collate(tok.pad_token_id))
     t0 = time.time()
     result = trainer.train()
