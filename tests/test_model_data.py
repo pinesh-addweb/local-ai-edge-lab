@@ -1,5 +1,5 @@
 """Fine-tune dataset builder (model/data/build_dataset.py): offline, no Ollama, no packages."""
-import json, os, shutil, sys, tempfile, unittest
+import json, os, random, re, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "model", "data"))
@@ -77,7 +77,8 @@ class BuildTest(unittest.TestCase):
             user = r["messages"][1]["content"]
             allowed = user.split("Allowed actions: ")[1].split("\n")[0].split(", ")
             self.assertIn(d["action"], allowed, user)
-            said = user.split("Said: ", 1)[1].replace(",", "")
+            said = user.split("Said: ", 1)[1].replace(",", "").translate({0x0AE6 + i: str(i) for i in range(10)})
+            said = re.sub(r"(\d+) (thousand|hazaa?r|hajar|હજાર|lakh|લાખ)", lambda m: str(int(m[1]) * (100000 if m[2] in ("lakh", "લાખ") else 1000)), said, flags=re.I)
             for k in ("qty", "rate", "amount", "buy_price", "sell_price", "stock", "low_alert"):
                 if k in d:  # copied from the sentence, never computed
                     self.assertIn(bd.n2s(d[k]), said, (k, said))
@@ -103,6 +104,34 @@ class BuildTest(unittest.TestCase):
         from test_usecases import ODD
         said = {r["messages"][1]["content"].split("Said: ", 1)[1].lower() for r in self.of("books")}
         self.assertFalse(said & {x[0].lower() for x in ODD})
+
+    def test_the_exam_asks_new_ways_of_saying_it(self):
+        frames = lambda rows: {r["meta"]["frame"] for r in rows if r["meta"].get("frame")}  # noqa: E731
+        self.assertTrue(frames(self.val))
+        self.assertFalse(frames(self.train) & frames(self.val))
+        self.assertEqual({r["meta"]["lang"] for r in self.train if r["meta"].get("frame")}, {"gu", "gu_latin", "hi", "en", "mix"})
+
+    def test_talk_is_varied(self):
+        rows = bd.talk.generate(random.Random(3), 2000, False)
+        self.assertEqual(len(rows), 2000)
+        self.assertGreater(len({x[0] for x in rows}), 1900)
+        self.assertGreater(len({x[5]["frame"] for x in rows}), 250)
+        for said, reply, items, parties, today, meta in rows:
+            self.assertNotRegex(said, r"[{}|]")
+            if meta["lang"] == "gu_latin":
+                self.assertNotRegex(said, "[\u0a80-\u0aff]")
+
+    def test_the_rules_never_read_it_differently(self):
+        """The app's rules may ask, but when they do read such a sentence it must be the same entry. This found "light bill
+        4 thousand" entered as 4, and "yesterday gave 768 to Peter" as money received from "Yesterday"."""
+        import books
+        keys = ("action", "direction", "qty", "amount", "back")
+        for said, reply, items, parties, _, meta in bd.talk.generate(random.Random(11), 1500, False) + bd.talk.generate(random.Random(12), 300, True):
+            a = books.quick(said, items, parties)
+            if a:
+                self.assertEqual([a.get(k) for k in keys], [reply.get(k) for k in keys], (said, a))
+                if a.get("party") and reply.get("party") in parties:
+                    self.assertTrue(a["party"].startswith(reply["party"]), (said, a))  # "Fatima Piad": a typing mistake of "paid"
 
     def test_understand_shape(self):
         for r in self.of("understand"):

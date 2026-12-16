@@ -1,0 +1,496 @@
+"""Shop talk for the books skill: the meaning first, then one of very many ways to say it (stdlib only, seeded).
+
+A random event (who, what, which way it went, numbers, payment, day) is put into words in English, Hinglish, Gujarati in its
+own letters, Gujarati in English letters, or a mix. The parts between "|" change places, words have synonyms, spellings vary
+the way people type, and the shop knows its goods as "Rice", "chawal" or "ચોખા". The answer comes from the event, never from
+the sentence, so a new way of saying it cannot get a wrong answer.
+
+Every 7th way of saying things (FRAMES) is HELD OUT: it is never trained on, only used in the test. So the test asks
+"does it understand a sentence it has not seen?", not "does it remember the pattern?".
+"""
+import datetime, re, zlib
+
+# ── names and goods: (as the shop writes it, in Gujarati) ─────────────────────────────────────────────────────
+PEOPLE = [tuple(x.split("=")) for x in """Ramesh=રમેશ;Sita=સીતા;Mohan=મોહન;Anita=અનિતા;Raju=રાજુ;Meena=મીના;Joseph=જોસેફ;Fatima=ફાતિમા;Ali=અલી;Hetal=હેતલ;Bhavesh=ભાવેશ;
+Kiran=કિરણ;Nilesh=નિલેશ;Jignesh=જિગ્નેશ;Pooja=પૂજા;Harshad=હર્ષદ;Vijay=વિજય;Sanjay=સંજય;Kavita=કવિતા;Dinesh=દિનેશ;Alpesh=અલ્પેશ;Manoj=મનોજ;Rekha=રેખા;Suresh=સુરેશ;Imran=ઇમરાન;
+Chetan=ચેતન;Dilip=દિલીપ;Geeta=ગીતા;Farida=ફરીદા;Mahesh=મહેશ;Nita=નીતા;Prakash=પ્રકાશ;Tushar=તુષાર;Usha=ઉષા;Yogesh=યોગેશ;Bharat=ભરત;Jayesh=જયેશ;Kanti=કાંતિ;Lata=લતા;Peter=પીટર;
+Kumar Traders=કુમાર ટ્રેડર્સ;Gupta Store=ગુપ્તા સ્ટોર;Patel Brothers=પટેલ બ્રધર્સ;Lakshmi Stores=લક્ષ્મી સ્ટોર્સ;Sharma Kirana=શર્મા કિરાણા;Singh Hardware=સિંઘ હાર્ડવેર;Devi Textiles=દેવી ટેક્સટાઇલ્સ;
+Shah Traders=શાહ ટ્રેડર્સ;Ambika Store=અંબિકા સ્ટોર;Jay Agency=જય એજન્સી;Royal Hotel=રોયલ હોટેલ;Sagar Dairy=સાગર ડેરી;New Bharat Mill=ન્યુ ભારત મિલ;Asha Medical=આશા મેડિકલ;Om Enterprise=ઓમ એન્ટરપ્રાઇઝ""".replace("\n", "").split(";")]
+# English | Hindi word | Gujarati | unit | Gujarati gender: p plural, f, m, n (the verb follows it)
+GOODS = [tuple(x.split("|")) for x in """Rice|chawal|ચોખા|bag|p;Sugar|cheeni|ખાંડ|kg|f;Wheat Flour|atta|ઘઉંનો લોટ|kg|m;Toor Dal|toor dal|તુવેર દાળ|kg|f;Groundnut Oil|moongfali tel|સીંગતેલ|litre|n;Tea|chai patti|ચા|packet|f;
+Salt|namak|મીઠું|packet|n;Cement|cement|સિમેન્ટ|bag|f;Soap|sabun|સાબુ|box|m;Notebook|copy|નોટબુક|dozen|f;Biscuit|biscuit|બિસ્કિટ|carton|p;Gram Flour|besan|ચણાનો લોટ|kg|m;Ghee|ghee|ઘી|tin|n;Jaggery|gud|ગોળ|kg|m;
+Potato|aloo|બટાકા|kg|p;Onion|pyaz|ડુંગળી|kg|f;Milk|doodh|દૂધ|litre|n;Wheat|gehu|ઘઉં|bag|p;Paint|paint|પેઇન્ટ|litre|m;Wire|wire|વાયર|roll|m;LED Bulb|LED bulb|એલઇડી બલ્બ|piece|m;Moong|moong|મગ|kg|p;
+Chilli Powder|mirchi powder|મરચું પાવડર|kg|m;Turmeric|haldi|હળદર|kg|f;Cumin|jeera|જીરું|kg|n;Cotton Cloth|kapda|કાપડ|metre|n;Pen|pen|પેન|box|f;Candle|mombatti|મીણબત્તી|packet|f;Broom|jhadu|સાવરણી|piece|f""".replace("\n", "").split(";")]
+UNIT = {"bag": (["bag", "bags", "sacks"], ["bori", "bag", "katta"], ["બોરી", "ગુણી"]), "kg": (["kg", "kilo", "kgs"], ["kg", "kilo"], ["કિલો", "કિગ્રા"]), "litre": (["litre", "litres", "ltr"], ["litre"], ["લિટર"]),
+        "packet": (["packets", "pkt"], ["packet"], ["પેકેટ"]), "box": (["box", "boxes"], ["box", "peti"], ["બોક્સ", "પેટી"]), "dozen": (["dozen"], ["darjan", "dozen"], ["ડઝન"]), "carton": (["cartons", "carton"], ["carton"], ["કાર્ટન"]),
+        "tin": (["tins", "tin"], ["dabba", "tin"], ["ડબ્બા"]), "roll": (["rolls", "roll"], ["roll"], ["રોલ"]), "piece": (["pcs", "pieces"], ["piece", "nag"], ["નંગ"]), "metre": (["metres", "metre"], ["metre"], ["મીટર"])}
+
+# ── Gujarati in English letters, the way people type it ───────────────────────────────────────────────────────
+_C = dict(zip("કખગઘચછજઝટઠડઢણતથદધનપફબભમયરલવશષસહળ", "k kh g gh ch chh j z t th d dh n t th d dh n p f b bh m y r l v sh sh s h l".split()))
+_V = {"ા": "a", "િ": "i", "ી": "i", "ુ": "u", "ૂ": "u", "ે": "e", "ૈ": "ai", "ો": "o", "ૌ": "au", "ૅ": "e", "ૉ": "o", "ૃ": "ru"}
+_I = {"અ": "a", "આ": "aa", "ઇ": "i", "ઈ": "i", "ઉ": "u", "ઊ": "u", "એ": "e", "ઐ": "ai", "ઓ": "o", "ઔ": "au", "ઑ": "o"}
+
+
+def latin(w):
+    """ચોખા → chokha, ખરીદ્યા → kharidya, રમેશને → rameshne."""
+    w = w.replace("જ્ઞ", "gn")
+    out, n = [], len(w)
+    for i, c in enumerate(w):
+        nxt = w[i + 1] if i + 1 < n else ""
+        if c in _C:
+            out.append(_C[c])
+            if nxt in _V or nxt == "્" or not nxt:
+                continue
+            after = w[i + 2] if i + 2 < n else ""
+            vowels = any(x[-1] in "aeiou" for x in out[:-1])
+            if not (vowels and nxt in _C and after in _V and (i < 2 or w[i - 1] != "્") and out[-2:-1] != ["a"]):  # ખબરને: the weak a goes
+                out.append("a")
+        elif c in _V:
+            out.append(_V[c])
+        elif c in _I:
+            out.append(_I[c])
+        elif c == "ં":
+            out.append("m" if nxt and nxt in "પફબભમ" else "n" if nxt else "")
+        elif c != "્":
+            out.append(c)
+    return "".join(out)
+
+
+DIGITS = str.maketrans("0123456789", "૦૧૨૩૪૫૬૭૮૯")
+SCRIPT = re.compile("[઀-૿]")
+
+# ── words that can stand for each other ───────────────────────────────────────────────────────────────────────
+# {sold} and friends follow the goods in Gujarati: p ચોખા વેચ્યા, f ખાંડ વેચી, m સાબુ વેચ્યો, n ઘી વેચ્યું
+_END = {"p": "્યા", "f": "ી", "m": "્યો", "n": "્યું"}
+_STEM = {"sold": ["વેચ"], "bought": ["ખરીદ"], "gave": ["આપ"], "sent": ["મોકલ"], "unloaded": ["ઉતાર"], "delivered": ["પહોંચાડ"], "ordered": ["મંગાવ"], "came": ["આવ"]}
+_DID = {"p": "ધા", "f": "ધી", "m": "ધો", "n": "ધું"}
+WORDS = {
+    "gu": {"rate": ["{r} ના ભાવે", "{r} માં", "{r} ના ભાવથી", "ભાવ {r}", "{r} રૂપિયા લેખે", "{r} રૂપિયાના ભાવે", "એકના {r}", "@{r}"],
+           "cash": ["રોકડા", "રોકડેથી", "કેશ"], "bank": ["ઓનલાઇન", "UPI થી", "બેંકથી", "ચેકથી", "ગૂગલ પે થી"], "credit": ["ઉધાર", "ઉધારીમાં", "પૈસા પછી", "પૈસા બાકી"],
+           "gst": ["{g}% GST સાથે", "જીએસટી {g}%", "{g} ટકા GST"], "yesterday": ["ગઈકાલે", "ગઈ કાલે"], "today": ["આજે", "આજે સવારે", "હમણાં"], "on": ["{d} તારીખે", "{d} {m}એ"],
+           "hello": ["ભાઈ,", "સાંભળો,", "લખી લો:", "નોંધ કરો", "જુઓ,"], "bye": ["બરાબર", "લખી દેજો", "હોં", "એન્ટ્રી કરો"], "and": "અને"},
+    "hi": {"rate": ["{r} ke rate se", "{r} ke bhav", "{r} me", "rate {r}", "{r} rupay ke hisaab se", "bhav {r}", "ek ka {r}", "@{r}"],
+           "cash": ["cash", "nakad", "cash me", "nagad"], "bank": ["UPI se", "online", "bank se", "cheque se", "gpay", "phonepe pe"], "credit": ["udhaar", "udhar pe", "baaki", "khate me likh do", "paisa baad me"],
+           "gst": ["{g}% gst laga ke", "gst {g}%", "{g} percent gst"], "yesterday": ["kal", "kal shaam ko"], "today": ["aaj", "abhi", "aaj subah"], "on": ["{d} tarikh ko", "{d} {m} ko"],
+           "hello": ["bhai", "suno", "likh lo", "haan ji,", "note karo:"], "bye": ["theek hai", "likh dena", "bas", "entry kar do"], "and": "aur"},
+    "en": {"rate": ["at {r}", "{r} each", "rate {r}", "@ {r}", "for {r} per unit", "price {r} one", "{r} apiece"],
+           "cash": ["cash", "in cash", "cash paid", "paid cash"], "bank": ["by UPI", "online", "by bank transfer", "by cheque", "gpay"], "credit": ["on credit", "will be paid later", "not paid yet", "udhaar", "put it on the account"],
+           "gst": ["with {g}% GST", "gst {g}%", "plus {g}% gst"], "yesterday": ["yesterday"], "today": ["today", "just now", "this morning"], "on": ["on {d} {m}", "on {m} {d}"],
+           "hello": ["hi,", "note:", "please write", "ok so", "boss,"], "bye": ["thanks", "please enter it", "ok", "that's all"], "and": "and"}}
+MONTHS = {"en": "January February March April May June July August September October November December".split(),
+          "gu": "જાન્યુઆરી ફેબ્રુઆરી માર્ચ એપ્રિલ મે જૂન જુલાઈ ઓગસ્ટ સપ્ટેમ્બર ઓક્ટોબર નવેમ્બર ડિસેમ્બર".split()}
+
+# ── ways of saying it. {G} the goods with their quantity, {R} rate, {X} how it was paid, {A} money, {M} cash or bank ───
+# {to} રમેશને, {by} રમેશે, {from} રમેશ પાસેથી, {of} રમેશના, {P} the bare name
+FRAMES = {
+    ("sale", "gu"): ["{to}|{G}|{R}|{X}|{sold}", "{to}|{G}|{R}|{X}|{gave}", "{by}|{G}|{R}|{X}|{took}", "{by} આપણી પાસેથી|{G}|{R}|{X}|{bought}", "{P} આવીને|{G}|{R}|{X}|લઈ ગયા", "{of} ઘરે|{G}|{R}|{X}|{sent}",
+                     "{to} માલ જોઈતો હતો, તો|{G}|{R}|{X}|આપી {did}", "{of} ઓર્ડર પ્રમાણે|{G}|{R}|{X}|{gave}", "{G} નું બિલ {to} બનાવી આપ્યું, {R} {X}", "{P} દુકાનેથી|{G}|{R}|{X}|ઉપાડી ગયા", "{to} {G} {gave}, {R} {X}",
+                     "વેચાણ: {P}, {G}, {R} {X}", "{of} માણસ આવ્યા હતા,|{G}|{R}|{X}|લઈ ગયા", "{to}|{G}|{R}|{X}|વેચી {did}", "{by} {G} માંગ્યા, {R} આપી {did} {X}", "{P} ગાડી લઈને આવ્યા અને|{G}|{R}|{X}|ભરી ગયા",
+                     "આપણે {to}|{G}|{R}|{X}|{delivered}", "{by} આજે ખરીદી કરી: {G}, {R} {X}", "{G} ગયા {of} ત્યાં, {R} {X}", "{to} મેં|{G}|{R}|{X}|કાઢી આપ્યા", "દુકાનમાંથી {G} વેચાયા, ઘરાક {P}, {R} {X}"],
+    ("purchase", "gu"): ["{from}|{G}|{R}|{X}|{bought}", "{from}|{G}|{R}|{X}|{took}", "{by} આપણને|{G}|{R}|{X}|{gave}", "{by} દુકાને|{G}|{R}|{X}|{sent}", "{P} ની ગાડી આવી,|{G}|{R}|{X}|{unloaded}", "{from} માલ આવ્યો: {G}, {R} {X}",
+                         "{from}|{G}|{R}|{X}|{ordered} હતા, આવી ગયા", "ખરીદી: {P}, {G}, {R} {X}", "{from} {G} {bought}, {R} {X}", "{by}|{G}|{R}|{X}|{delivered}", "{of} ત્યાંથી|{G}|{R}|{X}|લઈ આવ્યા", "{by} નવો માલ આપ્યો, {G}, {R} {X}",
+                         "સ્ટોક માટે {from}|{G}|{R}|{X}|{took}", "{from}|{G}|{R}|{X}|મળ્યા", "{P} નું બિલ આવ્યું: {G}, {R} {X}", "ગોડાઉનમાં {G} આવ્યા {from}, {R} {X}", "{from} આપણે|{G}|{R}|{X}|ભર્યા", "{P} આવીને|{G}|{R}|{X}|આપી ગયા",
+                         "{from} જથ્થાબંધ|{G}|{R}|{X}|{bought}", "માલ ખૂટ્યો હતો એટલે {from}|{G}|{R}|{X}|લઈ {did}"],
+    ("received", "gu"): ["{by}|{A}|{M}|આપ્યા", "{by}|{A}|{M}|ચૂકવ્યા", "{from}|{A}|{M}|મળ્યા", "{from}|{A}|{M}|આવ્યા", "{of}|{A}|{M}|જમા થયા", "{of} બાકીમાંથી|{A}|{M}|આવી ગયા", "{by} જૂના હિસાબ પેટે|{A}|{M}|આપી દીધા", "વસૂલી: {P}, {A} {M}",
+                         "{P} આવીને|{A}|{M}|આપી ગયા", "{by} ઉધારીના|{A}|{M}|ચૂકવી દીધા", "{from}|{A}|{M}|લીધા", "{by} આપણને|{A}|{M}|મોકલ્યા", "{of} પૈસા આવ્યા, {A} {M}", "{A} આવ્યા {from} {M}"],
+    ("paid", "gu"): ["{to}|{A}|{M}|આપ્યા", "{to}|{A}|{M}|ચૂકવ્યા", "{to}|{A}|{M}|મોકલ્યા", "{of} બિલ પેટે|{A}|{M}|ચૂકવી દીધા", "{to} બાકીના|{A}|{M}|આપી દીધા", "{of} ખાતામાં|{A}|{M}|નાખ્યા", "{to} માલના પૈસા|{A}|{M}|આપ્યા",
+                     "આપણે {to}|{A}|{M}|ચૂકવ્યા", "{of} માણસને|{A}|{M}|આપી દીધા, એના માલના", "ચૂકવણી: {to} {A} {M}", "{of} જૂના હિસાબના|{A}|{M}|આપણે ભરી દીધા", "{to} {A} પહોંચાડ્યા {M}"],
+    ("back", "gu"): ["{by}|{G}|પાછા આપ્યા", "{by}|{G}|પાછા મોકલ્યા", "{from}|{G}|પાછા આવ્યા", "{by}|{G}|પરત કર્યા", "{G} {P} પાછા આપી ગયા", "{to} ગમ્યા નહીં એટલે|{G}|પાછા મૂકી ગયા", "{by} ખરાબ નીકળ્યા કહીને|{G}|પાછા આપ્યા"],
+    ("sent_back", "gu"): ["{to}|{G}|પાછા આપ્યા", "{to}|{G}|પાછા મોકલ્યા", "{to}|{G}|પરત કર્યા", "ખરાબ હતા એટલે {to}|{G}|પાછા આપ્યા", "{P} ની ગાડીમાં|{G}|પાછા મોકલી દીધા", "આપણે {to}|{G}|પાછા કર્યા"],
+    ("sale", "hi"): ["{to}|{G}|{R}|{X}|becha", "{to}|{G}|{R}|{X}|diya", "{by}|{G}|{R}|{X}|liya", "{by} humse|{G}|{R}|{X}|kharida", "{P} aaya tha,|{G}|{R}|{X}|le gaya", "{of} ghar|{G}|{R}|{X}|bhej diya", "{to} maal chahiye tha,|{G}|{R}|{X}|de diya",
+                     "bikri: {P}, {G}, {R} {X}", "{of} order pe|{G}|{R}|{X}|nikala", "{P} ka ladka aake|{G}|{R}|{X}|utha le gaya", "{by} dukaan se|{G}|{R}|{X}|uthaya", "humne {to}|{G}|{R}|{X}|pahunchaya", "{G} gaya {P} ke yahan, {R} {X}", "{to} bill banaya {G} ka, {R} {X}", "{by} aaj saman liya, {G}, {R} {X}"],
+    ("purchase", "hi"): ["{from}|{G}|{R}|{X}|kharida", "{from}|{G}|{R}|{X}|liya", "{by} humko|{G}|{R}|{X}|diya", "{by} dukaan pe|{G}|{R}|{X}|bheja", "{P} ki gaadi aayi,|{G}|{R}|{X}|utaara", "{from} maal aaya: {G}, {R} {X}", "kharid: {P}, {G}, {R} {X}",
+                         "{from}|{G}|{R}|{X}|mangwaya tha, aa gaya", "{P} aake|{G}|{R}|{X}|de gaya", "godown me {G} aaya {from}, {R} {X}", "{of} yahan se|{G}|{R}|{X}|le aaye", "stock khatam tha to {from}|{G}|{R}|{X}|bhar liya", "{P} ka bill aaya {G} ka, {R} {X}", "{from} thok me|{G}|{R}|{X}|uthaya"],
+    ("received", "hi"): ["{by}|{A}|{M}|diye", "{from}|{A}|{M}|aaye", "{from}|{A}|{M}|mile", "{of}|{A}|{M}|jama hue", "{by} purana hisaab ka|{A}|{M}|chukaya", "{P} aake|{A}|{M}|de gaya", "vasooli {P} {A} {M}", "{of} baaki me se|{A}|{M}|aa gaye", "{by} humko|{A}|{M}|bheje", "{A} aaye {from} {M}"],
+    ("paid", "hi"): ["{to}|{A}|{M}|diye", "{to}|{A}|{M}|bheje", "{of} bill ka|{A}|{M}|bhar diya", "{to} maal ke paise|{A}|{M}|de diye", "humne {to}|{A}|{M}|chukaye", "{of} khate me|{A}|{M}|daale", "{to} baaki ke|{A}|{M}|de diye", "{of} aadmi ko|{A}|{M}|diye, uske maal ke"],
+    ("back", "hi"): ["{by}|{G}|wapas kiya", "{from}|{G}|wapas aaya", "{P} aake|{G}|lauta gaya", "{by} kharab bol ke|{G}|wapas bheja", "{to} pasand nahi aaya,|{G}|wapas de gaya"],
+    ("sent_back", "hi"): ["{to}|{G}|wapas kiya", "{to}|{G}|lauta diya", "kharab nikla to {to}|{G}|wapas bheja", "{P} ki gaadi me|{G}|wapas bhej diya"],
+    ("sale", "en"): ["sold|{G}|to {P}|{R}|{X}", "gave|{G}|to {P}|{R}|{X}", "{P} bought|{G}|{R}|{X}", "{P} took|{G}|{R}|{X}", "{P} came and picked up|{G}|{R}|{X}", "sent|{G}|to the house of {P}|{R}|{X}", "{G} went to {P} {R} {X}", "{P}: {G} {R} {X}, sale", "{P} needed stock so I gave them|{G}|{R}|{X}",
+                     "bill for {P}, {G} {R} {X}", "{P} got|{G}|from our shop|{R}|{X}", "delivered|{G}|to {P}|{R}|{X}", "{P} his boy took|{G}|{R}|{X}", "we supplied {P} with|{G}|{R}|{X}", "customer {P} purchase from us|{G}|{R}|{X}", "packed|{G}|for {P}, they took it|{R}|{X}"],
+    ("purchase", "en"): ["bought|{G}|from {P}|{R}|{X}", "purchased|{G}|from {P}|{R}|{X}", "got|{G}|from {P}|{R}|{X}", "{P} supplied us|{G}|{R}|{X}", "{P} sent us|{G}|{R}|{X}", "{P} dropped off|{G}|{R}|{X}", "stock came from {P}: {G} {R} {X}", "truck of {P} came, unloaded|{G}|{R}|{X}", "{P} sold us|{G}|{R}|{X}",
+                         "we were out of stock so I took|{G}|from {P}|{R}|{X}", "new goods from {P}, {G} {R} {X}", "{G} arrived from {P} {R} {X}", "picked up|{G}|from the godown of {P}|{R}|{X}", "supplier {P} gave|{G}|{R}|{X}"],
+    ("received", "en"): ["received|{A}|from {P}|{M}", "got|{A}|from {P}|{M}", "{P} paid|{A}|{M}", "{P} paid us|{A}|{M}", "{P} gave|{A}|{M} for the old balance", "{P} cleared|{A}|of his dues|{M}", "{A} came from {P} {M}", "{P} sent us|{A}|{M}", "collected|{A}|from {P}|{M}", "{P} settled|{A}|{M}"],
+    ("paid", "en"): ["paid|{A}|to {P}|{M}", "gave|{A}|to {P}|{M}", "sent|{A}|to {P}|{M}", "paid {P}|{A}|{M}", "cleared|{A}|of the bill of {P}|{M}", "I settled|{A}|with {P} for their goods|{M}", "{P} was asking for money, gave him|{A}|{M}", "transferred|{A}|to {P}|{M}"],
+    ("back", "en"): ["{P} returned|{G}", "{P} brought back|{G}", "{G} came back from {P}", "{P} did not like it, returned|{G}", "took back|{G}|from {P}"],
+    ("sent_back", "en"): ["returned|{G}|to {P}", "sent back|{G}|to {P}", "{G} was bad, gave it back to {P}", "we returned|{G}|to {P}"],
+    # ── not buying or selling: {w} the words of the event itself
+    ("expense", "gu"): ["{w}|{A}|{M}|આપ્યા", "{w} ના|{A}|{M}|ચૂકવ્યા", "{w} પાછળ|{A}|{M}|ખર્ચ થયો", "{A} ખર્ચ {w} {M}", "{w}|{A}|{M}|ભર્યા", "{w} માં|{A}|{M}|ગયા", "ખર્ચ: {w} {A} {M}", "{w} માટે|{A}|{M}|કાઢ્યા"],
+    ("expense", "hi"): ["{w}|{A}|{M}|diya", "{w} ka|{A}|{M}|bhara", "{A} kharcha {w} {M}", "{w} me|{A}|{M}|lage", "{w} pe|{A}|{M}|kharch hua", "kharcha: {w} {A} {M}", "{w} ke liye|{A}|{M}|nikale"],
+    ("expense", "en"): ["paid|{A}|for {w}|{M}", "{w} {A} {M}", "spent|{A}|on {w}|{M}", "{w} cost us|{A}|{M}", "{A} went on {w} {M}", "expense {w} {A} {M}", "gave|{A}|{M}|for {w}"],
+    ("transfer", "gu"): ["{w}"], ("transfer", "hi"): ["{w}"], ("transfer", "en"): ["{w}"],
+    ("ask", "gu"): ["{w}", "{w} બતાવો", "{w} જણાવો", "મને {w} જોઈએ છે", "{w} કેટલું છે?"], ("ask", "hi"): ["{w}", "{w} dikhao", "{w} batao", "mujhe {w} chahiye", "{w} kitna hai?"],
+    ("ask", "en"): ["{w}", "show {w}", "tell me {w}", "I want to see {w}", "{w} please", "give me {w}"],
+    ("as_is", "gu"): ["{w}"], ("as_is", "hi"): ["{w}"], ("as_is", "en"): ["{w}"]}
+EXPENSES = [("rent", ["shop rent", "godown rent", "rent"], ["dukaan ka kiraya", "godown ka bhada", "kiraya"], ["દુકાન ભાડું", "ગોડાઉન ભાડું", "ભાડું"]), ("electricity", ["electricity bill", "light bill"], ["bijli bill", "light bill"], ["લાઇટ બિલ", "વીજળી બિલ"]),
+            ("salary", ["staff salary", "helper wages"], ["staff ki pagaar", "ladke ki tankhwah"], ["સ્ટાફનો પગાર", "માણસનો પગાર"]), ("transport", ["tempo fare", "delivery van"], ["tempo ka bhada", "gaadi bhada"], ["ટેમ્પો ભાડું", "રિક્ષા ભાડું"]),
+            ("tea", ["tea and snacks", "tea for staff"], ["chai nashta", "chai paani"], ["ચા નાસ્તો", "ચા પાણી"]), ("repairs", ["fridge repair", "shutter repair"], ["shutter repair", "pankha theek karane"], ["ફ્રિજ રિપેરિંગ", "શટર રિપેરિંગ"]),
+            ("phone", ["mobile recharge", "phone bill"], ["mobile recharge"], ["મોબાઇલ રિચાર્જ", "ફોન બિલ"]), ("packing", ["packing bags", "packing tape"], ["thaili", "packing ka saman"], ["પેકિંગ થેલી", "પેકિંગનો સામાન"]),
+            ("fuel", ["petrol", "diesel for the van"], ["petrol", "gaadi ka diesel"], ["પેટ્રોલ", "ગાડીનું ડીઝલ"]), ("cleaning", ["shop cleaning"], ["dukaan ki safai"], ["દુકાનની સફાઈ"])]
+TRANSFERS = [("cash", "bank", ["deposited {A} in the bank", "put {A} of cash into our account", "took the cash to the bank, {A}"], ["bank me {A} jama kiye", "galle ka {A} bank me daala"], ["બેંકમાં {A} જમા કર્યા", "રોકડા {A} બેંકમાં ભર્યા", "ગલ્લામાંથી {A} બેંકમાં મૂક્યા"]),
+             ("bank", "cash", ["withdrew {A} from the bank", "took {A} out of the ATM"], ["bank se {A} nikale", "ATM se {A} nikala"], ["બેંકમાંથી {A} ઉપાડ્યા", "એટીએમમાંથી {A} કાઢ્યા"]),
+             ("owner", "cash", ["I put {A} of my own money in the shop", "added {A} from my pocket to the cash box"], ["apni jeb se {A} dukaan me daale"], ["મારા પોતાના {A} દુકાનમાં નાખ્યા", "ઘરેથી {A} લાવીને ગલ્લામાં મૂક્યા"]),
+             ("cash", "owner", ["I took {A} from the cash box for home", "took {A} home for family"], ["ghar ke liye {A} galle se liye"], ["ઘર માટે {A} લીધા", "ગલ્લામાંથી {A} ઘરખર્ચ માટે કાઢ્યા"])]
+REPORTS = {"profit": (["profit", "how much we earned"], ["munafa", "kitna kamaya"], ["નફો", "કમાણી"]), "sales": (["sales", "total selling"], ["bikri"], ["વેચાણ"]), "purchases": (["purchases"], ["kharid"], ["ખરીદી"]),
+           "expenses": (["expenses"], ["kharche"], ["ખર્ચ"]), "gst": (["GST report"], ["GST report"], ["GST રિપોર્ટ", "જીએસટી"]), "balances": (["who owes us money", "pending balances"], ["kiska kitna baaki", "udhaar list"], ["કોની પાસે કેટલા બાકી", "ઉઘરાણી"]),
+           "low_stock": (["what is running low", "items to reorder"], ["kya khatam ho raha hai", "kam stock"], ["શું ખૂટે છે", "ઓછો સ્ટોક"]), "balance_sheet": (["balance sheet"], ["balance sheet"], ["સરવૈયું", "બેલેન્સ શીટ"]),
+           "money": (["cash and bank balance", "money in hand"], ["galle aur bank me kitna"], ["રોકડ અને બેંક બેલેન્સ", "હાથમાં રોકડ"]), "overdue": (["late payments", "overdue money"], ["kiska paisa late hai"], ["મુદત વીતી રકમ"]), "today": (["today's summary", "how was today"], ["aaj ka hisaab"], ["આજનો હિસાબ"])}
+PERIOD = {"month": (["this month"], ["is mahine"], ["આ મહિને", "ચાલુ મહિને"]), "last": (["last month"], ["pichhle mahine"], ["ગયા મહિને"]), "yesterday": (["yesterday"], ["kal"], ["ગઈકાલે"]), "today": (["today"], ["aaj"], ["આજે"])}
+TABLE = {"sales": (["sale"], ["sale", "bikri"], ["વેચાણ"]), "purchases": (["purchase"], ["purchase", "kharid"], ["ખરીદી"]), "payments": (["payment"], ["payment"], ["ચૂકવણી", "પેમેન્ટ"]), "expenses": (["expense"], ["expense", "kharcha"], ["ખર્ચ"])}
+FIELD = {"qty": (["quantity"], ["quantity", "matra"], ["જથ્થો"]), "rate": (["rate", "price"], ["rate", "bhav"], ["ભાવ"]), "gst": (["gst"], ["gst"], ["GST"]), "amount": (["amount"], ["amount", "rakam"], ["રકમ"])}
+PRICE = {"sell_price": (["selling price"], ["bechne ka bhav"], ["વેચાણ ભાવ"]), "buy_price": (["buying price", "cost"], ["khareed bhav"], ["ખરીદ ભાવ"]), "stock": (["stock"], ["stock"], ["સ્ટોક"])}
+SAY = {  # the rest: one list per language, the same order everywhere means nothing
+    "cancel": (["cancel {t} {n}", "{t} {n} was a mistake, remove it", "delete {t} number {n}", "{t} {n} never happened, take it out"], ["{t} {n} cancel karo", "{t} {n} galat hai hata do", "{t} number {n} mita do"], ["{t} {n} રદ કરો", "{t} નંબર {n} કાઢી નાખો", "{t} {n} ભૂલથી થયું છે, રદ કરો"]),
+    "edit": (["change the {f} of {t} {n} to {v}", "{t} {n}: {f} should be {v}", "{f} in {t} {n} is wrong, make it {v}"], ["{t} {n} me {f} {v} kar do", "{t} {n} ka {f} galat hai, {v} karo"], ["{t} {n} માં {f} {v} કરો", "{t} {n} નો {f} ખોટો છે, {v} કરો"]),
+    "edit_item": (["{f} of {i} is now {v}", "make {i} {f} {v}", "{i} {f} changed to {v}"], ["{i} ka {f} {v} kar do", "ab {i} ka {f} {v} hai"], ["{i} નો {f} {v} કરો", "હવે {i} નો {f} {v} છે"]),
+    "add_item": (["add item {i}, {f} {v}", "we will also sell {i} now, {f} {v}", "new product {i} {f} {v}"], ["naya item {i}, {f} {v}", "ab {i} bhi rakhenge, {f} {v}"], ["નવી વસ્તુ {i} ઉમેરો, {f} {v}", "હવેથી {i} પણ રાખીશું, {f} {v}"]),
+    "add_party": (["new customer {P}, phone {n}", "save {P}, number is {n}"], ["naya grahak {P}, number {n}", "{P} ka naam likh lo, phone {n}"], ["નવા ગ્રાહક {P}, ફોન {n}", "{P} નું નામ ઉમેરો, નંબર {n}"]),
+    "edit_party": (["{P} changed his number to {n}", "new phone of {P}: {n}"], ["{P} ka naya number {n}", "{P} ka phone badal gaya, {n}"], ["{P} નો નવો નંબર {n}", "{P} નો ફોન બદલાયો, {n}"]),
+    "delete": (["remove {x} from the list", "we don't deal with {x} any more, delete it"], ["{x} ko list se hata do"], ["{x} ને યાદીમાંથી કાઢી નાખો", "{x} હવે નથી રાખવું, કાઢી નાખો"]),
+    "export": (["give me the {t} list in {f}", "I need {t} as a {f} file"], ["{t} ki {f} file do"], ["{t} ની {f} ફાઇલ આપો", "{t} {f} માં જોઈએ છે"]),
+    "stock": (["how much {i} is left", "{i} stock?", "do we have {i}"], ["{i} kitna bacha hai", "{i} hai kya stock me"], ["{i} કેટલો સ્ટોક છે", "{i} કેટલું બાકી છે", "{i} નો સ્ટોક બતાવો"]),
+    "invite_user": (["make a login for {u}, role {r}", "{u} joined as {r}, add him"], ["{u} ko {r} bana do, naya login"], ["{u} ને {r} તરીકે ઉમેરો", "{u} માટે નવું લોગિન, રોલ {r}"])}
+UNCLEAR = {  # not an entry, or not clear: ask back, in the same language and letters. {o} another person
+    "way": (["{P} {A}", "{A} {P}", "{P} money {A}"], ["{P} {A}", "{P} ka {A}"], ["{P} {A}", "{P} {A} રૂપિયા"], ["Did {P} pay you {A}, or did you pay them?", "{P} ne {A} diye, ya aapne unko diye?", "{P} {A} આપી ગયા કે તમે એમને આપ્યા?"]),
+    "plan": (["{P} will take {G} tomorrow", "thinking of buying {G} from {P}", "{P} asked the price of {G}"], ["{to} kal {G} dena hai", "{by} {G} ka bhav poocha", "{from} {G} lena hai agle hafte"], ["{to} કાલે {G} આપવાના છે", "{by} {G} નો ભાવ પૂછ્યો", "{from} {G} લેવાના છે"],
+             ["Has that happened already?", "Kya yeh ho chuka hai?", "શું આ થઈ ગયું છે?"]),
+    "not": (["{P} did not take {G}", "{P} cancelled the order of {G}", "{P} has not paid {A}"], ["{by} {G} nahi liya", "{by} {A} abhi tak nahi diye"], ["{by} {G} લીધા નથી", "{by} {A} હજી આપ્યા નથી", "{to} {G} આપ્યા નહીં"],
+            ["So nothing to enter. What did happen?", "To entry nahi karni hai? Kya hua tha?", "તો એન્ટ્રી નથી કરવાની? શું થયું હતું?"]),
+    "two": (["sold {G} to {P} and got {A} from {o}", "{P} took {G}, also paid {A} to {o}"], ["{to} {G} diya aur {o} se {A} mile"], ["{to} {G} આપ્યા અને {o} પાસેથી {A} મળ્યા"],
+            ["Those are two entries. Which one shall I write first?", "Yeh do entry hain. Pehle kaun si likhun?", "આ બે એન્ટ્રી છે. પહેલાં કઈ લખું?"]),
+    "goods": (["{G}", "{G} {P}", "{P} {G}"], ["{G}", "{G} {P}"], ["{G}", "{P} {G}"], ["Did you buy or sell that, and at what rate?", "Yeh kharida ya becha, aur kis rate pe?", "આ ખરીદ્યા કે વેચ્યા, અને કયા ભાવે?"]),
+    "qty": (["sold {i} to {P}", "{P} took some {i}"], ["{to} {i} diya", "{by} thoda {i} liya"], ["{to} {i} આપ્યા", "{by} થોડા {i} લીધા"], ["How much, and at what rate?", "Kitna, aur kis rate pe?", "કેટલા, અને કયા ભાવે?"]),
+    "chat": (["hello", "is anyone there", "how is business", "test", "who are you"], ["kya haal hai", "namaste", "kaise ho"], ["કેમ છો", "નમસ્તે", "શું ચાલે છે", "જય શ્રી કૃષ્ણ"],
+             ["What would you like to enter: a sale, a purchase, a payment or an expense?", "Kya likhna hai: bikri, kharid, payment ya kharcha?", "શું લખવું છે: વેચાણ, ખરીદી, ચૂકવણી કે ખર્ચ?"])}
+COL = {"en": 0, "hi": 1, "gu": 2}
+WEIGHTS = [("sale", 22), ("purchase", 22), ("received", 13), ("paid", 13), ("back", 5), ("sent_back", 4), ("expense", 10), ("transfer", 5), ("report", 8), ("stock", 4), ("cancel", 3), ("edit", 4), ("edit_item", 4),
+           ("add_item", 3), ("add_party", 2), ("edit_party", 2), ("delete", 2), ("export", 2), ("invite_user", 2), ("unclear", 14)]
+TYPO = {"gu": [], "latin": [("aa", "a"), ("ee", "i"), ("chh", "ch"), ("v", "w"), ("sh", "s"), ("kh", "k"), ("oo", "u")]}
+
+
+def held_out(frame):
+    """Every 7th way of saying something is only for the test. By its text, so the same ones every time."""
+    return zlib.crc32(frame.encode("utf8")) % 7 == 0
+
+
+class Talk:
+    """One sentence with its answer."""
+    def __init__(self, rng, held):
+        r = self.rng = rng
+        self.held, self.frame = held, ""
+        self.lang = r.choices(["gu", "gu_latin", "hi", "en", "mix"], [30, 24, 20, 18, 8])[0]
+        self.base = {"gu_latin": "gu", "mix": "gu"}.get(self.lang, self.lang)
+        self.digits = self.lang == "gu" and r.random() < .35
+        self.today = datetime.date(2025, 1, 1) + datetime.timedelta(days=r.randint(0, 600))
+        self.person, other = r.sample(PEOPLE, 2)
+        self.other, self.good = other, r.choice(GOODS)
+        # how this shop writes its lists: mostly in English letters, sometimes in Gujarati
+        self.script_shop = self.base == "gu" and r.random() < .2
+        self.new_person, self.new_item = r.random() < .08, r.random() < .08
+
+    # ── the shop's spelling, and what is said ──
+    def party(self, p=None):
+        p = p or self.person
+        return p[1] if self.script_shop else p[0]
+
+    def item(self, g=None):
+        g = g or self.good
+        return g[2] if self.script_shop else g[zlib.crc32(g[0].encode()) % 2 if self.today.day % 2 else 0]
+
+    def said_name(self, p=None):
+        p = p or self.person
+        if self.base == "gu" and self.lang != "gu_latin":
+            return p[1]
+        return p[0] if self.rng.random() < .4 else p[0].lower()
+
+    def said_item(self):
+        g, r = self.good, self.rng
+        if self.base == "gu":
+            return g[2] if r.random() < .85 else {"gu": g[2]}.get(self.lang, g[0].lower())
+        return r.choice([g[0].lower(), g[1]]) if self.base == "hi" else r.choice([g[0], g[0].lower()])
+
+    def answer_party(self):
+        return (self._as_said(self.name) if SCRIPT.search(self.name) else self.name.title()) if self.new_person else self.party()
+
+    def answer_item(self):
+        return self._as_said(self.goods_word) if self.new_item else self.item()
+
+    def _as_said(self, w):  # nobody in the lists: copied as it is
+        return latin_text(w) if self.lang == "gu_latin" and SCRIPT.search(w) else w
+
+    # ── numbers ──
+    def number(self, v, money=False):
+        s = "{:,}".format(v) if isinstance(v, int) and v >= 1000 and self.rng.random() < .25 else ("%g" % v if not isinstance(v, int) else str(v))
+        if money:
+            s = self.rng.choice(["{}"] * 7 + ["₹{}", "Rs {}", "{}/-"]).format(s)
+        return s.translate(DIGITS) if self.digits else s
+
+    def amount(self):
+        r = self.rng
+        if r.random() < .07:  # "5 hazar", "2 lakh": said in words, the answer is the number
+            n, (word, size) = r.randint(1, 9), r.choice([(("thousand", "hazaar", "હજાર"), 1000), (("lakh", "lakh", "લાખ"), 100000)])
+            return "{} {}".format(self.number(n), word[COL[self.base]]), n * size
+        v = r.choice([r.randint(20, 999), r.randint(1, 90) * 500, r.randint(1000, 95000)])
+        return self.number(v, True), v
+
+    # ── building ──
+    def pick(self, lists):
+        return self.rng.choice(lists[COL[self.base]])
+
+    def frames(self, key):
+        """A way of saying it: one that is trained on, or one that is only tested."""
+        all_ = FRAMES[(key, self.base)]
+        own = [f for f in all_ if held_out(f) == self.held] or ([] if self.held else all_)
+        if not own:
+            return None
+        self.frame = self.rng.choice(own)
+        return self.frame
+
+    def slots(self):
+        r, g = self.rng, self.good[4]
+        n = self.name = self.said_name()
+        self.goods_word = self.said_item()
+        if self.base == "gu":
+            if self.lang == "gu_latin":
+                gap = r.choice([" ", " ", ""])
+                s = {"to": n + gap + "ને", "by": n + ("e" if n[-1] not in "aeiou" else r.choice([" e", "e"])), "from": n + r.choice([" પાસેથી", " પાસે થી", " તરફથી"]), "of": n + r.choice([" ના", "ના"])}
+            else:
+                s = {"to": n + "ને", "by": n + ("ે" if n[-1] in _C else "એ"), "from": n + r.choice([" પાસેથી", " પાસેથી", " તરફથી"]), "of": n + "ના"}
+                if r.random() < .12 and " " not in n and n == self.person[1]:  # રમેશભાઈને
+                    s = {"to": n + "ભાઈને", "by": n + "ભાઈએ", "from": n + "ભાઈ પાસેથી", "of": n + "ભાઈના"} if self.person[0] not in ("Sita", "Anita", "Meena", "Fatima", "Hetal", "Pooja", "Kavita", "Rekha", "Geeta", "Farida", "Nita", "Usha", "Lata") else \
+                        {"to": n + "બેનને", "by": n + "બેને", "from": n + "બેન પાસેથી", "of": n + "બેનના"}
+            s.update({k: r.choice(v) + _END[g] for k, v in _STEM.items()}, took="લી" + _DID[g], did="દી" + _DID[g])
+        elif self.base == "hi":
+            s = {"to": n + " ko", "by": n + " ne", "from": n + " se", "of": n + r.choice([" ke", " ki"])}
+        else:
+            s = {"to": "to " + n, "by": n, "from": "from " + n, "of": "of " + n}
+        return dict(s, P=n)
+
+    def goods(self):
+        r = self.rng
+        q = self.qty = r.choice([r.randint(1, 60), r.randint(1, 400), r.randint(1, 20) + (.5 if self.good[3] in ("kg", "litre", "metre") else 0)])
+        self.qty = q = int(q) if q == int(q) else q
+        u = r.choice(UNIT[self.good[3]][COL[self.base]])
+        if self.lang == "mix":
+            u = r.choice(UNIT[self.good[3]][r.randint(0, 2)])
+        u = u if r.random() < .85 else ""
+        num, i = self.number(q), self.goods_word
+        tight = "" if u and r.random() < .12 else " "  # "5kg"
+        of = " of" if self.base == "en" and u and r.random() < .2 else ""
+        return r.choice(["{n}{t}{u}{of} {i}"] * 4 + ["{i} {n}{t}{u}"]).format(n=num, t=tight, u=u, i=i, of=of)
+
+    def put(self, frame, s):
+        """The parts between | in any order; the first and last stay when they are the start of a story or the verb."""
+        parts = frame.split("|")
+        if len(parts) > 2 and self.rng.random() < .6:
+            first, mid, last = (parts[:1], parts[1:-1], parts[-1:]) if self.base == "en" or not parts[0].startswith("{") or " " in parts[0] else ([], parts[:-1], parts[-1:])
+            if self.base == "en":
+                mid, last = mid + last, []
+                who = [x for x in mid if "{P}" in x or "{G}" in x or "{A}" in x]  # English needs "sold 5 bags to Ramesh" near the verb
+                rest = [x for x in mid if x not in who]
+                self.rng.shuffle(rest)
+                mid = who + rest
+            else:
+                self.rng.shuffle(mid)
+            parts = first + mid + last
+        return " ".join(parts).format(**s)
+
+    def day(self, reply, w):
+        r, x = self.rng, self.rng.random()
+        if x < .14:
+            reply["date"] = (self.today - datetime.timedelta(days=1)).isoformat()
+            return r.choice(w["yesterday"])
+        if x < .24 and self.today.day > 1:
+            d = self.today.replace(day=r.randint(1, self.today.day - 1))
+            reply["date"] = d.isoformat()
+            return r.choice(w["on"]).format(d=self.number(d.day), m=MONTHS["gu" if self.base == "gu" else "en"][d.month - 1])
+        return r.choice(w["today"]) if x < .34 else ""
+
+    def finish(self, text, day="", entry=True):
+        r, w = self.rng, WORDS[self.base]
+        if day:
+            text = day + " " + text if r.random() < .7 else text + " " + day
+        if entry and r.random() < .12:
+            text = r.choice(w["hello"]) + " " + text
+        if entry and r.random() < .1:
+            text += r.choice([", ", " "]) + r.choice(w["bye"])
+        text = re.sub(r"\s+([,.?])", r"\1", re.sub(r"\s+", " ", text)).strip(" ,")
+        text = re.sub(r",(\s*,)+", ",", text)
+        if self.lang == "gu_latin":
+            text = latin_text(text)
+        keep = {x for x in re.findall(r"\w+", " ".join([self.name, self._as_said(self.goods_word), "UPI GST GPay thousand hazaar hajar lakh"]).lower())}
+        if self.lang != "gu":
+            text = self.typos(text, keep)
+        if r.random() < .2:
+            text += r.choice([".", "..", "!"])
+        return text if r.random() < .6 else text.lower()
+
+    def typos(self, text, keep):
+        """People type fast: one or two words are spelled another way. Names and goods stay readable."""
+        r = self.rng
+        words = text.split(" ")
+        for i, w in enumerate(words):
+            if len(w) < 4 or not w.isalpha() or w.lower() in keep or SCRIPT.search(w) or r.random() > .08:
+                continue
+            if self.base != "en" and r.random() < .6:
+                a, b = r.choice(TYPO["latin"])
+                words[i] = w.replace(a, b, 1)
+            else:
+                k = r.randint(1, len(w) - 2)
+                words[i] = r.choice([w[:k] + w[k + 1:], w[:k] + w[k + 1] + w[k] + w[k + 2:], w[:k] + w[k] + w[k:]])
+        return " ".join(words)
+
+    def make(self, kind):
+        """→ (said, reply, people it names, goods it names) or None when this kind has no way of saying it for the test."""
+        r, w, base = self.rng, WORDS[self.base], self.base
+        s = self.slots()
+        if kind in ("sale", "purchase", "back", "sent_back"):
+            frame = self.frames(kind)
+            if not frame:
+                return None
+            reply = {"action": {"back": "sale", "sent_back": "purchase"}.get(kind, kind), "party": self.answer_party(), "item": self.answer_item()}
+            s["G"] = self.goods()
+            reply["qty"] = self.qty
+            s["R"] = s["X"] = ""
+            if kind in ("back", "sent_back"):
+                reply["back"] = True
+            else:
+                if r.random() < .85:
+                    reply["rate"] = r.choice([r.randint(5, 99), r.randint(10, 4000), r.randint(1, 80) * 50, r.randint(5, 900) + .5])
+                    s["R"] = r.choice(w["rate"]).format(r=self.number(reply["rate"]))
+                if r.random() < .55:
+                    reply["paid"] = r.choice(["cash", "bank", "credit"])
+                    s["X"] = r.choice(w[reply["paid"]])
+                if r.random() < .15:
+                    reply["gst"] = r.choice([5, 12, 18, 28])
+                    s["X"] += " " + r.choice(w["gst"]).format(g=self.number(reply["gst"]))
+            return self.finish(self.put(frame, s), self.day(reply, w)), reply, [self.person], [self.good]
+        if kind in ("received", "paid", "expense"):
+            frame = self.frames(kind)
+            if not frame:
+                return None
+            s["A"], amount = self.amount()
+            s["M"], mode = "", r.choice(["cash", "bank", None])
+            if kind == "expense":
+                cat, *words = r.choice(EXPENSES)
+                s["w"] = self.pick(words)
+                reply = {"action": "expense", "category": cat, "amount": amount}
+            else:
+                reply = {"action": "payment", "party": self.answer_party(), "direction": kind, "amount": amount}
+            if mode:
+                reply["mode"], s["M"] = mode, r.choice(w[mode])
+            return self.finish(self.put(frame, s), self.day(reply, w)), reply, [] if kind == "expense" else [self.person], []
+        if kind == "transfer":
+            src, dst, *ways = r.choice(TRANSFERS)
+            way = self.way(ways)
+            if not way:
+                return None
+            text, amount = self.amount()
+            return self.finish(way.format(A=text)), {"action": "transfer", "src": src, "dst": dst, "amount": amount}, [], []
+        if kind == "report":
+            k = r.choice(sorted(REPORTS))
+            frame = self.frames("ask")
+            if not frame:
+                return None
+            reply, said = {"action": "report", "kind": k}, self.pick(REPORTS[k])
+            if k in ("profit", "sales", "purchases", "expenses", "gst"):
+                p = r.choice(sorted(PERIOD))
+                first = self.today.replace(day=1)
+                y = self.today - datetime.timedelta(days=1)
+                end = first - datetime.timedelta(days=1)
+                frm, to = {"month": (first, self.today), "last": (end.replace(day=1), end), "yesterday": (y, y), "today": (self.today, self.today)}[p]
+                reply.update({"from": frm.isoformat(), "to": to.isoformat()})
+                said = " ".join(r.sample([said, self.pick(PERIOD[p])], 2))
+            return self.finish(frame.format(w=said), entry=False), reply, [], []
+        if kind == "unclear":
+            *ways, question = UNCLEAR[r.choice(sorted(UNCLEAR))]
+            way = self.way(ways)
+            if not way:
+                return None
+            s.update(G=self.goods(), A=self.amount()[0], o=self.said_name(self.other), i=self.goods_word)
+            q = question[COL[base]].format(**dict(s, P=self.party()))
+            return self.finish(way.format(**s), entry=False), {"action": "unclear", "question": latin_text(q) if self.lang == "gu_latin" else q}, \
+                [self.person, self.other] if "{o}" in way else [self.person], [self.good]
+        way = self.way(SAY[kind])
+        if not way:
+            return None
+        t = r.choice(sorted(TABLE))
+        n, v = r.randint(1, 500), r.randint(5, 4000)
+        s.update(t=self.pick(TABLE[t]), n=self.number(n), v=self.number(v), i=self.goods_word)
+        reply, people, goods = {"action": kind}, [], []
+        if kind == "cancel":
+            reply.update(table=t, id=n)
+        elif kind == "edit":
+            f = r.choice(["qty", "rate", "gst"] if t in ("sales", "purchases") else ["amount"])
+            v = r.choice([5, 12, 18]) if f == "gst" else v
+            s.update(f=self.pick(FIELD[f]), v=self.number(v))
+            reply.update({"table": t, "id": n, f: v})
+        elif kind in ("edit_item", "add_item"):
+            f = r.choice(sorted(PRICE))
+            s["f"] = self.pick(PRICE[f])
+            if kind == "add_item":
+                self.new_item = True
+            reply.update({"name": self.answer_item(), f: v})
+            goods = [self.good] if kind == "edit_item" else []
+            if kind == "edit_item" and self.new_item:
+                return None
+        elif kind in ("add_party", "edit_party"):
+            phone = "9" + str(r.randint(10 ** 8, 10 ** 9 - 1))
+            self.new_person = kind == "add_party"
+            s["n"] = phone.translate(DIGITS) if self.digits else phone
+            reply.update(name=self.answer_party(), phone=phone)
+            people = [self.person]
+        elif kind == "delete":
+            self.new_person = self.new_item = False
+            who = r.random() < .5
+            s["x"] = s["P"] if who else self.goods_word
+            reply.update(table="parties" if who else "items", name=self.party() if who else self.item())
+            people, goods = ([self.person], []) if who else ([], [self.good])
+        elif kind == "export":
+            f = r.choice(["xlsx", "csv"])
+            s["f"] = "Excel" if f == "xlsx" else "CSV"
+            reply.update(table=t, format=f)
+        elif kind == "stock":
+            self.new_item = False
+            reply["item"] = self.item()
+            goods = [self.good]
+        else:  # a new login: the name is copied as typed
+            user, role = self.person[0].split()[0].lower() + r.choice(["", "1", "_k"]), r.choice(["accountant", "cashier", "sales staff", "store keeper"])
+            s.update(u=user, r=role)
+            reply.update(username=user, role=role)
+        return self.finish(way.format(**s), entry=False), reply, people, goods
+
+    def way(self, lists):
+        own = [x for x in lists[COL[self.base]] if held_out(x) == self.held] or ([] if self.held else lists[COL[self.base]])
+        self.frame = self.rng.choice(own) if own else ""
+        return self.frame
+
+    def known(self, people, goods):
+        """The lists the app sends: the names in the sentence (if the shop knows them) among others, never two words for one thing."""
+        r = self.rng
+        p = [] if self.new_person else list(people)
+        g = [] if self.new_item else list(goods)
+        more_p = r.sample([x for x in PEOPLE if x not in people and x not in (self.person, self.other)], r.randint(2, 9))
+        more_g = r.sample([x for x in GOODS if x != self.good], r.randint(2, 8))
+        ps, gs = [self.party(x) for x in p + more_p], [self.item(x) for x in g + more_g]
+        r.shuffle(ps), r.shuffle(gs)
+        return gs, ps
+
+
+def latin_text(text):
+    return re.sub("[઀-૿]+", lambda m: latin(m[0]), text)
+
+
+def generate(rng, n, held):
+    """n examples → (said, reply, goods list, people list, meta). held: only ways of saying it that are never trained on."""
+    kinds = [k for k, w in WEIGHTS for _ in range(w)]
+    out, tries = [], 0
+    while len(out) < n and tries < n * 60:
+        tries += 1
+        t = Talk(rng, held)
+        made = t.make(rng.choice(kinds))
+        if not made or held_out(t.frame) != held:
+            continue
+        said, reply, people, goods = made
+        items, parties = t.known(people, goods)
+        out.append((said, reply, items, parties, t.today.isoformat(), {"lang": t.lang, "frame": t.frame}))
+    return out

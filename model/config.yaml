@@ -2,7 +2,7 @@
 # Flat "key: value" only: model/common.py reads it without any package.
 
 # Base model on Hugging Face. Both are Apache-2.0 (fine-tuning and sharing allowed, keep the license + notices).
-#   Qwen/Qwen3-1.7B  better, ~25 min on a free T4
+#   Qwen/Qwen3-1.7B  better, ~75 min on a free T4 (estimate)
 #   Qwen/Qwen3-0.6B  faster on a Pi, weaker
 base_model: Qwen/Qwen3-1.7B
 base_ollama: qwen3:1.7b          # the same base in Ollama: eval/compare.py scores it against ours
@@ -20,7 +20,7 @@ epochs: 2
 learning_rate: 2e-4
 batch_size: 4
 grad_accum: 4                    # effective batch = batch_size x grad_accum = 16
-max_seq_len: 1024                # tokens; longer examples are dropped (and counted)
+max_seq_len: 1280                # tokens; longer examples are dropped (and counted). Gujarati letters need more: the longest is ~1050
 warmup_ratio: 0.03
 seed: 42
 

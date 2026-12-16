@@ -6,6 +6,7 @@ pipeline_tag: text-generation
 language:
   - en
   - hi
+  - gu
 tags:
   - lora
   - gguf
@@ -32,7 +33,7 @@ upgrade: outside these jobs it behaves like the base model.
 |---|---|---|
 | understand | a question + the last few chat questions | JSON: what the user wants, 1-2 clean web search queries, which tool to use |
 | formula | a maths word problem | JSON: the formula with the question's numbers; **code computes the number** |
-| books | a shop owner's sentence, in English, broken English or Hinglish | JSON: one accounting action (sale, purchase, goods returned, payment, expense, money moved between cash, bank and owner, reports, corrections) with numbers copied, never computed |
+| books | a shop owner's sentence, in English, broken English, Hinglish or Gujarati (its own or English letters) | JSON: one accounting action (sale, purchase, goods returned, payment, expense, money moved between cash, bank and owner, reports, corrections) with numbers copied, never computed |
 | honest | documents (CONTEXT) + a question | a short cited answer, or "I don't find that in your documents." |
 
 The system prompts are the exact ones the app sends. Use the same prompts, `think: false` and a low temperature.
@@ -75,7 +76,7 @@ The "honest" questions include the app's own test questions (`tests/eval/`), whi
 - **Not an accounting system by itself**, and no replacement for an accountant, Tally or Oracle: the books, GST, invoices and
   reports are made by the app's code. It reads one entry per sentence; bills with many items use the form.
 - **Honest:** saying "not found" depends on the CONTEXT it is given; it can still miss an answer or quote the wrong part.
-- **Languages:** English, and Hindi written in Latin letters (Hinglish). Other languages are untested.
+- **Languages:** English, Hindi in Latin letters (Hinglish) and Gujarati in both letters, for the books only. Other languages are untested.
 - **Scores** come from generated test sets plus a few dozen real questions; real-world accuracy will be lower.
 - No safety tuning beyond the base model. Not for medical, legal or financial decisions.
 

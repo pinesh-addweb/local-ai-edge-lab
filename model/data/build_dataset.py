@@ -11,7 +11,7 @@ not in the app yet is skipped with a warning.
 Skills:
   understand  question + recent chat -> JSON {task, queries, use, answer, fresh}    (intent.UNDERSTAND_PROMPT)
   formula     maths word problem -> JSON formula; every expression checked by calc.evaluate()  (calc.WORD_PROBLEM_PROMPT)
-  books       shop sentence (English / Hinglish) -> JSON action; numbers copied, never computed  (books.PARSE_PROMPT)
+  books       shop sentence (English, Hinglish, Gujarati, mixed) -> JSON action; numbers copied, never computed  (books.PARSE_PROMPT)
   honest      answer from CONTEXT, or "I don't find that in your documents."   (rag.INSTRUCTIONS)
 """
 import hashlib, argparse, datetime, glob, json, math, os, random, re, sys
@@ -19,11 +19,14 @@ import hashlib, argparse, datetime, glob, json, math, os, random, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import common  # noqa: E402
+sys.path.insert(0, HERE)
+import talk  # noqa: E402
 
 SOURCES = os.path.join(HERE, "sources")
 LOG_FILE = os.path.join(common.ROOT, ".data", "understand.jsonl")  # real examples logged by the app (private)
 NOT_FOUND = "I don't find that in your documents."
-BASE_COUNTS = {"understand": 400, "formula": 800, "books": 1500}  # generated examples per skill at --scale 1
+BASE_COUNTS = {"understand": 400, "formula": 800, "books": 1500}
+TALK_COUNTS = (4200, 450)  # books: freely worded sentences (talk.py) for training, and for the test: ways of saying it never trained on  # generated examples per skill at --scale 1
 
 
 def _src(name):
@@ -652,6 +655,18 @@ def gen_books(rng, n, system):
     return out
 
 
+def talk_books(rng, n, system, held):
+    """Freely worded sentences in five languages (talk.py). held: for the test only."""
+    out = []
+    for said, reply, items, parties, today, meta in talk.generate(rng, n, held):
+        allowed = ACTIONS if rng.random() < 0.7 else [a for a in ACTIONS if a in (reply["action"], "unclear") or rng.random() < 0.5]
+        if reply["action"] != "unclear" and rng.random() < 0.02:  # something this person may not do
+            allowed = [a for a in ACTIONS if a != reply["action"]]
+            reply = {"action": "unclear", "question": "You are not allowed to do that. Shall I write something else?"}
+        out.append(example("books", system, books_user(today, items, parties, allowed, said), reply, action=reply["action"], held=held, **meta))
+    return out
+
+
 def seed_books(system):
     return [example("books", system, books_user(ex["today"], ex["items"], ex["parties"], ACTIONS, ex["said"]),
                     ex["reply"], action=ex["reply"]["action"], seed=True) for ex in _src("books.json")["examples"]]
@@ -885,6 +900,9 @@ def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1
             rows = seed_formula(system, calc) + gen_formula(rng, n, system, calc)
         elif skill == "books":
             rows = seed_books(system) + gen_books(rng, n, system)
+            talk_rng = random.Random("{}-talk".format(seed))
+            extra_train = talk_books(talk_rng, max(60, int(TALK_COUNTS[0] * scale)), system, False)
+            extra_val = talk_books(talk_rng, max(30, int(TALK_COUNTS[1] * scale)), system, True)
         elif skill == "understand":
             rows = seed_understand(system) + gen_understand(rng, n, system)
             if use_logs:

@@ -23,7 +23,7 @@ the model is trained on what it will see. A skill whose prompt is not in the app
   1. DATA (laptop)        2. TRAIN (free GPU)      3. EXPORT (GPU)          4. EVAL                 5. PUBLISH
   build_dataset.py  ──▶  train_lora.py      ──▶  to_gguf.sh         ──▶  compare.py       ──▶  push_hf.py
   train/val.jsonl        LoRA adapter            Q4_K_M .gguf +          ours vs base,           push_ollama.sh
-  stdlib, seeded         ~25 min on a T4         Modelfile               must beat it            (only if it passed)
+  stdlib, seeded         ~75 min on a T4         Modelfile               must beat it            (only if it passed)
 ```
 
 ## Run it
@@ -80,7 +80,11 @@ The app's own test questions (`tests/eval/*.json`) are used only for scoring, ne
 - **Numbers are copied, never computed** by the model: totals, interest and GST are done by code.
 - **The same list as the app.** Books actions and permissions are compared with `pi-server/books.py` by the tests, and the
   sentences the app is tested with (`tests/test_usecases.py`) are never trained on.
-- **Hinglish and simple English**, because the people using the books helper may not write formal English.
+- **Free talk, not fixed sentences** (`data/talk.py`): a random event comes first (who, what, which way, numbers, payment, day),
+  then one of 300+ ways to say it, with the parts in any order, synonyms, typing mistakes, 55 names, 29 goods and the shop's
+  own spelling ("Rice", "chawal", "ચોખા"). English, Hinglish, Gujarati, Gujarati in English letters, and mixed.
+- **The test asks new sentences.** About every 7th way of saying things is never trained on, only tested, so the score shows
+  whether the model understands, not whether it remembers. `compare.py` prints that score per language.
 - **Hand-written seeds** in `data/sources/*.json`: add your own examples there (fictional names only).
 - **Real questions**: the app logs `understand` requests to `.data/understand.jsonl`; they are added to training
   (not to the eval set). They are private: `model/data/out/` is git-ignored. `--no-logs` leaves them out.
@@ -94,7 +98,7 @@ The app's own test questions (`tests/eval/*.json`) are used only for scoring, ne
 | Hugging Face | free account | public models free; a write token for uploads |
 | Ollama | free account at ollama.com | add your machine's key to push |
 
-One full run (1.7B, about 3000 examples, 2 epochs) takes about 25 minutes of training plus 10 minutes of export on
+One full run (1.7B, about 6700 examples, 2 epochs) should take about 75 minutes of training (an estimate, not run yet) plus 10 minutes of export on
 a T4. The 0.6B model trains in about half that. Nothing here needs a paid service.
 
 **Limits:** a 1.7B model still makes mistakes. The app checks its JSON, computes numbers in code and shows sources.

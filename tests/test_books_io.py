@@ -87,7 +87,7 @@ class ChangeTest(Base):
             "remove user ravi": {"action": "set_role", "username": "ravi", "role": ""},
         }.items():
             self.assertEqual(q(said), want, said)
-        for unsure in ("delete sale 3 and purchase 4", "change sale 3 to 6", "change sale 3 rate to 2 lakh", "change price of wheat to 5"):
+        for unsure in ("delete sale 3 and purchase 4", "change sale 3 to 6", "change price of wheat to 5"):
             self.assertIsNone(q(unsure), unsure)
 
 

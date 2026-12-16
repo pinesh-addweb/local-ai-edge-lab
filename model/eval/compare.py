@@ -144,7 +144,7 @@ def ask(model, row):
 
 
 def run(model, rows, calc, log_path):
-    per, t0 = {}, time.time()
+    per, unseen, t0 = {}, {}, time.time()
     with open(log_path, "w", encoding="utf8") as log:
         for i, row in enumerate(rows):
             reply = ask(model, row)
@@ -154,9 +154,15 @@ def run(model, rows, calc, log_path):
             p["n"] += 1
             p["right"] += ok
             p["json_ok"] += valid
+            if row["meta"].get("frame"):  # books, said in a way it was never trained on: the real exam, per language
+                g = unseen.setdefault(row["meta"]["lang"], [0, 0])
+                g[0] += ok
+                g[1] += 1
             log.write(json.dumps({"id": row["id"], "ok": ok, "reply": reply}, ensure_ascii=False) + "\n")
             print("\r  %s: %d/%d" % (model, i + 1, len(rows)), end="", flush=True)
     print("  (%.0f s)" % (time.time() - t0))
+    for lang, (right, n) in sorted(unseen.items()):
+        print("    books in new words, %-8s %3d of %3d right" % (lang, right, n))
     try:
         post("/api/generate", {"model": model, "keep_alive": 0})  # free the RAM before the next model
     except Exception:

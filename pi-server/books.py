@@ -1707,6 +1707,14 @@ def _period(s):
     return False if _OTHER_TIME.search(s) else None
 
 
+_SCALED = re.compile(r"(?i)(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(thousand|hazaa?r|hajaa?r|lakhs?|lacs?|crores?|karod)\b")
+_SCALE = {"t": 1000, "h": 1000, "l": 100000, "c": 10000000, "k": 10000000}
+
+
+def fmt_plain(x):
+    return str(int(x)) if x == int(x) else repr(round(x, 2))
+
+
 def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
     """Common sentences without the model: "sold 5 rice to ramesh at 1200 cash", "bought 10 bags sugar from
     kumar traders @1850 credit", "stock", "stock of rice", "today's report", "profit this month", "who owes me".
@@ -1714,6 +1722,7 @@ def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
     if gujarati.is_it(text):
         return _gujarati(text, known_items, known_parties, roles)[0]
     raw = " " + re.sub(r"\s+", " ", re.sub(r"(?i)₹|\brs\.?(?=\s|\d)|\binr\b", " ", text)) + " "
+    raw = _SCALED.sub(lambda m: fmt_plain(float(m[1].replace(",", "")) * _SCALE[m[2][0].lower()]), raw)  # "4 thousand" is 4000, not 4
     raw = re.sub(r"(?i)(\d)(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", r"\1 \2", raw)  # "10box" → "10 box"
     s = raw.lower()
     change = _quick_change(s, raw, known_items, known_parties)  # "change last sale to credit" before "make ravi a …"
@@ -1744,7 +1753,7 @@ def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
                         ("low_stock", r"low stock|running low|khatam"), ("profit", r"\bprofit\b|munafa|fayda"),
                         ("gst", r"\bgst\b"), ("expenses", r"\bexpenses\b|\bkharch[ae]\b"), ("sales", r"\bsales\b|bikri"), ("purchases", r"\bpurchases\b|khareed"),
                         ("daybook", r"day ?book|today'?s? report|aaj ka hisaab|report|^\W*(?:show\s+|my\s+)*cash(?:\s+(?:report|flow|in hand))?\s+(?:today|yesterday|this|last)\b")):
-        if re.search(words, s) and not re.search(r"\d", s) and len(s.split()) <= 6:
+        if re.search(words, s) and not re.search(r"\d|\b(?:excel|csv|file)\b", s) and len(s.split()) <= 6:
             a = {"action": "report", "kind": "today" if kind == "daybook" and "today" in s else kind}
             period = _period(s) if kind not in ("balances", "low_stock") else None  # those two are always "now"
             if period is False:
@@ -1777,7 +1786,7 @@ def _gujarati(text, items, parties, roles):
 
 
 # "did not sell", "returned 2 bags", "10% discount": not an ordinary entry, so the rules keep their hands off
-_NOT_AN_ENTRY = re.compile(r"\b(?:not|don'?t|didn'?t|never|nahi|nahin|mat|return(?:ed|s)?|wapas|discount|advance|free|lena|dena)\b|%\s*off")
+_NOT_AN_ENTRY = re.compile(r"\b(?:not|don'?t|didn'?t|never|nahi|nahin|mat|return(?:ed|s)?|wapas|lauta\w*|discount|advance|free|lena|dena)\b|%\s*off")
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
@@ -1790,15 +1799,15 @@ def _said_date(s):
     if m:
         back = (now.weekday() - _DAYS.index(m[1])) % 7 or 7
         return (now - datetime.timedelta(days=back)).isoformat(), s[:m.start()] + " " + s[m.end():]
-    month = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+    month = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
     d = mth = y = None
-    m = re.search(r"\b(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+" + month + r"\b(?:\s+(20\d\d)\b)?", s)
+    m = re.search(r"(?<![\d.,])(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+" + month + r"\b(?:\s+(20\d\d)\b)?", s)
     if m:
-        d, mth, y = int(m[1]), _MONTHS.index(m[2]) + 1, m[3]
+        d, mth, y = int(m[1]), _MONTHS.index(m[2][:3]) + 1, m[3]
     else:
         m = re.search(r"\b(?:on\s+)" + month + r"\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:\s+(20\d\d)\b)?", s)
         if m:
-            d, mth, y = int(m[2]), _MONTHS.index(m[1]) + 1, m[3]
+            d, mth, y = int(m[2]), _MONTHS.index(m[1][:3]) + 1, m[3]
         else:
             m = re.search(r"\b(?:on\s+)?(\d{1,2})[/.-](\d{1,2})[/.-](20\d\d|\d\d)\b", s)
             if m:
@@ -1985,15 +1994,19 @@ def _quick_money(s, parties):
     "kumar traders ko 5000 diye online", "bijli ka bill 1340 bhara online", "rent 8000 paid"."""
     mode = "bank" if re.search(r"\b(online|upi|bank|gpay|phonepe|paytm|neft|cheque)\b", s) else "cash"
     num = lambda x: float(x.replace(",", ""))  # noqa: E731
+    # "yesterday gave 768 to Peter": the day is no name (the date is read from the whole sentence)
+    s = re.sub(r"^\W*(?:(?:yesterday|today|now|just now|this (?:morning|evening)|kal|aaj|abhi)\b\W*(?:(?:shaam|subah)\s+(?:ko\s+)?)?)+", " ", s)
     m = re.fullmatch(r"\s*(?:(?:add|enter|record|new)\s+)?(?:an?\s+)?(?:expense|spent|kharcha)\s+(?:of\s+)?" + _N + r"\s+(?:rupees\s+)?(?:(?:for|on|in)\s+)?"
                      r"([a-z][a-z ]{1,38}?)(?:\s+(?:by\s+|in\s+)?(?:cash|online|upi|bank|gpay|phonepe|paytm|yesterday|today|kal))*\s*", s)
-    if m:
+    if m and not re.search(r"\b(?:cancel|delete|remove|galat|wrong|mistake|hata\w*|mita\w*)\b", m[2]):
         return {"action": "expense", "category": m[2].strip(), "amount": num(m[1]), "mode": mode}
     cat = next((v for k, v in _EXPENSE_WORDS.items() if re.search(r"\b" + k + r"\b", s)), None)
     m = re.search(r"\b" + _N + r"\b", s)
-    if cat and len(re.findall(r"\d[\d,.]*", s)) > 1:
+    if cat and (len(re.findall(r"\d[\d,.]*", s)) > 1 or re.search(_N + r"\s*(?:" + "|".join(_UNITS) + r")\b", s)):
         return None  # "rent for 2 months 16000": which number is the money? Let the model read it
-    if cat and m and re.search(r"\b(bhara|bhari|diya|diye|paid|pay|spent|kharcha|kharch|bill)\b", s) and not re.search(_SELL + "|" + _BUY, s):
+    if cat and cat != "salary" and _find_name(s, parties)[0]:
+        return None  # "180 tea arrived from Kavita": goods, not a cup of tea
+    if cat and m and re.search(r"\b(bhara|bhari|diya|diye|paid|pay|spent|kharcha|kharch|bill|lage)\b", s) and not re.search(_SELL + "|" + _BUY, s):
         return {"action": "expense", "category": cat, "amount": num(m[1]), "mode": mode}
     if cat and m and re.fullmatch(r"\s*(?:[a-z]+\s+){1,2}" + _N + r"\s*(?:rupees\s*|cash\s*|upi\s*|online\s*)?", s) or \
             cat == "salary" and m and re.fullmatch(r"\s*salary\s+" + _N + r"\s+(?:to|for)\s+[a-z ]+", s):
@@ -2006,16 +2019,22 @@ def _quick_money(s, parties):
     pats = [(r"^\s*([a-z][a-z .]{1,40}?)\s+ne\s+" + _N + r"\s+(?:rupees?\s+)?(?:diye|diya|de diye|bheje|bheja|pay kiye)\b", "received"),
             (r"^\s*([a-z][a-z .]{1,40}?)\s+(?:se|from)\s+" + _N + r"\s+(?:rupees?\s+)?(?:aaye|aaya|aya|aye|mile|mila|received|got|aa gaye)\b", "received"),
             (r"^\s*(?:received|got)\s+" + _N + r"\s+from\s+([a-z][a-z .]{1,40}?)\s*(?:\b(?:in|by|via|cash|online|upi)\b.*)?$", "received*"),
-            (r"^\s*([a-z][a-z .]{1,40}?)\s+(?:paid|gave|ne diye|ne diya|ne bheje)\s+(?:me\s+|us\s+)?" + _N + r"\b", "received"),
+            (r"^\s*([a-z][a-z .]{1,40}?)\s+(?:paid|gave|ne diye|ne diya|ne bheje)\s+(?:me\s+|us\s+)?" + _N + r"(?![\d,.]*\d|\s+to\b)", "received"),
             (r"^\s*([a-z][a-z .]{1,40}?)\s+(?:ko|to)\s+" + _N + r"\s+(?:rupees?\s+)?(?:diye|diya|de diye|paid|bheje|bheja)\b", "paid"),
             (r"^\s*(?:paid|gave|sent)\s+" + _N + r"\s+to\s+([a-z][a-z .]{1,40}?)\s*(?:\b(?:in|by|via|cash|online|upi)\b.*)?$", "paid*")]
     for rx, direction in pats:
         m = re.search(rx, s)
         if m:
             name, amount = (m[2], m[1]) if direction.endswith("*") else (m[1], m[2])
+            name = name.strip(" .")
             name = re.sub(r"\s+(in|by|via)$", "", re.sub(r"\s+(?:against|for|towards|of|last|old|his|her|their|today|yesterday)\b.*$", "", name.strip()))
-            if name in ("i", "we", "maine", "humne") or cat:
-                return None
+            name = re.sub(r"\s+paid$", "", name)
+            inside = _find_name(name, parties)[0]
+            if inside and inside.lower() != name and name.endswith(inside.lower()):
+                return None  # "note Ramesh": something stands before a name we know
+            if name in ("i", "we", "maine", "humne") or cat or re.search(r"\b(?:supplier|customer|note|please|write|so|ok|hi|boss|yesterday|today|morning|now|ki|ka|ke|me|mein|pe|par|se|gpay|phonepe|paytm|on|udhaa?r|baaki)\b", name) \
+                    or re.search(_N + r"\s*(?:" + "|".join(_UNITS) + r")\b", s):
+                return None  # no name, or goods and not money
             return {"action": "payment", "party": _who(name, parties), "direction": direction.rstrip("*"),
                     "amount": num(amount), "mode": mode}
     return None
@@ -2167,7 +2186,7 @@ def _quick_bill(s, items, parties):
 
 def _quick_return(s, items, parties):
     """Goods back: "Ramesh returned 1 bag rice", "return 2 bags rice to Kumar Traders", "ramesh ne 1 bag rice wapas kiya"."""
-    if not re.search(r"\b(?:return(?:ed|s)?|wapas|gave back|sent back)\b", s) or re.search(r"\b(?:not|never|nahi|don'?t)\b", s):
+    if not re.search(r"\b(?:return(?:ed|s)?|wapas|lauta\w*|gave back|sent back)\b", s) or re.search(r"\b(?:not|never|nahi|don'?t)\b", s):
         return None
     t = re.sub(r"\b(?:sales?|purchase)\s+returns?\b", lambda m: " purchaseback " if m[0].startswith("p") else " saleback ", s)
     party, t = _find_name(t, parties)
@@ -2180,7 +2199,7 @@ def _quick_return(s, items, parties):
     from_them = bool(re.search(r"\bsaleback\b|\bfrom\s+\x01|\x01\s+(?:se|ne)\b|^\W*\x01\s+(?:has\s+)?(?:returned|returns|gave back|sent back)\b", t))
     nums = re.findall(_N, _GST.sub(" ", t))
     left = [w for w in re.findall(r"[^\s\d,.\x00\x01]+", t) if w not in _FILL and w not in
-            {"return", "returned", "returns", "wapas", "gave", "sent", "back", "goods", "saleback", "purchaseback", "kiya", "kiye", "kar", "diya", "diye", "has", "have"}]
+            {"return", "returned", "returns", "wapas", "lauta", "lautaya", "lautaye", "gaya", "gave", "sent", "back", "goods", "saleback", "purchaseback", "kiya", "kiye", "kar", "diya", "diye", "has", "have"}]
     if back_to_them == from_them or not 1 <= len(nums) <= 2 or left:
         return None
     a = {"action": "sale" if from_them else "purchase", "back": True, "party": party, "item": item, "qty": float(nums[0].replace(",", ""))}
@@ -2195,9 +2214,11 @@ def _quick_return(s, items, parties):
 
 _UNITS = {"bag": "bag", "bags": "bag", "bori": "bag", "kg": "kg", "kgs": "kg", "kilo": "kg", "pcs": "pcs", "pc": "pcs", "piece": "pcs",
           "pieces": "pcs", "nos": "pcs", "box": "box", "boxes": "box", "packet": "packet", "packets": "packet", "litre": "litre",
-          "litres": "litre", "l": "litre", "dozen": "dozen", "carton": "carton", "cartons": "carton"}
+          "litres": "litre", "l": "litre", "dozen": "dozen", "carton": "carton", "cartons": "carton",
+          "pkt": "packet", "sack": "bag", "sacks": "bag", "katta": "bag", "ltr": "litre", "peti": "box", "tin": "tin", "tins": "tin", "dabba": "tin", "roll": "roll", "rolls": "roll",
+          "metre": "metre", "metres": "metre", "meter": "metre", "meters": "metre", "nag": "pcs", "darjan": "dozen"}
 _FILL = set("""a an the of at for rate rates each per ka ke ki me mein main se ko ne hai he i we maine humne on by in and rupees rupee rupaye
-price please add enter record new entry paid pay payment will he she they yesterday today kal aaj to from with @ , . - =""".split()) | set(_UNITS) | set(_PAID)
+price please add enter record new entry paid pay payment will he she they yesterday today kal aaj customer supplier to from with @ , . - =""".split()) | set(_UNITS) | set(_PAID)
 
 
 def _find_name(s, known):
@@ -2293,7 +2314,7 @@ def _hinglish(s, items, parties):
     paid = next((v for k, v in _PAID.items() if re.search(r"\b" + k + r"\b", s)), None)
     if not item and not unit:  # money
         if len(numbers) != 1 or words and words != ["paytm"] or paid == "credit" or case == "ke" and verb != "got":
-            return False if case == "ne" or not words else None  # "driver ko ... diye": the expense rules may know it
+            return False if case == "ne" or not words or len(numbers) == 2 else None  # "driver ko ... diye": the expense rules may know it
         return {"action": "payment", "party": party, "direction": "paid" if out == "out" else "received", "amount": numbers[0][1],
                 "mode": "bank" if paid == "bank" or re.search(r"\b(?:paytm|neft|cheque)\b", s) else "cash"}
     if not item and 1 <= len(words) <= 3 and " ".join(words) in re.sub(r"\s+", " ", left) and all(re.fullmatch(r"[^\W\d_]+", w) for w in words):
@@ -2324,6 +2345,8 @@ def _quick_slots(s, items, parties):
     "sold rice 5 bags to ramesh at 1200", "ramesh bought 5 bags rice at 1200", "2 bori chawal sita ko 1500 me becha"."""
     if _OTHER_TIME.search(s) or _TALK.search(s):
         return None
+    if len(_all_names(s, [p for p in parties if not any(rx.fullmatch(p.lower()) for _, rx in _H_VERBS)])) > 1:
+        return None  # "sold rice to Sita and got 500 from Ramesh": two entries
     t = " " + re.sub(r"\bpay(?:s|ing)?\s+later\b", "later", _GST.sub(" ", s)) + " "
     party, t = _find_name(t, parties)
     if party:
@@ -2331,6 +2354,11 @@ def _quick_slots(s, items, parties):
         m = re.search(r"\b(?:to|from)\s+\x01\s+([a-z]+)(?=\s+(?:at|@|for|on|cash|credit|upi|bank|udhaa?r)\b|\s*$)", t)
         if m and m[1] not in _FILL and not re.fullmatch(_SELL_W + "|" + _BUY_W + "|" + "|".join(re.escape(i.split()[0].lower()) for i in items if i.split()), m[1]):
             party, t = f"{party} {m[1].title()}", t[:m.start(1)] + t[m.end(1):]  # "Ramesh Kumar" is not Ramesh
+    t = re.sub(r"\x01\s+sold\s+(?:to\s+)?(?:us|me)\b", " from \x01 bought ", t)  # he sold, so we bought
+    from_us = party and re.search(r"\bfrom\s+(?:us|me|our\s+(?:shop|store))\b", t)  # "Ali got 18 kg from our shop": we sold it
+    if from_us:
+        t = t[:from_us.start()] + " " + t[from_us.end():]
+        t = re.sub(r"\b(?:got|collected)\b", " ", t)
     item, t = _find_name(t, items)
     # goods coming in, without a word for buying: "add new stock for biscuits 10 box at 250", "10 box biscuits aaya"
     if item and not re.search(_SELL, t) and (re.search(r"\bstock\b", t) and re.search(r"\b(?:add|put|new|more|increase|restock|purchase|received|got|came|in)\b", t)
@@ -2340,6 +2368,7 @@ def _quick_slots(s, items, parties):
         t = re.sub(r"\b(?:update|put|increase|restock(?:ed)?|received|got|came|arrived|aaya|aaye|aayi|more|also|in|purchase|" + _BUY_W + r")\b", " ", t) + " purchase "
     by_them = bool(party and re.search(r"^\W*(?:(?:kal|aaj|yesterday|today)\s+)?\x01\s+(?:ne\s+)?(?:" + _BUY_W + r"|took|takes|taken|le gaya|le gayi)\b", t)
                           or re.search(r"\b(?:" + _BUY_W + r"|taken)\s+by\s+\x01", t))
+    by_them = by_them or bool(from_us and not re.search(_SELL, t))
     if re.search(_SELL_W.join((r"\b(?:", r")\s+by\s+\x01")), t) or not by_them and re.search(r"\x01\s+(?:(?!to\b|from\b|at\b)\S+\s+)*(?:liya|liye|li)\b", t) and not re.search(r"\x01\s+se\b", t):
         return None  # "sold by Ramesh", "ramesh 5 bag rice liya": who sold to whom?
     sale = by_them or bool(re.search(_SELL, t) or re.search(r"\bsale\b", t))
@@ -2708,6 +2737,8 @@ def understand(said, user, call=None, model=None):
         roles = [r["name"] for r in con.execute("SELECT name FROM roles")]
     if gujarati.is_it(said):  # never on to the guesses below: they do not know who gave and who got in Gujarati
         a, question = _gujarati(said, items, parties, roles)
+        if not a and question in gujarati.TEXT["unread"] and call and str(model or "").startswith("edge-lab"):
+            a, _ = _by_model(said, perms, items, parties, call, model)  # our own model was trained on Gujarati; a card still comes first
         if not a and not question:
             question = "આમ લખી શકો: " + "; ".join(f"\"{x}\"" for x in examples(perms).get("ગુજરાતી", [])) + "."
         return a, question
@@ -2735,12 +2766,17 @@ def understand(said, user, call=None, model=None):
                      "For an advance, type \"received 2000 from Ramesh\"."
     if call is None or not str(model or "").startswith("edge-lab"):  # not our own trained model (model/)
         return _by_facts(said, items, parties)
+    return _by_model(said, perms, items, parties, call, model)
+
+
+def _by_model(said, perms, items, parties, call, model):
+    """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     d = call(model, PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=3072, schema=PARSE_SCHEMA)
     if not isinstance(d, dict):
         return None, "I could not read that. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     if d.get("action") == "unclear":
         return None, str(d.get("question") or "Could you say that again with the item, quantity and rate?")[:300]
-    if _invented(d, said):
+    if _invented(d, gujarati.names_in(said, items + parties) if gujarati.SCRIPT.search(said) or gujarati.is_it(said) else said):
         return None, "I'm not sure I read that right. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     known = next((i for i in items if i.lower() == str(d.get("name") or d.get("item") or "").strip().lower()), None)
     if d.get("action") == "add_item" and known and d.get("stock"):  # more of a known item is a purchase
@@ -2758,6 +2794,13 @@ def understand(said, user, call=None, model=None):
     if d.get("action") in ("sale", "purchase", "payment", "expense"):
         day, rest = _said_date(said.lower())
         used = {float(d[k]) for k in ("qty", "rate", "amount", "gst") if isinstance(d.get(k), (int, float))}
+        if d.get("date") and not day:  # "4 tarikh ko", "ગઈકાલે": a day the model read. It must be in the sentence too
+            near = {(datetime.date.today() - datetime.timedelta(days=n)).isoformat() for n in (0, 1)}
+            on = float(str(d["date"])[8:10] or 0) if re.fullmatch(r"\d{4}-\d\d-\d\d", str(d["date"])) else None
+            if on and on in {float(n.replace(",", "")) for n in re.findall(_N, rest)} - used:
+                used.add(on)
+            elif d["date"] not in near:
+                return None, "Which day was that? Please add it like: \"... on 12 dec\"."
         if day is False or not _BIG.search(said) and any(float(n.replace(",", "")) not in used for n in re.findall(_N, rest)):
             return None, "That is more than one thing, or a date I can't read. Please enter one thing at a time, like: " \
                          "\"sold 5 bags rice to Ramesh at 1200 on 12 dec\"."

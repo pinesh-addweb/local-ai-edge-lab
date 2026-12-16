@@ -877,13 +877,14 @@ class UseCases(unittest.TestCase):
                         self.assertTrue(r.get("answer"), r)
                         self.assertEqual(self.books_now(), before)
                         continue
+                    if latin and said == latin and what in ("new item", "new customer"):
+                        self.assertIn("already in your", r.get("question") or "")  # hetal is the હેતલ of a moment ago
+                        continue
                     self.assertTrue(r.get("card"), r)
                     self.assertEqual(self.books_now(), before)  # only a card so far
                     done = dict(r["action"], **r["action"].get("changes", {}))
                     got = {k: done.get(k) for k in want if want[k] != "last"}  # "last" is the number of the entry by now
                     self.assertEqual(got, {k: v for k, v in want.items() if v != "last"})
-                    if latin and said == latin and what in ("new item", "new customer"):
-                        continue  # the same once more is another name: the card is enough
                     self.assertIn("answer", c.do(**r["action"]))
                     if what != "open the books" or before[0]["settings"]:
                         self.assertNotEqual(self.books_now() if what != "new password" else None, before)

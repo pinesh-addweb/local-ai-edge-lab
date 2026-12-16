@@ -125,6 +125,14 @@ Ramesh ne 5 bag Rice liya hai|S Ramesh Rice 5 0
 ramesh ne 5 bag rice liya tha kal|S Ramesh Rice 5 0
 ramesh ne 5 bag rice kharid liya|S Ramesh Rice 5 0
 ramesh ne 1200 liya rice|ask
+light bill 4 thousand|E 4000 cash
+Sita paid us 7 thousand|IN Sita 7000 cash
+ramesh ne 2 lakh diye|IN Ramesh 200000 cash
+yesterday gave 768 to Ramesh cash|OUT Ramesh 768 cash
+this morning gave 14000 to Sita online|OUT Sita 14000 bank
+supplier ramesh gave 52 Sugar rate 2739|ask
+sita got 18.5 kgs sugar rate 24 from our shop|S Sita Sugar 18.5 24
+ramesh ko 28 kg sugar lauta diya|P Ramesh Sugar 28 0
 ramesh ne 5 bag besan liya|S Ramesh Besan 5 0
 ramesh ne 5 bag basmati rice liya|S Ramesh Basmati Rice 5 0
 kya ramesh ne 5 bag rice liya|ask
@@ -176,6 +184,24 @@ class Hinglish(unittest.TestCase):
                         self.assertEqual((a or {}).get("action"), want)
                         if a:
                             self.assertEqual((a["party"], a["item"], a["qty"]), (name, "Rice", 5))
+
+    def test_our_own_model_reads_what_the_rules_cannot(self):
+        """Gujarati goes to our trained model ("edge-lab-…") only when no rule can read it, and nothing it invents gets through."""
+        said, right = "દુકાનમાંથી ૭ બોરી ચોખા વેચાયા, ઘરાક રમેશભાઈ, ૧૭૧૨ રૂપિયાના ભાવે", {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 7, "rate": 1712}
+        asked = []
+
+        def model(reply):
+            return lambda *a, **k: asked.append(a) or dict(reply)
+        self.assertEqual(books.understand(said, OWNER, model(right), "edge-lab-1.7b")[0], right)
+        self.assertIsNone(books.understand(said, OWNER, model(right), "qwen3:1.7b")[0])  # a general model is not asked
+        self.assertEqual(len(asked), 1)
+        for wrong in ({"qty": 8}, {"rate": 1700}, {"party": "Sita"}, {"date": "2026-01-01"}):
+            a, question = books.understand(said, OWNER, model(dict(right, **wrong)), "edge-lab-1.7b")
+            self.assertIsNone(a, wrong)
+            self.assertTrue(question)
+        del asked[:]
+        self.assertEqual(books.understand("રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", OWNER, model(right), "edge-lab-1.7b")[0]["rate"], 1200)
+        self.assertFalse(asked)  # a rule could read it: no model
 
     def test_bill(self):
         for said, kind in (("ramesh ne 5 bag rice aur 2 kg tea liya", "sale"), ("ramesh ko 5 bag rice aur 2 kg tea diya", "sale"),

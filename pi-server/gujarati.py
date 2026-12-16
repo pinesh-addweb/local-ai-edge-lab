@@ -15,8 +15,8 @@ _WORDS = {
     "SOLD": "વેચ્યા વેચ્યું વેચ્યો વેચી | vechya vechyu vechyo vechi vechyaa sold",
     "BOUGHT": "ખરીદ્યા ખરીદ્યું ખરીદ્યો | kharidya kharidyu kharidyo bought",
     "TOOK": "લીધા લીધું લીધો લીધી લઈ_ગયા લઈ_ગયો લઈ_ગઈ લઇ_ગયા | lidha lidhu lidho lidhi lai_gaya lai_gayo lai_gai",
-    "GAVE": "આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા ચૂકવી_દીધા | "
-            "aapya aapyu aapyo aapi apya apyu apyo didha didhu didhi chukavya chukavyu chukavyo chukavi chukvya mokalya mokalyu mokali aapi_didha api_didha",
+    "GAVE": "આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા આપી_દીધો દીધો ચૂકવી_દીધા | "
+            "aapya aapyu aapyo aapi apya apyu apyo didha didhu didhi chukavya chukavyu chukavyo chukavi chukvya mokalya mokalyu mokali aapi_didha api_didha aapi_didho didho",
     "CAME": "મળ્યા મળ્યું મળ્યો મળી આવ્યા આવ્યું આવ્યો આવી આવી_ગયા મળી_ગયા | malya malyu malyo mali aavya aavyu aavyo aavi avya avyu avyo aavi_gaya mali_gaya",
     "FILLED": "ભર્યા ભર્યું ભર્યો ભરી ભરી_દીધું ભરાવ્યું ભરાવ્યા | bharavyu bharavya bharya bharyu bharyo bhari bhari_didhu",
     "SPENT": "ખર્ચ ખર્ચ્યા ખર્ચ્યું ખર્ચો ખર્ચા ખર્ચાયા | kharch kharcho kharcha kharchya kharchyu",
@@ -25,20 +25,20 @@ _WORDS = {
     "WITHDREW": "ઉપાડ્યા ઉપાડી કાઢ્યા | upadya upadi kadhya",
     "NOT": "નથી નહીં નહિ ન નહોતા નહોતું નહોતી નહોતો ના_પાડી | nathi nahi nahin nai n nahota nahotu",
     "PLAN": "આપવાના આપવાનું આપવાની લેવાના લેવાનું લેવાની વેચવાના વેચવાનું વેચવાની ખરીદવાના ખરીદવાનું ખરીદવાની આપશે આપીશ લેશે લઈશ વેચીશ ખરીદીશ આવશે "
-            "મળશે જોઈએ હતા કદાચ ઓર્ડર | aapvana aapvanu apvana apvanu levana levanu vechvana vechvanu kharidvana aapshe apshe aapish leshe laish vechish "
+            "મળશે જોઈએ માંગ્યા માંગ્યું માંગ્યો માંગી હતા કદાચ ઓર્ડર | aapvana aapvanu apvana apvanu mangya mangyu mangyo mangi levana levanu vechvana vechvanu kharidvana aapshe apshe aapish leshe laish vechish "
             "kharidish aavshe avshe malshe joie joiye hata kadach order",
     "OFF": "ડિસ્કાઉન્ટ છૂટ વટાવ એડવાન્સ | discount chhut vatav advance",
     "GONE": "તૂટી તૂટ્યા બગડી બગડ્યા ખોવાઈ ચોરી | tuti tutya bagdi bagdya khovai chori",
     # endings and little words
     "TO": "ને | ne", "BY": "એ | e", "FROM": "પાસેથી પાસે_થી તરફથી થી | pasethi pase_thi pasthi paase_thi taraf_thi tarafthi thi",
     "OF": "નો ની નું ના નાં | no ni nu na", "IN": "માં | ma maa", "OUTOF": "માંથી | mathi maathi ma_thi", "AND": "અને તથા + & | ane tatha and",
-    "RATE": "ભાવે ભાવ ભાવથી લેખે દરે દર કિંમત રેટ @ | bhave bhav bhaave bhaav lekhe dare kimat rate price at",
+    "RATE": "ભાવે ભાવ ભાવથી લેખે દરે દર કિંમત રેટ એકના @ | ekna bhave bhav bhaave bhaav lekhe dare kimat rate price at",
     "TOTAL": "કુલ ટોટલ બધા_મળીને | kul total", "CASH": "રોકડા રોકડ રોકડેથી રોકડું રોકડી કેશ | rokda rokad roka cash",
-    "CREDIT": "ઉધાર ઉધારે ઉધારી બાકી | udhar udhaar udhare udhari baki baaki credit",
+    "CREDIT": "ઉધાર ઉધારે ઉધારી બાકી પૈસા_પછી પૈસા_બાકી | paisa_pachhi paisa_pachi paisa_baki udhar udhaar udhare udhari baki baaki credit",
     "BANK": "બેંક બેન્ક ઓનલાઇન ઓનલાઈન યુપીઆઈ યુ.પી.આઈ ચેક ચેકથી ગૂગલપે ગૂગલ_પે ફોનપે ફોન_પે પેટીએમ એટીએમ | bank online upi cheque gpay phonepe paytm atm",
     "FILL": "મેં અમે છે છું મને અમને આપણે રૂપિયા રૂપિયાના રૂ રૂ. રોકાણ ભાઈ બેન સાથે જરા મહેરબાની_કરીને પ્લીઝ મારો મારી મારું મારા અમારો અમારી અમારું અમારા આપણો આપણી આપણું "
-            "પૈસા દરેક | me ame chhe che chhu amne apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
-    "TODAY": "આજે આજ આજનું આજનો આજની આજના | aaje aaj aajnu aajno aajni aajna today", "PCT": "% ટકા | taka",
+            "પૈસા દરેક બરાબર હોં આપણી_પાસેથી આપણી_પાસે_થી | aapni_pasethi aapni_pase_thi barabar aapni aapne aapnu me ame chhe che chhu amne apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
+    "TODAY": "આજે આજ આજનું આજનો આજની આજના આજે_સવારે આજે_સાંજે | aaje_savare aaje_sanje aaje aaj aajnu aajno aajni aajna today", "PCT": "% ટકા | taka",
     "GST": "gst જીએસટી જી.એસ.ટી | gst",
     # lists, changes
     "SALE": "વેચાણ વેચાણો | vechan sale sales", "PURCHASE": "ખરીદી ખરીદીઓ ખરીદ | kharidi kharid purchase purchases",
@@ -201,8 +201,13 @@ def _bones(s):
     return re.sub("n(?=[pb])", "m", re.sub(r"[aiu]|(?<=.)y", "", s))  # two n of નવીનન stay two: that is not Navin
 
 
+_BUSINESS = {norm(g): e for g, e in (x.split("=") for x in "ન્યુ=new ન્યૂ=new એજન્સી=agency એજન્સીઝ=agencies એન્ટરપ્રાઇઝ=enterprise એન્ટરપ્રાઈઝ=enterprise મેડિકલ=medical કંપની=company".split())}
+
+
 def _same_word(gu, en):
     """Does this Gujarati word sound like this English one? (score 0 when not)"""
+    if _BUSINESS.get(norm(gu)) == en.lower():
+        return 1
     g, e = _sound_gu(gu), _sound_en(en)
     if not g or not e or _bones(g) != _bones(e) or not _bones(g):
         return 0
@@ -223,11 +228,13 @@ def _same_name(words, name):
         return 0
     if [norm(w) for w in words] == [norm(p) for p in parts]:
         return 2
+    if not any(SCRIPT.search(w) for w in words) and all(SCRIPT.search(p) for p in parts):
+        words, parts = parts, words  # "sanjay" typed, સંજય in the books
     if not all(SCRIPT.search(w) for w in words):
         return 0
     vowel = lambda s: (re.search(r"[aiu]", s or "") or [""])[0]  # noqa: E731
     first = _same_word(words[0], parts[0])
-    if vowel(_sound_gu(words[0])) != vowel(_sound_en(parts[0])):
+    if first < 1 and vowel(_sound_gu(words[0])) != vowel(_sound_en(parts[0])):
         return 0  # ગોટા is not Gita
     # every word in full: "ટ્રેડર્સન" (a half cut ending) is not Traders
     return first if first >= .6 and all(_same_word(w, p) for w, p in zip(words[1:], parts[1:])) else 0
@@ -584,6 +591,8 @@ def _who(toks, i):
     j = i
     while j and toks[j - 1][0] == "?" and i - j < 3:
         j -= 1
+    if i - j == 3 and re.search("(?:ના|ની|નું|નો)$", str(toks[j][2])):
+        raise Ask("unread")  # "મહેશના બિલ પેટે": somebody's bill, no name of three words
     return (_raw(toks[j:i]), j) if j < i else (None, i)
 
 
@@ -655,6 +664,8 @@ def _entries(toks, day, text):
         head = dict(when, **({"paid": way} if way else {}))
         if len(lines) == 1:
             return dict({"action": kind, "party": who or ""}, **lines[0], **({"back": True} if back else {}), **head)
+        if any(not x.get("unit") and x["item"].lower() not in {_raw([t]).lower() for t in rest if t[0] == "I"} for x in lines):
+            raise Ask("unread")  # "…, 276 onlain": a word that was not read is no second item
         if back or len({x["item"].lower() for x in lines}) < len(lines):
             raise Ask("unread")
         return dict({"action": "bill", "kind": kind, "party": who or "", "lines": lines}, **head)
@@ -708,7 +719,9 @@ def _line(toks):
     if len(numbers) not in (1, 2) or len(units) > 1 or not names or names != list(range(names[0], names[-1] + 1)) or len(names) > 3 or \
             not set(kinds) <= {"N", "U", "I", "?", "X", "RATE", "OF", "IN", "FROM"} or "I" in kinds and len(names) > 1:
         raise Ask("unread")
-    qty = units[0] - 1 if units else next((i for i in numbers if i + 1 == names[0]), None)
+    qty = units[0] - 1 if units else next((i for i in numbers if i + 1 == names[0] and not (i and kinds[i - 1] == "RATE")), None)
+    if qty is None and len(numbers) == 2 and numbers[1] == names[-1] + 1 and kinds[numbers[0] - 1:numbers[0]] == ["RATE"]:
+        qty = numbers[1]  # "@1450 notebook 2"
     if qty is None:
         raise Ask("unread")
     rate = [i for i in numbers if i != qty]
@@ -806,6 +819,22 @@ def read(text, items, parties, roles, said_date, english):
         raise Ask("unread")
     except Ask as e:
         return None, say(e.args[0], text, *e.args[1:])
+
+
+def names_in(text, names):
+    """The text with what it says in the shop's own spelling behind it ("રમેશને 5 હજાર" + "Ramesh 5000"), so that the answer of
+    a model can be compared with what was really said."""
+    words = re.findall(r"[^\s,.;:!?()]+", text.translate(_DIGITS))
+    more = set()
+    for i in range(len(words)):
+        for size in (1, 2, 3):
+            try:
+                found = _known([norm(w) for w in words[i:i + size]], (), names)
+            except Ask:
+                found = None
+            more |= {found[1]} if found else set()
+    sums = [float(a.replace(",", "")) * _SCALE[norm(w)] for a, w in zip(words, words[1:]) if re.fullmatch(r"\d[\d,]*(?:\.\d+)?", a) and norm(w) in _SCALE]
+    return " ".join([text.translate(_DIGITS)] + sorted(more) + ["%d" % x for x in sums])
 
 
 def about_books(text, items, parties):
