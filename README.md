@@ -23,7 +23,7 @@ question. To never go online, set `AUTO_WEB=0` and `LIVE=0` in `.env`.
 
 ## Books: accounting for a small shop
 
-Open **http://localhost:8080/books** and write what happened, in simple English or Hinglish:
+Open **http://localhost:8080/books** and write what happened, in simple English, Hinglish or Gujarati (ગુજરાતી, or typed in English letters):
 
 | You type | It shows a card to check, then saves |
 |---|---|

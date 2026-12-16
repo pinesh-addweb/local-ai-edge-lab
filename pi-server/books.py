@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, ledger
+import accounts, gujarati, ledger
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -1710,7 +1710,9 @@ def _period(s):
 def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
     """Common sentences without the model: "sold 5 rice to ramesh at 1200 cash", "bought 10 bags sugar from
     kumar traders @1850 credit", "stock", "stock of rice", "today's report", "profit this month", "who owes me".
-    Returns an action dict or None (then the model reads it)."""
+    Returns an action dict or None (then the model reads it). Gujarati has its own reader (gujarati.py)."""
+    if gujarati.is_it(text):
+        return _gujarati(text, known_items, known_parties, roles)[0]
     raw = " " + re.sub(r"\s+", " ", re.sub(r"(?i)₹|\brs\.?(?=\s|\d)|\binr\b", " ", text)) + " "
     raw = re.sub(r"(?i)(\d)(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", r"\1 \2", raw)  # "10box" → "10 box"
     s = raw.lower()
@@ -1769,6 +1771,11 @@ def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
     return dict(a, date=day) if a and day else a
 
 
+def _gujarati(text, items, parties, roles):
+    """→ (action, None) or (None, a question; None = they asked for help)."""
+    return gujarati.read(text, items, parties, roles, _said_date, lambda said: quick(said, items, parties, roles))
+
+
 # "did not sell", "returned 2 bags", "10% discount": not an ordinary entry, so the rules keep their hands off
 _NOT_AN_ENTRY = re.compile(r"\b(?:not|don'?t|didn'?t|never|nahi|nahin|mat|return(?:ed|s)?|wapas|discount|advance|free|lena|dena)\b|%\s*off")
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -1808,7 +1815,17 @@ def _said_date(s):
 
 
 def _quick_entry(s, known_items, known_parties):
-    a = _quick_money(s, known_parties) or _quick_slots(s, known_items, known_parties)
+    told = re.search(r"\((sold|bought)\)\s*$", s)  # the answer to "Did you buy or sell …?" (joined below): it settles the direction
+    if told:
+        for _, rx in _H_VERBS:
+            s = rx.sub(" ", s)
+        s = re.sub(_SELL + "|" + _BUY + r"|\b(?:took|takes|taken|ne|ko|se|to|from|by)\b|[()]|" + _H_FROM_US + "|" + _H_TO_US + "|" + _H_WE, " ", s)
+        a = _quick_slots(f" {told[1]} {s} ", known_items, known_parties)
+        return _when(a, s) if a else None
+    a = _hinglish(s, known_items, known_parties)
+    if a is False:
+        return None
+    a = a or _quick_money(s, known_parties) or _quick_slots(s, known_items, known_parties)
     return _when(a, s) if a else None
 
 
@@ -1976,7 +1993,7 @@ def _quick_money(s, parties):
     m = re.search(r"\b" + _N + r"\b", s)
     if cat and len(re.findall(r"\d[\d,.]*", s)) > 1:
         return None  # "rent for 2 months 16000": which number is the money? Let the model read it
-    if cat and m and re.search(r"\b(bhara|bhari|diya|diye|paid|pay|spent|kharcha|bill)\b", s) and not re.search(_SELL + "|" + _BUY, s):
+    if cat and m and re.search(r"\b(bhara|bhari|diya|diye|paid|pay|spent|kharcha|kharch|bill)\b", s) and not re.search(_SELL + "|" + _BUY, s):
         return {"action": "expense", "category": cat, "amount": num(m[1]), "mode": mode}
     if cat and m and re.fullmatch(r"\s*(?:[a-z]+\s+){1,2}" + _N + r"\s*(?:rupees\s*|cash\s*|upi\s*|online\s*)?", s) or \
             cat == "salary" and m and re.fullmatch(r"\s*salary\s+" + _N + r"\s+(?:to|for)\s+[a-z ]+", s):
@@ -2114,6 +2131,20 @@ def _quick_bill(s, items, parties):
     if len(parts) < 2 or sum(bool(re.search(r"\d", x)) for x in parts) < 2:
         return None
     sale, bought = bool(re.search(_SELL, s)), bool(re.search(_BUY, s))
+    who = next((p for p in sorted(parties, key=len, reverse=True) if re.search(r"(?<!\w)" + re.escape(p.lower()) + r"\s+(?:ne|ko|se)\b", s)), None)
+    if who:  # Hindi: "ramesh ne … aur … liya" is a sale to him. One plain line tells the direction, then the lines are read in English
+        mark = re.compile(r"(?<!\w)" + re.escape(who.lower()) + r"\s+(ne|ko|se)\b")
+        bare = mark.sub(" ", s)
+        verb = next((m[0] for _, rx in _H_VERBS for m in [rx.search(bare)] if m), "")
+        one = _hinglish(f" {who.lower()} {mark.search(s)[1]} 1 bag x {verb} ", ["x"], [who])
+        if not one:
+            return None
+        sale, bought = one["action"] == "sale", one["action"] == "purchase"
+        for rx in [rx for _, rx in _H_VERBS] + [re.compile(_H_WE + "|" + _H_FROM_US + "|" + _H_TO_US)]:
+            parts = [rx.sub(" ", mark.sub(" \x01 ", x)) for x in parts]
+        parts = [x.replace("\x01", f" {'to' if sale else 'from'} {who.lower()} , ") for x in parts]
+    elif re.search(r"\b(?!(?:hum|main)\s)[a-z]+\s+ne\b", s):
+        return None  # somebody the books do not know did it: ask
     if sale == bought:
         return None
     tail = [x for x in parts if not re.search(r"\d", x)]  # "…, to Ramesh, credit": belongs to the whole bill
@@ -2188,6 +2219,105 @@ def _all_names(s, known):
         out.append(n)
 
 
+# Hindi in English letters. The small word after the name says who did it, the verb alone does not: "ramesh ne ... liya" = he took
+# it (a sale), "ramesh se ... liya" = we took it from him (a purchase), "ramesh ko ... diya" = we gave it to him.
+_H_TAKE = r"(?:le\s+)?(?:liya|liye|li)|kharid\s+(?:liya|liye|li)|kharida|kharidi|kharide|le\s+(?:gaya|gaye|gayi)|uthaya|uthaye|uthayi"
+_H_GIVE = r"(?:de\s+)?(?:diya|diye|di)|bheja|bheje|bheji|(?:pay|jama)\s+(?:kiya|kiye|ki)"
+_H_SELL = r"(?:becha|beche|bechi)(?:\s+(?:diya|diye|di))?|bech\s+(?:diya|diye|di)"
+_H_GOT = r"aa\s+(?:gaya|gaye|gayi)|aaya|aaye|aayi|aya|aye|mila|mile|mili"
+_H_VERBS = [(k, re.compile(r"\b(?:" + v + r")\b")) for k, v in (("sell", _H_SELL), ("take", _H_TAKE), ("give", _H_GIVE), ("got", _H_GOT))]
+_H_FROM_US = r"\b(?:humse|hamse|mujhse|(?:hum|ham|mujh|hamare|humare|apne)\s+se)\b"
+_H_TO_US = r"\b(?:hume|hamen?|humko|hamko|mujhe|mujhko)\b"
+_H_WE = r"\b(?:maine|humne|hamne|hum\s+ne|main\s+ne)\b"
+_H_NUMBERS = dict(zip("ek do teen char chaar paanch panch chhe che saat sat aath nau das gyarah barah pandrah bees pachees pachis tees pachas sau".split(),
+                      (1, 2, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 15, 20, 25, 25, 30, 50, 100)))
+_H_REST = set("hai hain tha the thi abhi aaj kal bhav daam hisab rupay rupaye rupya rupees total nakad".split()) - {"total"}
+_H_NO_NAME = set("""maine humne hamne hum ham main mujh mujhe hume hamare humare apne us usne unhone un is isne in kis kisne sab total bill maal paisa paise rate bhav daam hisab
+customer grahak dukan dukaan shop bank cash upi online wale wala wali driver aadmi ladke staff""".split())
+
+
+def _hinglish(s, items, parties):
+    """"ramesh ne 5 bag rice liya 1200 me", "kumar traders se 10 bori cheeni li", "sita ko 2000 online diye" → the action;
+    None = not such a sentence; False = it is one, but not a clear one: nothing may guess its direction."""
+    t = re.sub(r"\b(" + "|".join(_H_NUMBERS) + r")(?=\s+(?:" + "|".join(_UNITS) + r")\b)", lambda m: str(_H_NUMBERS[m[1]]), " " + _GST.sub(" ", s) + " ")
+    bhai = r"(?:\s*(?:bhai|ben|behen|ji|bhaiya|sahab))?"
+    by_length = sorted(parties, key=len, reverse=True)
+    verb_names = [p for p in parties if any(rx.fullmatch(p.lower()) for _, rx in _H_VERBS)]  # Diya is a name, and "gave"
+    party, end = next(((p, end) for end in (r"(?=\s+(?:ne|ko|se|ke)\b)", r"(?!\w)") for p in by_length
+                       if (end[2] == "=" or p not in verb_names) and re.search(r"(?<!\w)" + re.escape(p.lower()) + bhai + end, t)), (None, ""))
+    if party:
+        t = re.sub(r"(?<!\w)" + re.escape(party.lower()) + bhai + end, " \x01 ", t, count=1)
+    many = bool(_all_names(t, [p for p in parties if p not in verb_names]))
+    known_rest = t
+    t = re.sub(r"\s+", " ", re.sub(_H_WE, " ", t))
+    if not party:  # a name the books do not know yet, in front: "suresh ne 5 bag rice liya"
+        m = re.match(r"\W*(?:(?:kal|aaj)\s+)?([a-z]{3,}(?:\s+[a-z]{2,})?)\s+(?:ne|ko|se)\b", t)
+        words = {w for i in items for w in i.lower().split()} | set(_UNITS) | _H_NO_NAME | set(_EXPENSE_WORDS) | (_FILL - {"entry"})
+        if not m or words & set(m[1].split()):
+            return None
+        party, t = m[1].title(), t[:m.start(1)] + " \x01 " + t[m.end(1):]
+    case = re.search(r"\x01\s+(ne|ko|se|ke)\b", t)
+    case = case and case[1]
+    verbs, left = [], t
+    for k, rx in _H_VERBS:
+        if rx.search(left):
+            verbs.append(k)
+            left = rx.sub(" \x02 ", left, count=1)
+    if not verbs:
+        return False if case == "ne" and re.search(r"\d", t) and not re.search(r"\b(?:wapas|return\w*)\b", t) else None
+    if not case and verbs != ["take"]:
+        return None
+    if many or len(verbs) > 1 or _OTHER_TIME.search(s) or _TALK.search(s) or _NOT_AN_ENTRY.search(s):
+        return False
+    verb, we = verbs[0], bool(re.search(_H_WE, known_rest))
+    from_us, to_us = bool(re.search(_H_FROM_US, left)), bool(re.search(_H_TO_US, left))
+    left = re.sub(_H_FROM_US + "|" + _H_TO_US, " ", left)
+    out = {("ne", "take"): "out", ("ne", "give"): "in", ("ko", "give"): "out", ("ko", "sell"): "out", ("se", "take"): "in", ("se", "got"): "in",
+           ("ke", "got"): "in", (None, "take"): "out" if re.search(r"\ble\s+ga", t) else None}.get((case, verb))  # which way it went
+    if case == "ne" and verb == "sell" and to_us:
+        out = "in"
+    if not out or from_us and out == "in" or to_us and out == "out" or we and case == "ne":
+        return False
+    item, left = _find_name(left, items)
+    if not item:  # "chawal" is the shop's Rice
+        for names, said in gujarati._GOODS.items():
+            known = next((i for i in items if i.lower() in names.split("|")), None)
+            said = [w.replace("_", " ") for w in said.split("|")[-1].split()] + names.split("|")
+            m = known and re.search(r"\b(?:" + "|".join(sorted(map(re.escape, said), key=len, reverse=True)) + r")\b(?:\s+patti\b)?", left)
+            if m:
+                item, left = known, left[:m.start()] + " \x00 " + left[m.end():]
+                break
+    unit = re.search(_N + r"\s*(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", left)
+    numbers = [(m.start(), float(m[1].replace(",", ""))) for m in re.finditer(_N, left)]
+    words = [w for w in re.findall(r"[^\s\d,.!\x00\x01\x02]+", re.sub(_N, " ", left)) if w not in _FILL and w not in _H_REST]
+    paid = next((v for k, v in _PAID.items() if re.search(r"\b" + k + r"\b", s)), None)
+    if not item and not unit:  # money
+        if len(numbers) != 1 or words and words != ["paytm"] or paid == "credit" or case == "ke" and verb != "got":
+            return False if case == "ne" or not words else None  # "driver ko ... diye": the expense rules may know it
+        return {"action": "payment", "party": party, "direction": "paid" if out == "out" else "received", "amount": numbers[0][1],
+                "mode": "bank" if paid == "bank" or re.search(r"\b(?:paytm|neft|cheque)\b", s) else "cash"}
+    if not item and 1 <= len(words) <= 3 and " ".join(words) in re.sub(r"\s+", " ", left) and all(re.fullmatch(r"[^\W\d_]+", w) for w in words):
+        item, words = " ".join(words).title(), []  # a new item: the card says so
+    elif item and words and len(words) < 3 and " ".join(words) + " \x00" in re.sub(r"\s+", " ", left) and all(re.fullmatch(r"[^\W\d_]+", w) for w in words):
+        item, words = " ".join(words).title() + " " + item, []  # "basmati rice" is not the shop's Rice
+    if not item or words or not 1 <= len(numbers) <= 2 or len(numbers) == 2 and not unit:
+        return False
+    if unit:
+        qty = next(n for at, n in numbers if at == unit.start())
+        rate = next((n for at, n in numbers if at != unit.start()), None)
+    else:
+        qty, rate = numbers[0][1], None
+        if not re.search(_N + r"\s+\x00", left):
+            return False  # "ramesh ne rice 1200 me liya": how many?
+    a = {"action": "sale" if out == "out" else "purchase", "party": party, "item": item, "qty": qty}
+    if rate is not None:
+        a["rate"] = rate
+    if unit:
+        a["unit"] = _UNITS[unit[2]]
+    _add_gst(a, s)
+    return dict(a, paid=paid) if paid else a
+
+
 def _quick_slots(s, items, parties):
     """A sale or purchase in any word order: find the two names, the two numbers and the verb, then make sure nothing is
     left over. A word it can't place means it does not understand: then it says nothing (the model or the person decides).
@@ -2208,7 +2338,10 @@ def _quick_slots(s, items, parties):
                                              or re.search(r"\b(?:add|put|received|got)\b", t) and re.search(_N + r"\s*(?:" + "|".join(_UNITS) + r")\b", t)):
         t = re.sub(r"\b(?:(?:to|in|into|for|of)\s+)?(?:the\s+|my\s+)?(?:new\s+|more\s+)?stock\b", " ", t)
         t = re.sub(r"\b(?:update|put|increase|restock(?:ed)?|received|got|came|arrived|aaya|aaye|aayi|more|also|in|purchase|" + _BUY_W + r")\b", " ", t) + " purchase "
-    by_them = bool(party and re.search(r"^\W*(?:kal |aaj |yesterday |today )?\x01\s+(?:ne\s+)?(?:" + _BUY_W + r"|took|takes|taken|le gaya|le gayi)\b", t))
+    by_them = bool(party and re.search(r"^\W*(?:(?:kal|aaj|yesterday|today)\s+)?\x01\s+(?:ne\s+)?(?:" + _BUY_W + r"|took|takes|taken|le gaya|le gayi)\b", t)
+                          or re.search(r"\b(?:" + _BUY_W + r"|taken)\s+by\s+\x01", t))
+    if re.search(_SELL_W.join((r"\b(?:", r")\s+by\s+\x01")), t) or not by_them and re.search(r"\x01\s+(?:(?!to\b|from\b|at\b)\S+\s+)*(?:liya|liye|li)\b", t) and not re.search(r"\x01\s+se\b", t):
+        return None  # "sold by Ramesh", "ramesh 5 bag rice liya": who sold to whom?
     sale = by_them or bool(re.search(_SELL, t) or re.search(r"\bsale\b", t))
     bought = not by_them and bool(re.search(_BUY, t) or re.search(r"\bpurchase\b", t))
     if sale == bought:
@@ -2472,6 +2605,8 @@ def _by_facts(said, items, parties):
         if f["price"] and re.search(r"\b(?:total|altogether|in all|worth|sum|kul|full)\b", low):
             return None, "Please type the rate for one, not the total, like: \"sold 5 bags rice to Ramesh at 1200\"."
         words = "purchase" if came and not went else "sale" if went and not came else None
+        if re.search(_SELL_W.join((r"\b(?:", r")\s+by\b")), low) or _hinglish(f" {low} ", items, parties) is False:
+            side = words = None  # "sold by Ramesh", "ramesh ne … becha": the words contradict each other, so ask
         side = side or words
         if not side or words and words != side:  # nothing tells, or the words say the opposite of what this person always does
             return None, f"Did you buy or sell {qty_s(f['qty'])} {f['unit'] or ''} {f['item']}?".replace("  ", " ")
@@ -2554,6 +2689,11 @@ def examples(perms):
     for title, need, said in EXAMPLES:
         if need in perms:
             out.setdefault(title, []).extend(swap(x) for x in said)
+    own = {"રમેશ": own["Ramesh"], "ramesh": own["Ramesh"], "કુમાર": own["Kumar"], "ચોખા": own.get("rice"), "chokha": own.get("rice"),
+           "બોરી": own.get("bags"), "bori": own.get("bags"), "1200": own.get("1200"), "1000": own.get("1000")}
+    for need, said in gujarati.EXAMPLES:
+        if need in perms:
+            out.setdefault("ગુજરાતી", []).extend(re.sub("|".join(own), lambda m: own[m[0]] or m[0], x) for x in said)
     return out
 
 
@@ -2566,7 +2706,15 @@ def understand(said, user, call=None, model=None):
         items = [r["name"] for r in con.execute("SELECT name FROM items")]
         parties = [r["name"] for r in con.execute("SELECT name FROM parties")]
         roles = [r["name"] for r in con.execute("SELECT name FROM roles")]
+    if gujarati.is_it(said):  # never on to the guesses below: they do not know who gave and who got in Gujarati
+        a, question = _gujarati(said, items, parties, roles)
+        if not a and not question:
+            question = "આમ લખી શકો: " + "; ".join(f"\"{x}\"" for x in examples(perms).get("ગુજરાતી", [])) + "."
+        return a, question
     a = quick(said, items, parties, roles)
+    if a and a["action"] == "purchase" and not a.get("back") and re.search(r"(?i)\bne\b", said) and _side(a["party"]) == "sale":
+        # Hindi: Ramesh gave us rice. But he only ever buys here, and in Gujarati the same words are "gave it to Ramesh"
+        return None, f"Did you buy or sell {qty_s(a['qty'])} {a.get('unit') or ''} {a['item']}?".replace("  ", " ")
     if a:
         return a, None
     if re.match(r"(?i)\s*import\b", said):
@@ -2660,7 +2808,9 @@ def from_chat(said, earlier, user, call=None, model=None):
         job = bool(_JOB.match(said)) and not _TALK.search(said) and bool(
             re.search(r"\d|\b(?:entry|entries|khata|udhaa?r|customer|supplier|role\b.*\bcan|permission|accountant)\b", said, re.I)
             or any(re.search(r"\b" + re.escape(x.lower()) + r"\b", said.lower()) for x in items + parties))
-    if not a and not job and perms and re.search(r"\d", said):  # "gita wants 3 kg tea, give it to her at 400"
+    if gujarati.is_it(said):
+        job = job or not a and gujarati.about_books(said, items, parties)
+    elif not a and not job and perms and re.search(r"\d", said):  # "gita wants 3 kg tea, give it to her at 400"
         a = _by_facts(said, items, parties)[0]
         a = a if a and a.get("item") and a.get("unit") else None
     if not a and not job:
@@ -2685,6 +2835,8 @@ def from_chat(said, earlier, user, call=None, model=None):
 def joined(before, question, answer):
     """The first sentence and the answer to our question, as one sentence: "sold 2 litres oil to Ramesh" + "140"."""
     before, answer = before.strip(" ."), answer.strip(" .")
+    if gujarati.is_it(before):
+        return gujarati.joined(before, question, answer)
     n = re.fullmatch(r"(?:at\s+|@\s*)?(?:rs\.?\s*|₹\s*)?" + _N + r"(?:\s+(" + "|".join(_PAID) + "))?", answer.lower())
     if n:
         return f"{before} at {n[1]}{' ' + n[2] if n[2] else ''}"
@@ -2715,6 +2867,8 @@ def _pasted_login(said, roles):
 
 def _meant_for_books(a, said):
     """In the main chat "what is gst" or "weather report" is a normal question: only clear book questions are taken."""
+    if gujarati.is_it(said):
+        return True  # read word by word: nothing in it was left over
     if a["action"] == "report" and a.get("party"):
         return True
     if a["action"] in ("export_report", "report") and a["kind"] in ("balance_sheet", "trial_balance", "ledger", "overdue", "money", "profit") and \

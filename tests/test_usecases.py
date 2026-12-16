@@ -14,7 +14,7 @@ TODAY = datetime.date.today()
 DOC = os.path.join(ROOT, "tests", "USECASES.md")
 AREAS = {"A": "Accounts and login", "R": "Roles and permissions", "E": "Entries with the buttons", "T": "Entries by typing",
          "C": "The main chat", "X": "Changing and cancelling", "L": "Long lists: pages, search, filters", "S": "Stock, people and reports",
-         "B": "Accounts like in Tally", "F": "Import and export", "Z": "When something goes wrong"}
+         "G": "In Gujarati (ગુજરાતી, or typed in English letters)", "B": "Accounts like in Tally", "F": "Import and export", "Z": "When something goes wrong"}
 CASES, TESTS = [], {}
 ODD = [  # unusual sentences: (said, what it must be, person, item, quantity, rate or amount). "other" = a question, never a card
     ("please put 10 more boxes of our biscuits in the shop, cost was 250 each", "purchase", "", "Biscuits", 10, 250),
@@ -61,6 +61,56 @@ ODD = [  # unusual sentences: (said, what it must be, person, item, quantity, ra
     ("patel brothers increased rice price to 1100", "other", "", "", None, None),
     ("10 bags sugar loaded for sharma hotel at 2050 on credit", "sale", "Sharma Hotel", "Sugar", 10, 2050),
     ("bank charged 118 for sms", "expense", "", "", None, 118)]
+# every operation in Gujarati: (what, the sentence, the same in English letters or "", who may do it, what the action must be).
+# O owner, A accountant, S sales staff, K store keeper, C cashier (only money received and paid). N, nobody's role, may do nothing
+GU_OPS = [
+    ("sale", "રમેશને 5 બોરી ચોખા 1200 ના ભાવે રોકડા વેચ્યા", "ramesh ne 5 bori chokha 1200 na bhave rokda vechya", "OAS", dict(action="sale", party="Ramesh", item="Rice", qty=5, rate=1200, paid="cash")),
+    ("purchase", "કુમાર ટ્રેડર્સ પાસેથી ૧૦ બોરી ચોખા ૧૦૦૦ ના ભાવે ઉધાર ખરીદ્યા", "kumar traders pase thi 10 bori chokha 1000 ma udhar kharidya", "OAK", dict(action="purchase", party="Kumar Traders", item="Rice", qty=10, rate=1000, paid="credit")),
+    ("bill", "રમેશને 1 બોરી ચોખા 1200 ના ભાવે અને 2 કિલો ચા 400 ના ભાવે ઉધાર વેચ્યા", "ramesh ne 1 bori chokha 1200 ma ane 2 kilo cha 400 ma udhar vechya", "OAS", dict(action="bill", kind="sale", party="Ramesh", paid="credit")),
+    ("goods back from a customer", "રમેશે 1 બોરી ચોખા પાછા આપ્યા", "rameshe 1 bori chokha pacha aapya", "OA", dict(action="sale", back=True, party="Ramesh", qty=1)),
+    ("goods back to a supplier", "કુમાર ટ્રેડર્સને 1 બોરી ચોખા પાછા આપ્યા", "kumar traders ne 1 bori chokha pacha aapya", "OA", dict(action="purchase", back=True, party="Kumar Traders", qty=1)),
+    ("money received", "રમેશ પાસેથી 2000 મળ્યા", "ramesh pase thi 2000 malya", "OASC", dict(action="payment", party="Ramesh", direction="received", amount=2000)),
+    ("money they gave", "રમેશે 300 આપ્યા", "rameshe 300 aapya", "OASC", dict(action="payment", party="Ramesh", direction="received", amount=300)),
+    ("money paid", "કુમાર ટ્રેડર્સને 5000 બેંકથી ચૂકવ્યા", "kumar traders ne 5000 bank thi aapya", "OASC", dict(action="payment", party="Kumar Traders", direction="paid", amount=5000, mode="bank")),
+    ("expense", "લાઇટ બિલ 1340 ભર્યું", "light bill 1340 bharyu", "OA", dict(action="expense", category="electricity", amount=1340)),
+    ("bank deposit", "બેંકમાં 5000 જમા કર્યા", "bank ma 5000 jama karya", "OA", dict(action="transfer", src="cash", dst="bank", amount=5000)),
+    ("loan", "HDFC પાસેથી 100000 લોન લીધી", "", "OA", dict(action="transfer", src="HDFC loan", amount=100000)),
+    ("correct a sale", "છેલ્લા વેચાણનો જથ્થો 3 કરો", "", "OA", dict(action="edit", table="sales", id="last", qty=3)),
+    ("cancel a sale", "વેચાણ 1 રદ કરો", "", "OA", dict(action="cancel", table="sales", id=1)),
+    ("cancel a purchase", "છેલ્લી ખરીદી રદ કરો", "chhelli kharidi radd karo", "OA", dict(action="cancel", table="purchases", id="last")),
+    ("cancel a payment", "છેલ્લી ચૂકવણી રદ કરો", "", "OA", dict(action="cancel", table="payments", id="last")),
+    ("cancel an expense", "છેલ્લો ખર્ચ રદ કરો", "", "OA", dict(action="cancel", table="expenses", id="last")),
+    ("new price", "ચોખાનો ભાવ 1300 કરો", "chokha no bhav 1350 karo", "OAK", dict(action="edit_item", name="Rice")),
+    ("correct the stock", "ચોખાનો સ્ટોક 25 કરો", "chokha no stock 26 karo", "OAK", dict(action="edit_item", name="Rice")),
+    ("new item", "નવી વસ્તુ બદામ ઉમેરો ભાવ 900", "navi vastu badam umero bhav 900", "OAK", dict(action="add_item", sell_price=900)),
+    ("delete an item", "સાબુ કાઢી નાખો", "", "OAK", dict(action="delete", table="items", name="Soap")),
+    ("new customer", "નવો ગ્રાહક હેતલ ઉમેરો 9876543210", "navo grahak hetal umero 9876543210", "OA", dict(action="add_party", phone="9876543210")),
+    ("phone of a customer", "રમેશનો ફોન નંબર 98765 43210 કરો", "", "OA", dict(action="edit_party", name="Ramesh", phone="98765 43210")),
+    ("delete a customer", "અનિતા કાઢી નાખો", "", "OA", dict(action="delete", table="parties", name="Anita")),
+    ("stock", "સ્ટોક", "", "OASK", dict(action="stock")),
+    ("stock of one item", "ચોખાનો સ્ટોક કેટલો છે?", "chokha no stock batavo", "OASK", dict(action="stock", item="Rice")),
+    ("low stock", "ઓછો સ્ટોક", "", "OASK", dict(action="report", kind="low_stock")),
+    ("profit", "આ મહિનાનો નફો", "aa mahina no nafo", "OA", dict(action="report", kind="profit")),
+    ("sales report", "ગયા મહિનાનું વેચાણ", "gaya mahina nu vechan", "OA", dict(action="report", kind="sales")),
+    ("who owes", "કોણે પૈસા આપવાના છે", "kone paisa aapvana che", "OA", dict(action="report", kind="balances")),
+    ("one person's balance", "રમેશનો હિસાબ", "", "OA", dict(action="report", kind="balances", party="Ramesh")),
+    ("ledger", "રમેશનું ખાતું", "", "OA", dict(action="report", kind="ledger", account="Ramesh")),
+    ("balance sheet", "સરવૈયું", "sarvaiyu", "OA", dict(action="report", kind="balance_sheet")),
+    ("trial balance", "કાચું સરવૈયું", "", "OA", dict(action="report", kind="trial_balance")),
+    ("GST", "ગયા મહિનાનો GST રિપોર્ટ", "", "OA", dict(action="report", kind="gst")),
+    ("cash in hand", "રોકડ કેટલી છે", "", "OA", dict(action="report", kind="money")),
+    ("today", "આજનો હિસાબ", "", "OA", dict(action="report", kind="today")),
+    ("export", "વેચાણ એક્સેલમાં એક્સપોર્ટ કરો", "", "O", dict(action="export", table="sales", format="xlsx")),
+    ("new user", "minal ને એકાઉન્ટન્ટ તરીકે ઉમેરો", "", "O", dict(action="invite_user", username="minal", role="accountant")),
+    ("other role", "minal ને સેલ્સ સ્ટાફ બનાવો", "", "O", dict(action="set_role", username="minal", role="sales staff")),
+    ("new password", "minal નો પાસવર્ડ રીસેટ કરો", "", "O", dict(action="reset_password", username="minal")),
+    ("access away", "યુઝર minal ને કાઢી નાખો", "", "O", dict(action="set_role", username="minal", role="")),
+    ("new role", "નવો રોલ helper બનાવો જે પેમેન્ટ ઉમેરી શકે અને રિપોર્ટ જોઈ શકે", "", "O", dict(action="create_role", role="helper", perms=["payment.add", "reports.view"])),
+    ("allow", "સેલ્સ સ્ટાફને ખર્ચ ઉમેરવા દો", "", "O", dict(action="grant", role="sales staff", perms=["expense.add"])),
+    ("forbid", "સેલ્સ સ્ટાફને ખર્ચ ઉમેરવા ન દો", "", "O", dict(action="revoke", role="sales staff", perms=["expense.add"])),
+    ("own column", "વેચાણમાં batch no કોલમ ઉમેરો", "", "O", dict(action="add_column", table="sales", column="batch_no")),
+    ("close the books", "ગયા મહિના સુધી ચોપડા બંધ કરો", "", "O", dict(action="lock_books")),
+    ("open the books", "ચોપડા ખોલો", "", "O", dict(action="lock_books", date=""))]
 UNSURE = 5  # so many of them may end in a question instead of a card. A wrong card is never allowed
 
 
@@ -791,6 +841,180 @@ class UseCases(unittest.TestCase):
                     self.assertIn("permission", c.do(**a)["question"])
         said = self.person("sales staff", "sita").do(action="payment", party="Ramesh", amount=1, direction="received")["answer"]
         self.assertNotIn("owes", said)  # a balance is only for those who may see reports
+
+    # ── Gujarati ──
+    def gu_shop(self):
+        self.shop()
+        for name, unit, buy, sell in (("Tea", "kg", 320, 400), ("Soap", "box", 420, 520), ("Wheat Flour", "bag", 900, 1050)):
+            self.owner.do(action="add_item", name=name, unit=unit, buy_price=buy, sell_price=sell)
+        for name in ("Anita", "Sita Stores", "Mohan Kirana", "Sharma Hotel"):
+            self.owner.do(action="add_party", name=name)
+        self.owner.do(action="expense", category="Tea", amount=10)
+        self.owner.do(action="payment", party="Ramesh", amount=10, direction="received")
+
+    def books_now(self):
+        """Everything saved (the activity list apart), to see whether something changed."""
+        with books.db() as con:
+            tables = [x[0] for x in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'") if x[0] not in ("audit", "sqlite_sequence")]
+            return {x: [tuple(row) for row in con.execute(f"SELECT * FROM {x}")] for x in tables}, sorted(accounts.users())
+
+    def every_gu_operation(self, letter, role):
+        self.gu_shop()
+        self.owner.do(action="create_role", role="cashier", perms=["payment.add"])
+        c = self.owner if letter == "O" else self.person(role) if role else self.nobody()
+        read_only = ("stock", "report", "export")
+        for what, gujarati, latin, may, want in GU_OPS:
+            for said in filter(None, (gujarati, latin)):
+                with self.subTest(role=role or letter, what=what, said=said):
+                    before, r = self.books_now(), c.say(said)
+                    if letter not in may:
+                        self.assertRegex(r.get("question") or "", "permission|no access", r)
+                        self.assertNotIn("card", r)
+                        self.assertIn("question", c.do(**want))  # and not around the page either
+                        self.assertEqual(self.books_now(), before)
+                        continue
+                    if want["action"] in read_only:
+                        self.assertTrue(r.get("answer"), r)
+                        self.assertEqual(self.books_now(), before)
+                        continue
+                    self.assertTrue(r.get("card"), r)
+                    self.assertEqual(self.books_now(), before)  # only a card so far
+                    done = dict(r["action"], **r["action"].get("changes", {}))
+                    got = {k: done.get(k) for k in want if want[k] != "last"}  # "last" is the number of the entry by now
+                    self.assertEqual(got, {k: v for k, v in want.items() if v != "last"})
+                    if latin and said == latin and what in ("new item", "new customer"):
+                        continue  # the same once more is another name: the card is enough
+                    self.assertIn("answer", c.do(**r["action"]))
+                    if what != "open the books" or before[0]["settings"]:
+                        self.assertNotEqual(self.books_now() if what != "new password" else None, before)
+
+    def nobody(self):
+        c = self.person("accountant")
+        self.owner.do(action="set_role", username="ravi", role="")
+        return c
+
+    @case("G1", "Owner", f"does all {len(GU_OPS)} operations in Gujarati", "every one gives the right card or answer, and is saved after Save")
+    def _(self):
+        self.every_gu_operation("O", None)
+
+    @case("G2", "Accountant", f"tries all {len(GU_OPS)} operations in Gujarati", "everything in the books works; users, roles, export and closing a month are refused and change nothing")
+    def _(self):
+        self.every_gu_operation("A", "accountant")
+
+    @case("G3", "Sales staff", f"tries all {len(GU_OPS)} operations in Gujarati", "sales, money and stock work; the rest is refused and changes nothing")
+    def _(self):
+        self.every_gu_operation("S", "sales staff")
+
+    @case("G4", "Store keeper", f"tries all {len(GU_OPS)} operations in Gujarati", "purchases, items and stock work; the rest is refused and changes nothing")
+    def _(self):
+        self.every_gu_operation("K", "store keeper")
+
+    @case("G5", "An own role (cashier)", f"tries all {len(GU_OPS)} operations in Gujarati", "only money received and paid works")
+    def _(self):
+        self.every_gu_operation("C", "cashier")
+
+    @case("G6", "Person without a role", f"tries all {len(GU_OPS)} operations in Gujarati", "nothing works, nothing changes")
+    def _(self):
+        self.every_gu_operation("N", None)
+
+    @case("G7", "Anyone", "writes who gave and who got (રમેશને / રમેશે / રમેશ પાસેથી, ramesh ne / rameshe)", "the right direction every time; not clear = a question")
+    def _(self):
+        self.gu_shop()
+        for said, want in (("રમેશને 2000 આપ્યા", "paid"), ("રમેશે 2000 આપ્યા", "received"), ("રમેશ પાસેથી 2000 લીધા", "received"), ("રમેશભાઈએ 2000 આપ્યા", "received"),
+                           ("મોહન કિરાણાને 2000 આપ્યા", "paid"), ("મોહન કિરાણાએ 2000 આપ્યા", "received"), ("કુમાર ટ્રેડર્સને 2000 આપ્યા", "paid"), ("કુમાર ટ્રેડર્સે 2000 આપ્યા", "received"),
+                           ("સીતા સ્ટોર્સને 2000 આપ્યા", "paid"), ("સીતા સ્ટોર્સે 2000 આપ્યા", "received"), ("ramesh ne 2000 aapya", "paid"), ("rameshe 2000 aapya", "received"),
+                           ("ramesh ne 2000 diye", "received"),  # Hindi: there "ne" is the one who gave
+                           ("રમેશ 2000 આપ્યા", None), ("ramesh 2000 aapya", None)):
+            r = self.owner.say(said)
+            self.assertEqual((r.get("action") or {}).get("direction"), want, (said, r))
+        for said, want in (("રમેશને 2 બોરી ચોખા આપ્યા", "sale"), ("કુમાર ટ્રેડર્સે 2 બોરી ચોખા આપ્યા", "purchase"), ("અનિતાએ 2 કિલો ચા લીધી", "sale"), ("શર્મા હોટેલ 2 કિલો ચા લઈ ગયા", "sale")):
+            self.assertEqual(self.owner.say(said)["action"]["action"], want, said)
+
+    @case("G8", "Anyone", "writes something that did not happen, is not clear or does not exist (નથી, ના આપ્યા, વેચીશ, કુલ, 31 ફેબ્રુઆરી)", "a question in Gujarati, never a wrong card")
+    def _(self):
+        self.gu_shop()
+        for said in ("રમેશને 5 બોરી ચોખા વેચ્યા નથી", "રમેશે 2000 ના આપ્યા", "ramesh ne 2000 na aapya", "રમેશને 2000 આપવાના છે", "કાલે રમેશને 5 બોરી ચોખા વેચીશ", "રમેશે 500 એડવાન્સ આપ્યા",
+                     "રમેશને કુલ 6000 ના ચોખા વેચ્યા", "રમેશ પાસેથી 5 બોરી ચોખા વેચ્યા", "રમેશને 5 બોરી ચોખા અને 2000 આપ્યા", "રમેશને 2000 અને અનિતાને 3000 આપ્યા", "લાઇટ બિલ 1340 આવ્યું",
+                     "31 ફેબ્રુઆરીએ રમેશને 2 બોરી ચોખા વેચ્યા", "5 બોરી ચોખા તૂટી ગયા", "રમેશને 5 બોરી ચોખા સાડા ત્રણ માં વેચ્યા", "રમેશને ચોખા વેચ્યા", "રમેશ", "કંઈક લખ્યું 12", "વેચાણ રદ કરો"):
+            r = self.owner.say(said)
+            self.assertNotIn("card", r, said)
+            self.assertRegex(r["question"], "લખો|lakho|સુધારો", said)
+        for said in ("received 500 from Aavya", "sold 2 bags Khand to Ramesh at 500", "2 bori chawal sita ko 1500 me becha", "ramesh se 2000 aaye"):
+            self.assertIn("card", self.owner.say(said), said)  # English and Hinglish stay as they were
+
+    @case("G9", "Anyone", "writes Gujarati digits, number words, dates and GST (૫, પાંચ, બે હજાર પાંચસો, ગઈકાલે, 12 ડિસેમ્બરે, 18% GST)", "the same numbers and dates on the card")
+    def _(self):
+        self.gu_shop()
+        a = lambda said: self.owner.say(said)["action"]  # noqa: E731
+        self.assertEqual([a(x)["qty"] for x in ("રમેશને ૫ બોરી ચોખા વેચ્યા", "રમેશને પાંચ બોરી ચોખા વેચ્યા", "રમેશને 2.5 બોરી ચોખા વેચ્યા")], [5, 5, 2.5])
+        self.assertEqual([a(f"રમેશ પાસેથી {n} મળ્યા")["amount"] for n in ("બે હજાર પાંચસો", "2 હજાર", "૧,૨૦૦", "દોઢ લાખ", "₹500", "પાંચસો રૂપિયા")], [2500, 2000, 1200, 150000, 500, 500])
+        self.assertEqual(a("chhella vechan no jattho 4 karo")["changes"], {"qty": 4})
+        yday = TODAY - datetime.timedelta(days=1)
+        monday = TODAY - datetime.timedelta(days=TODAY.weekday() or 7)
+        self.assertEqual(a("ગઈકાલે રમેશને 2 બોરી ચોખા વેચ્યા")["date"], yday.isoformat())
+        self.assertEqual(a("gaikale ramesh ne 2 bori chokha vechya")["date"], yday.isoformat())
+        self.assertEqual(a("ગયા સોમવારે રમેશને 2 બોરી ચોખા વેચ્યા")["date"], monday.isoformat())
+        self.assertEqual(a("૫/૧/૨૦૨૬ રમેશને 2 બોરી ચોખા વેચ્યા")["date"], "2026-01-05")
+        self.assertEqual(a("12 જાન્યુઆરીએ રમેશને 2 બોરી ચોખા વેચ્યા")["date"][5:], "01-12")
+        self.assertEqual(a("કુમાર ટ્રેડર્સ પાસેથી 12 બોક્સ સાબુ 420 માં 18% GST સાથે ખરીદ્યા")["gst"], 18)
+
+    @case("G10", "Owner", "answers the app's questions in Gujarati (who? at what rate?)", "all answers together make one entry")
+    def _(self):
+        self.gu_shop()
+        for before, answer, party in (("5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", "રમેશને", "Ramesh"), ("5 bori chokha 1200 ma vechya", "ramesh", "Ramesh"), ("5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", "ખબર નથી", "Cash Customer"),
+                                      ("10 બોરી ચોખા 1000 ના ભાવે ખરીદ્યા", "કુમાર ટ્રેડર્સ પાસેથી", "Kumar Traders")):
+            q = self.owner.say(before)["question"]
+            r = self.owner("/api/books/say", {"text": answer, "before": before, "question": q})
+            self.assertEqual(r["action"]["party"], party, r)
+        said = "રમેશને 2 કિલો બદામ વેચી"
+        q = self.owner.say(said)["question"]
+        for answer in ("900", "૯૦૦", "900 ના ભાવે"):
+            r = self.owner("/api/books/say", {"text": answer, "before": said, "question": q})
+            self.assertEqual((r["action"]["item"], r["action"]["rate"]), ("બદામ", 900))
+
+    @case("G11", "Anyone", "writes Gujarati in the main chat", "the books answer what is theirs (card, stock, a question); the rest goes to the assistant")
+    def _(self):
+        self.gu_shop()
+        r = self.owner.chat("રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા")["books"]
+        self.assertEqual((r["card"], r["action"]["party"], r["action"]["qty"]), (True, "Ramesh", 5))
+        self.assertIn("Rice", self.owner.chat("ચોખાનો સ્ટોક કેટલો છે?")["text"])
+        self.assertIn("રમેશને 2000 આપ્યા", self.owner.chat("રમેશ 2000 આપ્યા")["text"])
+        self.assertEqual(self.owner.chat("5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", "રમેશ")["books"]["action"]["party"], "Ramesh")
+        for said in ("GST શું છે", "રમેશને પત્ર લખો", "વરસાદ કેમ પડે છે"):
+            self.assertIsNone(books.from_chat(said, [], {"name": "owner", "admin": True}), said)
+        self.assertIn("no access", self.nobody().chat("રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા")["text"])
+
+    @case("G12", "Anyone", 'types "મદદ" or opens "What can I type?"', "Gujarati examples for what their role allows, and every example really works")
+    def _(self):
+        self.gu_shop()
+        for role, name in (("accountant", "ravi"), ("sales staff", "nita"), ("store keeper", "amit")):
+            c = self.person(role, name)
+            ex = c("/api/books/state", {})["examples"]["ગુજરાતી"]
+            self.assertTrue(ex)
+            for said in ex:
+                r = c.say(said)
+                self.assertTrue(r.get("card") or r.get("answer"), (role, said, r))
+            self.assertIn(ex[0], c.say("મદદ")["question"])
+
+    @case("G13", "Owner", "uses Gujarati names for items, people and the shop", "saved, found, exported, imported and printed exactly as typed")
+    def _(self):
+        self.owner.do(action="shop_details", name="આશા જનરલ સ્ટોર")
+        self.owner.save("નવી વસ્તુ ચોખા ઉમેરો ભાવ 1200")
+        self.owner.save("નવો ગ્રાહક ગીતાબેન શાહ ઉમેરો")
+        r = self.owner.say("ગીતાબેન શાહને 5 બોરી ચોખા વેચ્યા")
+        self.assertEqual((r["action"]["party"], r["action"]["item"], r["action"]["rate"]), ("ગીતાબેન શાહ", "ચોખા", 1200))
+        self.owner.do(**r["action"])
+        self.assertEqual(self.owner.view("entries", find="ગીતાબેન")["pager"]["total"], 1)
+        self.assertEqual(self.owner.view("entries", find="મીના")["pager"]["total"], 0)
+        for fmt in ("xlsx", "csv"):
+            rows = sheets.read_table("a." + fmt, self.owner(f"/api/books/export?table=sales&format={fmt}"), "Sales")
+            self.assertIn("ગીતાબેન શાહ", [str(x) for x in rows[1]])
+        page = self.owner("/books/invoice/1")
+        for word in ("આશા જનરલ સ્ટોર", "ગીતાબેન શાહ", "ચોખા"):
+            self.assertIn(word, page.decode() if isinstance(page, bytes) else str(page))
+        data = "Name,Unit,Stock,Selling price\nબદામ,kg,10,900\n".encode()
+        self.assertEqual(self.upload(self.owner, "items", "a.csv", data, True)["saved"], 1)
+        self.assertEqual(self.owner.say("બદામનો સ્ટોક")["answer"].count("બદામ"), 1)
 
     @case("B9", "Anyone", "misspells a name (Ramsh)", "the card asks: did you mean Ramesh?")
     def _(self):

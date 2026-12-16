@@ -1,0 +1,206 @@
+"""Hindi and Gujarati in English letters: who took and who gave. "ramesh ne 5 bag rice liya" was once entered as a purchase.
+Run:  python3 -m unittest tests.test_hinglish -v"""
+import os, sys, tempfile, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "pi-server"))
+import books
+
+ITEMS, PEOPLE = ["Rice", "Sugar", "Tea", "Oil"], ["Ramesh", "Kumar Traders", "Sita", "Mohan Kirana"]
+# S sale, P purchase: person item qty rate (0 = not said). IN / OUT money: person amount mode. E expense. ask = no card, a question
+SAID = """ramesh ne 5 bag rice liya|S Ramesh Rice 5 0
+ramesh ne 5 bag rice liya 1200 me|S Ramesh Rice 5 1200
+ramesh ne 1200 ke bhav se 5 bag rice liya|S Ramesh Rice 5 1200
+ramesh ne rice 5 bag liye udhar|S Ramesh Rice 5 0
+kal ramesh ne 5 bag rice liya|S Ramesh Rice 5 0
+aaj ramesh ne 5 bag rice kharida|S Ramesh Rice 5 0
+ramesh ne humse 5 bag rice liya|S Ramesh Rice 5 0
+ramesh ne mujhse 5 bag rice kharide 1200 me|S Ramesh Rice 5 1200
+ramesh ne hamse 5 bag rice kharida|S Ramesh Rice 5 0
+5 bag rice ramesh ne liya|S Ramesh Rice 5 0
+5 bag rice ramesh ne liya 1200 rate|S Ramesh Rice 5 1200
+rice 5 bag ramesh ne kharida cash|S Ramesh Rice 5 0
+sita ne 2 kg tea li|S Sita Tea 2 0
+sita ne 2 kg tea li upi|S Sita Tea 2 0
+sita ne 2 kg sugar kharidi 45 me cash|S Sita Sugar 2 45
+mohan kirana ne 10 bag sugar liya 1850 udhaar|S Mohan Sugar 10 1850
+mohan kirana ne 10 bag sugar le liya|S Mohan Sugar 10 0
+ramesh ne 5 bag rice le gaya|S Ramesh Rice 5 0
+ramesh 5 bag rice le gaya|S Ramesh Rice 5 0
+ramesh 5 bag rice le gaya 1200 udhar|S Ramesh Rice 5 1200
+sita 2 kg tea le gayi|S Sita Tea 2 0
+ramesh bought 5 bag rice|S Ramesh Rice 5 0
+ramesh took 5 bags rice at 1200|S Ramesh Rice 5 1200
+5 bags rice bought by ramesh|S Ramesh Rice 5 0
+5 bags rice taken by ramesh at 1200|S Ramesh Rice 5 1200
+5 bags rice sold by ramesh|ask
+yesterday ramesh bought 5 bag rice|S Ramesh Rice 5 0
+ramesh ne 5 bag rice becha|ask
+ramesh ne 5 bag rice bechi 1200|ask
+kumar traders ne 5 bag rice diya|P Kumar Rice 5 0
+kumar traders ne 5 bag rice diye 1000|P Kumar Rice 5 1000
+kumar traders ne 5 bag rice bheja|P Kumar Rice 5 0
+kumar traders ne hume 5 bag rice diya|P Kumar Rice 5 0
+ramesh ko 5 bag rice diya|S Ramesh Rice 5 0
+ramesh ko 5 bag rice diye 1200 me|S Ramesh Rice 5 1200
+ramesh ko 5 bag rice becha 1200|S Ramesh Rice 5 1200
+maine ramesh ko 5 bag rice becha|S Ramesh Rice 5 0
+humne ramesh ko 5 bag rice diya udhar|S Ramesh Rice 5 0
+maine ramesh se 5 bag rice liya|P Ramesh Rice 5 0
+kumar traders se 5 bag rice liya|P Kumar Rice 5 0
+kumar traders se 5 bag rice kharida 1000|P Kumar Rice 5 1000
+5 bag rice kumar traders se liya 1000 cash|P Kumar Rice 5 1000
+humne kumar traders se 10 bag sugar liya|P Kumar Sugar 10 0
+kumar traders pase thi 5 bag rice lidha|P Kumar Rice 5 0
+kumar traders pasethi 5 bag rice lidhi 1000|P Kumar Rice 5 1000
+kumar traders pase 5 bag rice kharidya|ask
+ramesh ne 5 bag rice aapya|S Ramesh Rice 5 0
+ramesh ne 5 bag rice vechya 1200|S Ramesh Rice 5 1200
+ramesh ne 5 bag rice vechi|S Ramesh Rice 5 0
+ramesh ne 5 bori chokha vechya 1200|S Ramesh Rice 5 1200
+rameshe 5 bag rice lidha|S Ramesh Rice 5 0
+rameshe 5 bag rice kharidya 1200|S Ramesh Rice 5 1200
+ramesh 5 bag rice lai gayo|S Ramesh Rice 5 0
+ramesh 5 bag rice lai gaya 1200|S Ramesh Rice 5 1200
+kumar traders e 5 bag rice aapya|P Kumar Rice 5 0
+sita e 2 kg tea lidhi|S Sita Tea 2 0
+sita ne 2 kg tea aapi|S Sita Tea 2 0
+ramesh ne 5 bag rice udhar aapya|S Ramesh Rice 5 0
+ramesh ne 2000 diye|IN Ramesh 2000 cash
+ramesh ne 2000 online diye|IN Ramesh 2000 bank
+ramesh ne cash 2000 diye|IN Ramesh 2000 cash
+ramesh ne mujhe 2000 diye|IN Ramesh 2000 cash
+ramesh ne humko 2000 diya upi|IN Ramesh 2000 bank
+kal ramesh ne 2000 diye|IN Ramesh 2000 cash
+ramesh ko 2000 diye|OUT Ramesh 2000 cash
+maine ramesh ko 2000 diye|OUT Ramesh 2000 cash
+kumar traders ko 5000 online diye|OUT Kumar 5000 bank
+ramesh se 2000 liye|IN Ramesh 2000 cash
+ramesh se 2000 mile|IN Ramesh 2000 cash
+ramesh se 2000 upi aaye|IN Ramesh 2000 bank
+ramesh ne 2000 liye|OUT Ramesh 2000 cash
+ramesh ne 2000 aapya|OUT Ramesh 2000 cash
+ramesh ne 2000 chukvya|OUT Ramesh 2000 cash
+rameshe 2000 aapya|IN Ramesh 2000 cash
+rameshe 2000 aapya online|IN Ramesh 2000 bank
+ramesh pasethi 2000 malya|IN Ramesh 2000 cash
+ramesh pase thi 2000 lidha|IN Ramesh 2000 cash
+ramesh na 2000 aavya|IN Ramesh 2000 cash
+ramesh ke 2000 aaye|IN Ramesh 2000 cash
+2000 ramesh ne diye|IN Ramesh 2000 cash
+2000 ramesh ko diye|OUT Ramesh 2000 cash
+ramesh no 5 bag rice nu order|ask
+ramesh 5 bag rice liya|ask
+ramesh 5 bag rice|ask
+ramesh 2000|ask
+ramesh ne kumar traders se 5 bag rice liya|ask
+ramesh ne 5 bag rice nahi liya|ask
+ramesh ne 5 bag rice wapas liya|ask
+bijli ka bill 1340 bhara|E 1340 cash
+light bill 1340 bharyu|E 1340 cash
+dukan nu bhadu 8000 aapyu|E 8000 cash
+chai nasta 120 kharch|E 120 cash
+dukan ka kiraya 8000 diya online|E 8000 bank
+petrol 500 bharavyu|E 500 cash
+petrol ka 500 diya|E 500 cash
+ramesh ne 5 bag rice ane 2 kg tea lidhi|ask
+suresh ne 5 bag rice liya|S Suresh Rice 5 0
+suresh ne 5 bag rice liya 1200|S Suresh Rice 5 1200
+suresh ne 5 bag rice diya|P Suresh Rice 5 0
+suresh ko 5 bag rice diya|S Suresh Rice 5 0
+suresh se 5 bag rice liya|P Suresh Rice 5 0
+ramesh ne oil 3 litre liya 150|S Ramesh Oil 3 150
+ramesh ne 3 litre oil 150 ke hisab se liya|S Ramesh Oil 3 150
+ramesh bhai ne 5 bag rice liya|S Ramesh Rice 5 0
+rameshbhai ne 5 bag rice liya|S Ramesh Rice 5 0
+ramesh bhai ne 5 bag rice aapya|S Ramesh Rice 5 0
+ramesh bhai ko 5 bag rice diya|S Ramesh Rice 5 0
+ramesh bhai ne 2000 diye|IN Ramesh 2000 cash
+ramesh bhai se 2000 aaye|IN Ramesh 2000 cash
+ramesh ne paanch bag rice liya|S Ramesh Rice 5 0
+ramesh ne 5 bag chawal liya|S Ramesh Rice 5 0
+ramesh ne 5 bori chawal liya 1200|S Ramesh Rice 5 1200
+kumar traders se 10 bori cheeni li 1850|P Kumar Sugar 10 1850
+sita ne 2 kilo chai patti li|S Sita Tea 2 0
+Ramesh ne 5 bag Rice liya hai|S Ramesh Rice 5 0
+ramesh ne 5 bag rice liya tha kal|S Ramesh Rice 5 0
+ramesh ne 5 bag rice kharid liya|S Ramesh Rice 5 0
+ramesh ne 1200 liya rice|ask
+ramesh ne 5 bag besan liya|S Ramesh Besan 5 0
+ramesh ne 5 bag basmati rice liya|S Ramesh Basmati Rice 5 0
+kya ramesh ne 5 bag rice liya|ask
+suresh ne 5 bag rice aur 2 kg tea liya|ask
+ramesh ne 5 bag rice aur 2 kg tea becha|ask"""
+
+
+def short(a):
+    if not a:
+        return "ask"
+    who = (a.get("party") or "?").split()[0]
+    if a["action"] in ("sale", "purchase"):
+        return f"{a['action'][0].upper()} {who} {a['item']} {a['qty']:g} {a.get('rate', 0):g}"
+    if a["action"] == "payment":
+        return f"{'IN' if a['direction'] == 'received' else 'OUT'} {who} {a['amount']:g} {a['mode']}"
+    return f"E {a['amount']:g} {a['mode']}" if a["action"] == "expense" else a["action"]
+
+
+class Hinglish(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        old = os.environ.get("ACCOUNTS_DIR")
+        os.environ["ACCOUNTS_DIR"] = self.tmp.name
+        self.addCleanup(lambda: os.environ.pop("ACCOUNTS_DIR") if old is None else os.environ.update(ACCOUNTS_DIR=old))
+        for n in ITEMS:
+            books.do({"action": "add_item", "name": n, "unit": "bag", "stock": 100, "sell_price": 10, "buy_price": 5}, OWNER)
+        for n in PEOPLE:
+            books.do({"action": "add_party", "name": n, "kind": "both"}, OWNER)
+
+    def test_every_sentence(self):
+        for line in SAID.split("\n"):
+            said, want = line.split("|")
+            with self.subTest(said):
+                a, question = books.understand(said, OWNER)
+                self.assertEqual(short(a), want, question)
+                self.assertTrue(a or question)
+
+    def test_every_order_and_ending(self):
+        """The little word decides, wherever it stands, for any name (also names that are Hindi verbs)."""
+        people = PEOPLE + ["Diya", "Neha", "Vijay"]
+        for name in people + ["Suresh", "Alok"]:
+            for case, verb, want in (("ne", "liya", "sale"), ("ne", "kharida", "sale"), ("ne", "le liya", "sale"), ("ne", "diya", "purchase"), ("ko", "diya", "sale"),
+                                     ("ko", "becha", "sale"), ("se", "liya", "purchase"), ("se", "kharida", "purchase"), ("ne", "becha", None), ("ko", "liya", None)):
+                who = f"{name.lower()} {case}"
+                for said in (f"{who} 5 bag rice {verb}", f"{who} 5 bag rice {verb} 1200", f"{who} rice 5 bag 1200 me {verb}", f"kal {who} 5 bag rice {verb} udhar"):
+                    with self.subTest(said):
+                        a = books.quick(said, ITEMS, people)
+                        self.assertEqual((a or {}).get("action"), want)
+                        if a:
+                            self.assertEqual((a["party"], a["item"], a["qty"]), (name, "Rice", 5))
+
+    def test_bill(self):
+        for said, kind in (("ramesh ne 5 bag rice aur 2 kg tea liya", "sale"), ("ramesh ko 5 bag rice aur 2 kg tea diya", "sale"),
+                           ("kumar traders se 5 bag rice 1000 aur 2 kg tea 300 liya udhar", "purchase")):
+            with self.subTest(said):
+                a = books.quick(said, ITEMS, PEOPLE)
+                self.assertEqual((a["action"], a["kind"], len(a["lines"])), ("bill", kind, 2))
+
+    def test_the_answer_settles_it(self):
+        ask = "Did you buy or sell 5 bag Rice?"
+        for said in ("ramesh ne 5 bag rice becha", "ramesh 5 bag rice liya 1200 udhar", "5 bags rice sold by ramesh"):
+            self.assertIn("Did you buy or sell", books.understand(said, OWNER)[1])
+            for word, want in (("sold", "sale"), ("bought", "purchase")):
+                self.assertEqual(books.understand(books.joined(said, ask, word), OWNER)[0]["action"], want, said)
+
+    def test_a_customer_who_gave_goods_is_asked(self):
+        """Hindi "ramesh ne … diya" = he gave; a Gujarati speaker may mean "gave to Ramesh". He only ever bought here: ask."""
+        self.assertEqual(books.understand("ramesh ne 5 bag rice diya", OWNER)[0]["action"], "purchase")
+        books.do({"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 1, "rate": 10, "paid": "cash"}, OWNER)
+        a, question = books.understand("ramesh ne 5 bag rice diya", OWNER)
+        self.assertIsNone(a)
+        self.assertIn("Did you buy or sell", question)
+
+
+OWNER = {"name": "owner", "admin": True}
+
+if __name__ == "__main__":
+    unittest.main()

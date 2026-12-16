@@ -94,6 +94,24 @@ change a case there, then run `python3 tests/test_usecases.py --doc`.
 | S3 | Store keeper | Sells down to the warning level | The item shows as Low on Home and in Stock |
 | S4 | Colleague | Has the page open while the owner saves a sale | The page sees that the books changed and refreshes |
 
+## In Gujarati (ગુજરાતી, or typed in English letters)
+
+| No. | Who | Does | What must happen |
+|---|---|---|---|
+| G1 | Owner | Does all 47 operations in Gujarati | Every one gives the right card or answer, and is saved after Save |
+| G2 | Accountant | Tries all 47 operations in Gujarati | Everything in the books works; users, roles, export and closing a month are refused and change nothing |
+| G3 | Sales staff | Tries all 47 operations in Gujarati | Sales, money and stock work; the rest is refused and changes nothing |
+| G4 | Store keeper | Tries all 47 operations in Gujarati | Purchases, items and stock work; the rest is refused and changes nothing |
+| G5 | An own role (cashier) | Tries all 47 operations in Gujarati | Only money received and paid works |
+| G6 | Person without a role | Tries all 47 operations in Gujarati | Nothing works, nothing changes |
+| G7 | Anyone | Writes who gave and who got (રમેશને / રમેશે / રમેશ પાસેથી, ramesh ne / rameshe) | The right direction every time; not clear = a question |
+| G8 | Anyone | Writes something that did not happen, is not clear or does not exist (નથી, ના આપ્યા, વેચીશ, કુલ, 31 ફેબ્રુઆરી) | A question in Gujarati, never a wrong card |
+| G9 | Anyone | Writes Gujarati digits, number words, dates and GST (૫, પાંચ, બે હજાર પાંચસો, ગઈકાલે, 12 ડિસેમ્બરે, 18% GST) | The same numbers and dates on the card |
+| G10 | Owner | Answers the app's questions in Gujarati (who? at what rate?) | All answers together make one entry |
+| G11 | Anyone | Writes Gujarati in the main chat | The books answer what is theirs (card, stock, a question); the rest goes to the assistant |
+| G12 | Anyone | Types "મદદ" or opens "What can I type?" | Gujarati examples for what their role allows, and every example really works |
+| G13 | Owner | Uses Gujarati names for items, people and the shop | Saved, found, exported, imported and printed exactly as typed |
+
 ## Accounts like in Tally
 
 | No. | Who | Does | What must happen |

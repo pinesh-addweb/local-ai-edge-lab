@@ -326,7 +326,7 @@ async function read(text, before, question) {  // before + question: text is the
 }
 
 $('help').onclick = () => {  // only what this person may do; a click puts the sentence in the bar, nothing is saved
-  show('What can I type?', '<p class="said">Use your own words, English or Hinglish. Pick one to try it: you always see a card before anything is saved.</p>' +
+  show('What can I type?', '<p class="said">Use your own words: English, Hinglish or ગુજરાતી. Pick one to try it: you always see a card before anything is saved.</p>' +
     Object.entries(S.examples || {}).map(([t, l]) => `<h2>${esc(t)}</h2>` + l.map(x => `<button class="ex">${esc(x)}</button>`).join('')).join(''));
   $('pbody').querySelectorAll('.ex').forEach(b => b.onclick = () => { panel.close(); $('say').value = b.textContent; $('say').focus(); });
 };
@@ -695,7 +695,7 @@ async function load() {  // after a change: fresh lists and permissions, same vi
     $('sayf').closest('.top').hidden = true; $('nav').innerHTML = `<div class="mark"><i></i>Books</div>` + EXIT();
     $('page').innerHTML = empty('You have no access to the books yet', 'Ask the owner to give you a role.'); return false;
   }
-  const bar = $('say');
+  const bar = $('say'); $('sayf').closest('.top').hidden = false;
   bar.placeholder = matchMedia('(max-width:760px)').matches ? 'Type what happened…' : can('sale.add') ? 'Type what happened, like: sold 5 bags rice to Ramesh at 1200 cash' : 'Type what happened, like: bought 10 bags rice from Kumar at 1000';
   await draw();
   return true;
@@ -709,11 +709,16 @@ $('nav').addEventListener('click', e => {
 // Someone else saved something (or you did in the chat): the lists refresh by themselves. Never while a form is open,
 // and only when the books really changed.
 async function watch() {
-  if (document.hidden || !S.perms.length) return;
+  if (document.hidden) return;
   try {
+    if (!S.perms.length) { if ((await post('state')).perms.length && await load()) await go(); return; }  // just got a role
     const v = (await post('view', {view: 'version'})).version;
     if (v === S.version || panel.open) return;  // nothing new, or later: a form is open
-    if (relist) { S = await post('state'); await relist(); } else await load();  // a search stays as it is
+    const rights = () => S.role + ' ' + S.perms.join(), had = rights(), now = await post('state');
+    if (panel.open) return;
+    S = now;
+    if (rights() !== had) { if (await load()) { keep = true; await go(); } }  // another role: other tabs and buttons
+    else if (relist) await relist(); else await load();  // a search stays as it is
   } catch { /* offline: the next try */ }
 }
 setInterval(watch, 5000);
