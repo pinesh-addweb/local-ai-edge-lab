@@ -161,8 +161,10 @@ def main():
     val_rows = common.read_jsonl(os.path.join(a.data, "val.jsonl"))
     print("data: %d train, %d val" % (len(train_rows), len(val_rows)))
 
-    model, tok, engine = load_model(a)
     import torch
+    if not torch.cuda.is_available():  # on a CPU one step takes many minutes
+        sys.exit("No GPU here. In Colab: Runtime > Change runtime type > T4 GPU > Save, then run all cells again.")
+    model, tok, engine = load_model(a)
     from transformers import Trainer
     if tok.pad_token_id is None:
         tok.pad_token = tok.eos_token
