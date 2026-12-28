@@ -36,6 +36,9 @@ python3 -m unittest tests.test_model_data        # data checks: format, every fo
 ```
 
 **On a free GPU:** open [`train/colab.ipynb`](train/colab.ipynb) in Google Colab (Runtime → T4 GPU) and run the cells.
+Or [`train/kaggle.ipynb`](train/kaggle.ipynb) on Kaggle (GPU T4 x2, Internet on, Save & Run All): it runs in the background.
+Before spending GPU time, `bash model/train/cpu_test/test.sh` runs the Kaggle notebook end to end here in Docker, on CPU, with a tiny
+stand-in model (about 30 min): it catches broken steps, not quality.
 It clones the repo, builds the data, then runs:
 ```bash
 pip install -r model/train/requirements.txt
@@ -94,7 +97,7 @@ The app's own test questions (`tests/eval/*.json`) are used only for scoring, ne
 | | Free option | Limit |
 |---|---|---|
 | Training GPU | Google Colab T4 | a few hours a day, not guaranteed, session lost when closed |
-| | Kaggle T4 / P100 | 30 GPU hours a week, 12 h per session, phone number needed |
+| | Kaggle T4 (`train/kaggle.ipynb`) | 30 GPU hours a week, 12 h per session, phone number needed; runs in the background. Choose T4, not P100 |
 | Hugging Face | free account | public models free; a write token for uploads |
 | Ollama | free account at ollama.com | add your machine's key to push |
 

@@ -237,5 +237,16 @@ class TrainingArgs(unittest.TestCase):
             self.assertIn(got[own[2]], (True, "group_by_length"))
 
 
+class NotebookTest(unittest.TestCase):
+    def test_cells_are_python_and_files_exist(self):
+        for name in ("colab.ipynb", "kaggle.ipynb"):
+            with open(os.path.join(ROOT, "model", "train", name), encoding="utf-8") as f:
+                cells = ["".join(c["source"]) for c in json.load(f)["cells"] if c["cell_type"] == "code"]
+            for c in cells:
+                compile(re.sub(r"(?m)^(\s*)[!%].*$", r"\1pass", c), name, "exec")
+            for path in re.findall(r"(?:python3|bash) (model/\S+)", "\n".join(cells)):
+                self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
+
+
 if __name__ == "__main__":
     unittest.main()

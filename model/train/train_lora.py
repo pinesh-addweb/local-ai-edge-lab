@@ -34,6 +34,11 @@ def args():
     return a
 
 
+def gpu():
+    import torch
+    return torch.cuda.is_available()
+
+
 def has_bf16():
     """True on GPUs that really have bfloat16 (Ampere and later). A T4 only emulates it, slowly, yet torch's own check says yes."""
     import torch
@@ -57,7 +62,7 @@ def load_model(a):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    dtype = torch.bfloat16 if has_bf16() else torch.float16
+    dtype = torch.bfloat16 if has_bf16() else torch.float16 if torch.cuda.is_available() else torch.float32
     kw = {"torch_dtype": dtype, "device_map": "auto"}
     if cfg["load_in_4bit"]:
         from transformers import BitsAndBytesConfig
@@ -114,7 +119,7 @@ def collate(pad_id):
     return fn
 
 
-def training_args(a, out, n_val, bf16):
+def training_args(a, out, n_val, bf16, fp16=True):
     import inspect
     from transformers import TrainingArguments
     cfg = a.cfg
@@ -122,7 +127,7 @@ def training_args(a, out, n_val, bf16):
               per_device_eval_batch_size=cfg["batch_size"], gradient_accumulation_steps=cfg["grad_accum"],
               num_train_epochs=a.epochs, max_steps=a.max_steps, learning_rate=a.lr, lr_scheduler_type="cosine",
               logging_steps=10, save_strategy="epoch", save_total_limit=1,
-              bf16=bf16, fp16=not bf16, seed=cfg["seed"], report_to="none", remove_unused_columns=False)
+              bf16=bf16, fp16=fp16 and not bf16, seed=cfg["seed"], report_to="none", remove_unused_columns=False)
     # names that changed: eval_strategy (4.41), train_sampling_strategy and warmup_steps as a share of all steps (5)
     known = inspect.signature(TrainingArguments).parameters
     kw["eval_strategy" if "eval_strategy" in known else "evaluation_strategy"] = "epoch" if n_val else "no"
@@ -162,7 +167,7 @@ def main():
     print("data: %d train, %d val" % (len(train_rows), len(val_rows)))
 
     import torch
-    if not torch.cuda.is_available():  # on a CPU one step takes many minutes
+    if not torch.cuda.is_available() and not os.environ.get("EDGE_LAB_CPU_TEST"):  # on a CPU one step takes many minutes
         sys.exit("No GPU here. In Colab: Runtime > Change runtime type > T4 GPU > Save, then run all cells again.")
     model, tok, engine = load_model(a)
     from transformers import Trainer
@@ -176,7 +181,7 @@ def main():
     if dropped:
         print("dropped %d training examples longer than max_seq_len=%d" % (dropped, max_len))
 
-    trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16()), train_dataset=train,
+    trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16(), gpu()), train_dataset=train,
                       eval_dataset=val or None, data_collator=collate(tok.pad_token_id))
     t0 = time.time()
     result = trainer.train()
