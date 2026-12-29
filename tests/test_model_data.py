@@ -237,6 +237,36 @@ class TrainingArgs(unittest.TestCase):
             self.assertIn(got[own[2]], (True, "group_by_length"))
 
 
+class LeanTest(unittest.TestCase):
+    def test_books_only_short_prompt_short_answers(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "data"))
+        import build_dataset
+        with tempfile.TemporaryDirectory() as d:
+            counts = build_dataset.build(out_dir=d, scale=0.05, use_logs=False, log=lambda *a: None, lean=True)
+            self.assertEqual(list(counts), ["books"])
+            rows = [json.loads(l) for l in open(os.path.join(d, "train.jsonl"), encoding="utf-8")]
+        self.assertTrue(rows)
+        for r in rows:
+            system, user, reply = (m["content"] for m in r["messages"])
+            self.assertLess(len(system), 80)
+            self.assertIn("Said: ", user)
+            self.assertNotIn('": ', reply)
+            self.assertTrue(json.loads(reply)["action"])
+
+
+class ResumeTest(unittest.TestCase):
+    def test_last_complete_checkpoint(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "train"))
+        import train_lora
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(train_lora.last_checkpoint(os.path.join(d, "none")))
+            for step, done in ((100, True), (900, True), (1000, False)):  # 1000 was cut off while it was written
+                os.makedirs(os.path.join(d, "checkpoint-%d" % step))
+                if done:
+                    open(os.path.join(d, "checkpoint-%d" % step, "trainer_state.json"), "w").close()
+            self.assertTrue(train_lora.last_checkpoint(d).endswith("checkpoint-900"))
+
+
 class NotebookTest(unittest.TestCase):
     def test_cells_are_python_and_files_exist(self):
         for name in ("colab.ipynb", "kaggle.ipynb"):

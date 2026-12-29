@@ -2560,6 +2560,9 @@ PARSE_PROMPT = (
     "Permissions: " + " ".join(PERMS) + ". "
     "udhaar/udhar/baaki = credit; nakad = cash; UPI/online/GPay = bank; aaye/mile = received; diye = paid; "
     "kal = yesterday. Dates as YYYY-MM-DD.")
+# The lean model ("edge-lab-…-lean") is trained for the books only, so it needs no explanation: its training is the explanation.
+# About 500 tokens less to read for each sentence, which is most of the waiting on a small computer.
+PARSE_PROMPT_LEAN = "Shop account book. Reply with ONE JSON action for what was said."
 _STR, _NUMV = {"type": "string"}, {"type": "number"}
 PARSE_SCHEMA = {"type": "object", "required": ["action"], "properties": {  # every field, so the model writes them all
     "action": {"enum": MODEL_ACTIONS}, "party": _STR, "item": _STR, "qty": _NUMV, "rate": _NUMV, "gst": _NUMV,
@@ -2731,6 +2734,28 @@ def examples(perms):
     return out
 
 
+def _slip(a, said, items, parties):
+    """A question when a new name in a sale or purchase is a known one with a typing slip ("rcie" for Rice, "ramehs" for
+    Ramesh), or a number is negative. People's names are often alike (Ramesh, Rakesh), so for them only swapped letters count."""
+    import difflib
+    if a and a.get("action") in ("sale", "purchase", "payment", "expense") and re.search(r"(?:^|\s)-\s?\d", said) and not re.search(r"\d\s*-\s?\d", said):
+        return "A quantity or an amount can't be less than 0. For goods that came back, type: \"Ramesh returned 1 bag rice\"."
+    if not a or a.get("action") not in ("sale", "purchase"):
+        return None
+    for key, known, what in (("item", items, "item"), ("party", parties, "person")):
+        new = str(a.get(key) or "").strip()
+        if not new or new.lower() in {k.lower() for k in known}:
+            continue
+        same = [k for k in known if sorted(k.lower()) == sorted(new.lower())]
+        if not same and key == "item" and len(new) >= 4:
+            same = [k for k in difflib.get_close_matches(new.lower(), [k.lower() for k in known], 1, 0.8) if k[0] == new[0].lower()]
+            same = [k for k in known if k.lower() in same]
+        if same:
+            return f"Did you mean {same[0]}? \"{new}\" is not in your {'items' if key == 'item' else 'people'}. Type it again with the right name, " \
+                   f"or first add the new {what}: \"add {'item' if key == 'item' else 'customer'} {new}\"."
+    return None
+
+
 def understand(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). Quick rules first, then the model (call = llm.json_call)."""
     perms = perms_of(user)
@@ -2750,6 +2775,9 @@ def understand(said, user, call=None, model=None):
     if _NOT_YET.search(said) and re.search(r"\d", said):
         return None, "The books hold what has already happened. Enter it on the day it happens."
     a = quick(said, items, parties, roles)
+    slip = _slip(a, said, items, parties)
+    if slip:
+        return None, slip
     if a and a["action"] == "purchase" and not a.get("back") and re.search(r"(?i)\bne\b", said) and _side(a["party"]) == "sale":
         # Hindi: Ramesh gave us rice. But he only ever buys here, and in Gujarati the same words are "gave it to Ramesh"
         return None, f"Did you buy or sell {qty_s(a['qty'])} {a.get('unit') or ''} {a['item']}?".replace("  ", " ")
@@ -2776,10 +2804,19 @@ def understand(said, user, call=None, model=None):
     return _by_model(said, perms, items, parties, call, model)
 
 
+# words that settle who sold to whom; the first trained model read the goods right and this wrong
+_SIDE_WORDS = {
+    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|from our shop|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
+                       r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા"),
+    "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|supplied us|bill aaya|bil aavyu|bill received|de gay[aie]|aapi gay[ao]|"
+                           r"lavya|le aaye|laye)\b|આપણને|બિલ આવ્યું|બિલ મળ્યું|લાવ્યા|આપી ગયા")}
+
+
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
-    d = call(model, PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=3072)
+    lean = "lean" in str(model)
+    d = call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=1024 if lean else 3072)
     if isinstance(d, dict):
         d = {k: v for k, v in d.items() if k in PARSE_SCHEMA["properties"]}
     if not isinstance(d, dict) or not d.get("action"):
@@ -2799,6 +2836,10 @@ def _by_model(said, perms, items, parties, call, model):
         if str(d.get("party") or "").lower() in {str(d["item"]).lower()} | {i.lower() for i in items} - {p.lower() for p in parties}:
             d["party"] = ""  # "from Biscuits": that is the item, so ask who it was
         d["party"] = d.get("party") or who or ""
+        low = said.lower()
+        cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)}
+        if len(cue) == 1 and d["action"] not in cue and not d.get("back"):  # "humse kharida" is a sale whatever the model made of it
+            return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
         side = _side(d["party"]) if d["party"] else None
         if side and side != d["action"] and not d.get("back"):  # this person only ever bought here, and now sells to us? The model mixes these up
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}? {d['party']} was always a {'customer' if side == 'sale' else 'supplier'} so far.".replace("  ", " ")
@@ -2845,6 +2886,9 @@ def from_chat(said, earlier, user, call=None, model=None):
     with db() as con:
         items, parties, roles = ([r["name"] for r in con.execute(f"SELECT name FROM {t}")] for t in ("items", "parties", "roles"))
     a = quick(said, items, parties, roles) or (_pasted_login(said, roles) if is_super(user) else None)
+    slip = _slip(a, said, items, parties) if perms and not gujarati.is_it(said) else None
+    if slip:
+        return {"text": ASK + "Nothing was saved yet. " + slip}
     if a and not _meant_for_books(a, said):
         a = None
     prev = [m for m in earlier if m.get("role") in ("user", "assistant")]

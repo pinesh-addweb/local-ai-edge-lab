@@ -69,6 +69,10 @@ ramesh ne 2000 diye|IN Ramesh 2000 cash
 ramesh paid 5k|IN Ramesh 5000 cash
 ramesh ne 2.5k diye|IN Ramesh 2500 cash
 sold 5 bag rice to ramesh tomorrow|ask
+sold 5 bag rcie to ramesh at 1200|ask
+sold 5 bag rice to ramehs at 1200|ask
+sold -5 bag rice to ramesh at 1200|ask
+sold 5 bag rice to rakesh at 1200|S Rakesh Rice 5 1200
 ramesh ne 2000 online diye|IN Ramesh 2000 bank
 ramesh ne cash 2000 diye|IN Ramesh 2000 cash
 ramesh ne mujhe 2000 diye|IN Ramesh 2000 cash
@@ -202,6 +206,12 @@ class Hinglish(unittest.TestCase):
             a, question = books.understand(said, OWNER, model(dict(right, **wrong)), "edge-lab-1.7b")
             self.assertIsNone(a, wrong)
             self.assertTrue(question)
+        # the words that say who sold to whom win over the model: "the bill of Ramesh came" is never saved as a sale
+        bill = "રમેશ નું બિલ આવ્યું: ૭ બોરી ચોખા, @૧૭૧૨"
+        a, question = books.understand(bill, OWNER, model(right), "edge-lab-1.7b")
+        self.assertIsNone(a)
+        self.assertTrue(question)
+        self.assertEqual(books.understand(bill, OWNER, model(dict(right, action="purchase")), "edge-lab-1.7b")[0]["action"], "purchase")
         del asked[:]
         self.assertEqual(books.understand("રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", OWNER, model(right), "edge-lab-1.7b")[0]["rate"], 1200)
         self.assertFalse(asked)  # a rule could read it: no model

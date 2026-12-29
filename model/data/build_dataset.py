@@ -882,10 +882,13 @@ def dedupe(rows):
 
 
 def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1, prompts=None, use_logs=True,
-          private_evals=False, evals_in_train=False, log=print):
+          private_evals=False, evals_in_train=False, log=print, lean=False):
     """Write train.jsonl + val.jsonl; returns {skill: (train, val)}. prompts overrides the app's (tests only)."""
     skills = skills or common.SKILLS
     prompts = dict(common.system_prompts(), **(prompts or {}))
+    if lean:  # the books only, a one-line prompt and answers without spaces: a smaller model learns it, and answers sooner
+        skills = ["books"]
+        prompts["books"] = common.app_constant("books", "PARSE_PROMPT_LEAN") or prompts.get("books")
     train, val, counts = [], [], {}
     for skill in skills:
         system = prompts.get(skill)
@@ -919,6 +922,9 @@ def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1
                 extra_val = ev
         tr, va = split(rng, dedupe(rows), val_frac)
         tr, va = dedupe(tr + extra_train), dedupe(va + extra_val)
+        if lean:
+            for r in tr + va:
+                r["messages"][2]["content"] = json.dumps(json.loads(r["messages"][2]["content"]), ensure_ascii=False, separators=(",", ":"))
         tr = tr * REPEAT.get(skill, 1)  # few examples next to thousands of book sentences: the first model lost 6 points here
         for i, r in enumerate(tr):
             r["id"] = "{}-train-{}".format(skill, i)
@@ -944,6 +950,7 @@ def main():
     ap.add_argument("--no-logs", action="store_true", help="ignore .data/understand.jsonl (real chats)")
     ap.add_argument("--private-evals", action="store_true", help="also use tests/eval/private/*.json")
     ap.add_argument("--evals-in-train", action="store_true", help="train on tests/eval questions too (makes make eval unfair)")
+    ap.add_argument("--lean", action="store_true", help="the books only, with a one-line prompt and short answers: for a small, fast model (name it …-lean)")
     a = ap.parse_args()
     skills = [s.strip() for s in a.skills.split(",") if s.strip()]
     bad = [s for s in skills if s not in common.SKILLS]
@@ -951,7 +958,7 @@ def main():
         ap.error("unknown skill(s): " + ", ".join(bad))
     os.umask(0o077)  # may contain private chat logs
     counts = build(skills, a.out, a.seed, a.scale, a.val, use_logs=not a.no_logs, private_evals=a.private_evals,
-                   evals_in_train=a.evals_in_train)
+                   evals_in_train=a.evals_in_train, lean=a.lean)
     print("\n{:<12} {:>7} {:>6}".format("skill", "train", "val"))
     for s, (t, v) in counts.items():
         print("{:<12} {:>7} {:>6}".format(s, t, v))

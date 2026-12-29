@@ -28,6 +28,8 @@ def args():
     ap.add_argument("--epochs", type=float, default=cfg["epochs"])
     ap.add_argument("--lr", type=float, default=cfg["learning_rate"])
     ap.add_argument("--max-steps", type=int, default=-1, help="stop after N steps (quick test)")
+    ap.add_argument("--checkpoints", default="", help="folder that outlives the session (Google Drive): a run that was cut off goes on from there")
+    ap.add_argument("--save-steps", type=int, default=0, help="save a checkpoint every N steps (0 = once per epoch)")
     ap.add_argument("--no-unsloth", action="store_true", help="use plain transformers + peft")
     a = ap.parse_args()
     a.cfg = cfg
@@ -123,7 +125,7 @@ def training_args(a, out, n_val, bf16, fp16=True):
     import inspect
     from transformers import TrainingArguments
     cfg = a.cfg
-    kw = dict(output_dir=os.path.join(out, "checkpoints"), per_device_train_batch_size=cfg["batch_size"],
+    kw = dict(output_dir=getattr(a, "checkpoints", "") or os.path.join(out, "checkpoints"), per_device_train_batch_size=cfg["batch_size"],
               per_device_eval_batch_size=cfg["batch_size"], gradient_accumulation_steps=cfg["grad_accum"],
               num_train_epochs=a.epochs, max_steps=a.max_steps, learning_rate=a.lr, lr_scheduler_type="cosine",
               logging_steps=10, save_strategy="epoch", save_total_limit=1,
@@ -131,12 +133,24 @@ def training_args(a, out, n_val, bf16, fp16=True):
     # names that changed: eval_strategy (4.41), train_sampling_strategy and warmup_steps as a share of all steps (5)
     known = inspect.signature(TrainingArguments).parameters
     kw["eval_strategy" if "eval_strategy" in known else "evaluation_strategy"] = "epoch" if n_val else "no"
+    if getattr(a, "save_steps", 0):
+        kw.update(save_strategy="steps", save_steps=a.save_steps)
     kw["warmup_ratio" if "warmup_ratio" in known else "warmup_steps"] = cfg["warmup_ratio"]
     if "group_by_length" in known:
         kw["group_by_length"] = True
     elif "train_sampling_strategy" in known:
         kw["train_sampling_strategy"] = "group_by_length"
     return TrainingArguments(**kw)
+
+
+def last_checkpoint(folder):
+    """The newest complete checkpoint in the folder, or None: where a run that was cut off goes on."""
+    found = []
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        step = name[len("checkpoint-"):]
+        if name.startswith("checkpoint-") and step.isdigit() and os.path.exists(os.path.join(folder, name, "trainer_state.json")):
+            found.append((int(step), os.path.join(folder, name)))
+    return max(found)[1] if found else None
 
 
 def sample_replies(model, tok, val):
@@ -184,7 +198,10 @@ def main():
     trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16(), gpu()), train_dataset=train,
                       eval_dataset=val or None, data_collator=collate(tok.pad_token_id))
     t0 = time.time()
-    result = trainer.train()
+    resume = last_checkpoint(trainer.args.output_dir)
+    if resume:
+        print("going on from", resume)
+    result = trainer.train(resume_from_checkpoint=resume)
     minutes = (time.time() - t0) / 60
 
     lora = os.path.join(out, "lora")
