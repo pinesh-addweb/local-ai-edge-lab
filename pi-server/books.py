@@ -1707,22 +1707,27 @@ def _period(s):
     return False if _OTHER_TIME.search(s) else None
 
 
-_SCALED = re.compile(r"(?i)(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(thousand|hazaa?r|hajaa?r|lakhs?|lacs?|crores?|karod)\b")
-_SCALE = {"t": 1000, "h": 1000, "l": 100000, "c": 10000000, "k": 10000000}
+_SCALED = re.compile(r"(?i)(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(thousand|hazaa?r|hajaa?r|lakhs?|lacs?|crores?|karod|k)\b")
+_SCALE = {"t": 1000, "h": 1000, "l": 100000, "c": 10000000, "ka": 10000000, "k": 1000}  # "5k" is 5000
 
 
 def fmt_plain(x):
     return str(int(x)) if x == int(x) else repr(round(x, 2))
 
 
+_NOT_YET = re.compile(r"(?i)^(?!.*\b(?:pay|paid|payment|denge|dega|degi|baad|udhaa?r|credit|due)\b).*\b(?:tomorrow|next (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b")
+
+
 def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
     """Common sentences without the model: "sold 5 rice to ramesh at 1200 cash", "bought 10 bags sugar from
     kumar traders @1850 credit", "stock", "stock of rice", "today's report", "profit this month", "who owes me".
     Returns an action dict or None (then the model reads it). Gujarati has its own reader (gujarati.py)."""
+    if _NOT_YET.search(text):
+        return None  # books hold what happened: "… to ramesh tomorrow" is asked, and "Tomorrow" is no part of a name
     if gujarati.is_it(text):
         return _gujarati(text, known_items, known_parties, roles)[0]
     raw = " " + re.sub(r"\s+", " ", re.sub(r"(?i)₹|\brs\.?(?=\s|\d)|\binr\b", " ", text)) + " "
-    raw = _SCALED.sub(lambda m: fmt_plain(float(m[1].replace(",", "")) * _SCALE[m[2][0].lower()]), raw)  # "4 thousand" is 4000, not 4
+    raw = _SCALED.sub(lambda m: fmt_plain(float(m[1].replace(",", "")) * _SCALE.get(m[2][:2].lower(), _SCALE[m[2][0].lower()])), raw)  # "4 thousand" is 4000, not 4
     raw = re.sub(r"(?i)(\d)(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", r"\1 \2", raw)  # "10box" → "10 box"
     s = raw.lower()
     change = _quick_change(s, raw, known_items, known_parties)  # "change last sale to credit" before "make ravi a …"
@@ -2742,6 +2747,8 @@ def understand(said, user, call=None, model=None):
         if not a and not question:
             question = "આમ લખી શકો: " + "; ".join(f"\"{x}\"" for x in examples(perms).get("ગુજરાતી", [])) + "."
         return a, question
+    if _NOT_YET.search(said) and re.search(r"\d", said):
+        return None, "The books hold what has already happened. Enter it on the day it happens."
     a = quick(said, items, parties, roles)
     if a and a["action"] == "purchase" and not a.get("back") and re.search(r"(?i)\bne\b", said) and _side(a["party"]) == "sale":
         # Hindi: Ramesh gave us rice. But he only ever buys here, and in Gujarati the same words are "gave it to Ramesh"

@@ -66,6 +66,9 @@ sita e 2 kg tea lidhi|S Sita Tea 2 0
 sita ne 2 kg tea aapi|S Sita Tea 2 0
 ramesh ne 5 bag rice udhar aapya|S Ramesh Rice 5 0
 ramesh ne 2000 diye|IN Ramesh 2000 cash
+ramesh paid 5k|IN Ramesh 5000 cash
+ramesh ne 2.5k diye|IN Ramesh 2500 cash
+sold 5 bag rice to ramesh tomorrow|ask
 ramesh ne 2000 online diye|IN Ramesh 2000 bank
 ramesh ne cash 2000 diye|IN Ramesh 2000 cash
 ramesh ne mujhe 2000 diye|IN Ramesh 2000 cash
