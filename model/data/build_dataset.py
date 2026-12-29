@@ -26,7 +26,8 @@ SOURCES = os.path.join(HERE, "sources")
 LOG_FILE = os.path.join(common.ROOT, ".data", "understand.jsonl")  # real examples logged by the app (private)
 NOT_FOUND = "I don't find that in your documents."
 BASE_COUNTS = {"understand": 400, "formula": 800, "books": 1500}
-TALK_COUNTS = (4200, 450)  # books: freely worded sentences (talk.py) for training, and for the test: ways of saying it never trained on  # generated examples per skill at --scale 1
+TALK_COUNTS = (5200, 550)
+REPEAT = {"honest": 4}  # books: freely worded sentences (talk.py) for training, and for the test: ways of saying it never trained on  # generated examples per skill at --scale 1
 
 
 def _src(name):
@@ -918,6 +919,7 @@ def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1
                 extra_val = ev
         tr, va = split(rng, dedupe(rows), val_frac)
         tr, va = dedupe(tr + extra_train), dedupe(va + extra_val)
+        tr = tr * REPEAT.get(skill, 1)  # few examples next to thousands of book sentences: the first model lost 6 points here
         for i, r in enumerate(tr):
             r["id"] = "{}-train-{}".format(skill, i)
         for i, r in enumerate(va):

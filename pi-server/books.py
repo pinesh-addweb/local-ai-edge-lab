@@ -2778,8 +2778,11 @@ def understand(said, user, call=None, model=None):
 
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
-    d = call(model, PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=3072, schema=PARSE_SCHEMA)
-    if not isinstance(d, dict):
+    # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
+    d = call(model, PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=3072)
+    if isinstance(d, dict):
+        d = {k: v for k, v in d.items() if k in PARSE_SCHEMA["properties"]}
+    if not isinstance(d, dict) or not d.get("action"):
         return None, "I could not read that. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     if d.get("action") == "unclear":
         return None, str(d.get("question") or "Could you say that again with the item, quantity and rate?")[:300]
@@ -2796,6 +2799,9 @@ def _by_model(said, perms, items, parties, call, model):
         if str(d.get("party") or "").lower() in {str(d["item"]).lower()} | {i.lower() for i in items} - {p.lower() for p in parties}:
             d["party"] = ""  # "from Biscuits": that is the item, so ask who it was
         d["party"] = d.get("party") or who or ""
+        side = _side(d["party"]) if d["party"] else None
+        if side and side != d["action"] and not d.get("back"):  # this person only ever bought here, and now sells to us? The model mixes these up
+            return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}? {d['party']} was always a {'customer' if side == 'sale' else 'supplier'} so far.".replace("  ", " ")
         if not what and re.search(r"\d", str(d["item"])):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
     if d.get("action") in ("sale", "purchase", "payment", "expense"):

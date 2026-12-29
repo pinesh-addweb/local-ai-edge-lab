@@ -23,7 +23,7 @@ the model is trained on what it will see. A skill whose prompt is not in the app
   1. DATA (laptop)        2. TRAIN (free GPU)      3. EXPORT (GPU)          4. EVAL                 5. PUBLISH
   build_dataset.py  ──▶  train_lora.py      ──▶  to_gguf.sh         ──▶  compare.py       ──▶  push_hf.py
   train/val.jsonl        LoRA adapter            Q4_K_M .gguf +          ours vs base,           push_ollama.sh
-  stdlib, seeded         ~75 min on a T4         Modelfile               must beat it            (only if it passed)
+  stdlib, seeded         ~3 h on a T4            Modelfile               must beat it            (only if it passed)
 ```
 
 ## Run it
@@ -101,7 +101,7 @@ The app's own test questions (`tests/eval/*.json`) are used only for scoring, ne
 | Hugging Face | free account | public models free; a write token for uploads |
 | Ollama | free account at ollama.com | add your machine's key to push |
 
-One full run (1.7B, about 6700 examples, 2 epochs) should take about 75 minutes of training (an estimate, not run yet) plus 10 minutes of export on
+One full run (1.7B, about 8200 examples, 2 epochs) takes about 3 hours of training on a T4 (6700 examples took 146 minutes) plus 10 minutes of export on
 a T4. The 0.6B model trains in about half that. Nothing here needs a paid service.
 
 **Limits:** a 1.7B model still makes mistakes. The app checks its JSON, computes numbers in code and shows sources.
