@@ -216,6 +216,18 @@ class Hinglish(unittest.TestCase):
         self.assertEqual(books.understand("રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા", OWNER, model(right), "edge-lab-1.7b")[0]["rate"], 1200)
         self.assertFalse(asked)  # a rule could read it: no model
 
+    def test_team_sentences_are_not_a_sales_report(self):
+        """Found in the browser: "sales staff should not see reports" and "add column … to sales" were answered with today's sales."""
+        roles = books.DEFAULT_ROLES
+        for said, want in (("sales staff should not see reports", {"action": "revoke", "role": "sales staff", "perms": ["reports.view"]}),
+                           ("store keeper can't enter purchases", {"action": "revoke", "role": "store keeper", "perms": ["purchase.add"]}),
+                           ("add column vehicle number to sales", {"action": "add_column", "table": "sales", "column": "vehicle_number", "type": "text"}),
+                           ("new column weight for items", {"action": "add_column", "table": "items", "column": "weight", "type": "text"})):
+            self.assertEqual(books.quick(said, ["Rice"], ["Ramesh"], roles), want, said)
+        for said in ("bill of last sale", "sales staff", "ramesh cannot pay"):
+            self.assertIsNone(books.quick(said, ["Rice"], ["Ramesh"], roles), said)
+        self.assertEqual(books.quick("sales this month", ["Rice"], ["Ramesh"], roles)["kind"], "sales")
+
     def test_bill(self):
         for said, kind in (("ramesh ne 5 bag rice aur 2 kg tea liya", "sale"), ("ramesh ko 5 bag rice aur 2 kg tea diya", "sale"),
                            ("kumar traders se 5 bag rice 1000 aur 2 kg tea 300 liya udhar", "purchase")):

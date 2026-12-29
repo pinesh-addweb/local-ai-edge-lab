@@ -1758,7 +1758,7 @@ def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
                         ("low_stock", r"low stock|running low|khatam"), ("profit", r"\bprofit\b|munafa|fayda"),
                         ("gst", r"\bgst\b"), ("expenses", r"\bexpenses\b|\bkharch[ae]\b"), ("sales", r"\bsales\b|bikri"), ("purchases", r"\bpurchases\b|khareed"),
                         ("daybook", r"day ?book|today'?s? report|aaj ka hisaab|report|^\W*(?:show\s+|my\s+)*cash(?:\s+(?:report|flow|in hand))?\s+(?:today|yesterday|this|last)\b")):
-        if re.search(words, s) and not re.search(r"\d|\b(?:excel|csv|file)\b", s) and len(s.split()) <= 6:
+        if re.search(words, s) and not re.search(r"\d|\b(?:excel|csv|file|column|field|role|user|staff|permission|allow|bill|invoice)\b", s) and len(s.split()) <= 6:
             a = {"action": "report", "kind": "today" if kind == "daybook" and "today" in s else kind}
             period = _period(s) if kind not in ("balances", "low_stock") else None  # those two are always "now"
             if period is False:
@@ -2492,6 +2492,9 @@ def _quick_admin(s, roles=()):
     "make a role cashier that can enter payments and see reports", "let sales staff see reports"."""
     m = re.search(r"\b(?:add|create|make)\s+(?:a\s+|an\s+|new\s+)*([a-z][a-z0-9_ ]{0,30}?)\s+(?:column|field)s?\s+"
                   r"(?:to|in|on|for)\s+(?:the\s+)?([a-z]+)(?:\s+table|\s+list)?\s*(?:as\s+(text|number|date))?\W*$", s)
+    if not m:  # the other order: "add column vehicle number to sales", "new column weight for items"
+        m = re.search(r"\b(?:add|create|make|new)\s+(?:a\s+|an\s+|new\s+)*(?:column|field)\s+(?:called\s+|named\s+)?([a-z][a-z0-9_ ]{0,30}?)\s+"
+                      r"(?:to|in|on|for)\s+(?:the\s+)?([a-z]+)(?:\s+table|\s+list)?\s*(?:as\s+(text|number|date))?\W*$", s)
     if m:
         table = next((t for t, rx in _TABLE_WORDS.items() if re.fullmatch(rx, m[2])), None)
         if table:
@@ -2517,6 +2520,9 @@ def _quick_admin(s, roles=()):
         return {"action": "create_role", "role": m[1].strip(), "perms": _perms_in(m[2])}
     m = re.search(r"\b(?:don'?t\s+(?:let|allow)|do\s+not\s+(?:let|allow)|never\s+let|stop|disallow|block)\s+(?:the\s+)?(.+)$", s)
     m = m or re.search(r"\b(?:remove|take)\s+(?P<what>.+?)\s+(?:permission\s+)?from\s+(?:the\s+)?(?P<role>.+?)\W*$", s)
+    if not m:  # "sales staff should not see reports", "store keeper can't enter purchases"
+        no = re.search(r"^\s*(?:the\s+)?(?P<role>.+?)\s+(?:should\s*n[o']t|must\s*n[o']t|may\s+not|can\s*not|can'?t|is\s+not\s+allowed\s+to)\s+(?P<what>.+?)\W*$", s)
+        m = no if no and any(no["role"] == r.lower() for r in roles) else None
     if m:  # before "let": "don't let sales staff see reports" must never give them reports
         said = m["role"] + " " + m["what"] + " " if "role" in m.re.groupindex else m[1]
         role = next((r for r in sorted(roles, key=len, reverse=True) if said.startswith(r.lower() + " ")), None)
