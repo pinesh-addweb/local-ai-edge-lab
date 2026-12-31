@@ -162,7 +162,7 @@ UNCLEAR = {  # not an entry, or not clear: ask back, in the same language and le
     "chat": (["hello", "is anyone there", "how is business", "test", "who are you"], ["kya haal hai", "namaste", "kaise ho"], ["કેમ છો", "નમસ્તે", "શું ચાલે છે", "જય શ્રી કૃષ્ણ"],
              ["What would you like to enter: a sale, a purchase, a payment or an expense?", "Kya likhna hai: bikri, kharid, payment ya kharcha?", "શું લખવું છે: વેચાણ, ખરીદી, ચૂકવણી કે ખર્ચ?"])}
 COL = {"en": 0, "hi": 1, "gu": 2}
-WEIGHTS = [("sale", 22), ("purchase", 22), ("received", 13), ("paid", 13), ("back", 5), ("sent_back", 4), ("expense", 10), ("transfer", 5), ("report", 8), ("stock", 4), ("cancel", 3), ("edit", 4), ("edit_item", 4),
+WEIGHTS = [("sale", 22), ("purchase", 22), ("received", 13), ("paid", 13), ("back", 8), ("sent_back", 7), ("expense", 10), ("transfer", 5), ("report", 8), ("stock", 4), ("cancel", 3), ("edit", 4), ("edit_item", 4),
            ("add_item", 3), ("add_party", 2), ("edit_party", 2), ("delete", 2), ("export", 2), ("invite_user", 2), ("unclear", 14)]
 TYPO = {"gu": [], "latin": [("aa", "a"), ("ee", "i"), ("chh", "ch"), ("v", "w"), ("sh", "s"), ("kh", "k"), ("oo", "u")]}
 
@@ -209,6 +209,35 @@ WORDS["hi"]["credit"] += ["paise baad me dega", "paisa baaki hai", "baad me deng
 WORDS["gu"]["credit"] += ["પૈસા પછી આપશે", "પૈસા બાકી છે", "પૈસા આવતા મહિને આપશે", "પછી આપશે"]
 
 
+# Round 4, Gujarati. One small ending decides who gave and who got ("રમેશને" / "રમેશે"), and the model guessed. So the same
+# words are said both ways: every line has its opposite in the other list.
+_BY = ["{by} આપણને", "{by} મને", "{by} અમને", "{by} દુકાને આવીને", "{by} માલના પૈસા", "{by} હિસાબના", "{by} આજે આપણને", "{by} ઉધાર પેટે", "{by} બિલ પેટે"]
+_TO = ["આપણે {to}", "મેં {to}", "અમે {to}", "{to} દુકાને જઈને", "{to} માલ પેટે", "{to} હિસાબના", "{to} આપણે", "{to} ઉધાર પેટે", "{to} બિલ પેટે"]
+_PAID_V = ["આપ્યા", "મોકલ્યા", "ચૂકવ્યા", "પહોંચાડ્યા", "આપી દીધા", "ચૂકવી દીધા", "મોકલી આપ્યા", "મોકલાવ્યા"]
+FRAMES[("received", "gu")] += [f"{w}|{{A}}|{{M}}|{v}" for n, w in enumerate(_BY) for v in _PAID_V[n % 2::2]] + [
+    "{from} આપણને|{A}|{M}|મળ્યા", "{from} માલના પૈસા|{A}|{M}|આવ્યા", "{from} બાકીના|{A}|{M}|મળ્યા", "{P} આપણને|{A}|{M}|આપી ગયા", "{P} માલના પૈસા|{A}|{M}|આપી ગયા",
+    "{P} દુકાને આવીને|{A}|{M}|ભરી ગયા", "{of} માલના પૈસા|{A}|{M}|આવી ગયા", "{of} માણસ આવીને|{A}|{M}|આપી ગયો"]
+FRAMES[("paid", "gu")] += [f"{w}|{{A}}|{{M}}|{v}" for n, w in enumerate(_TO) for v in _PAID_V[n % 2::2]] + [
+    "{P} આપણી પાસેથી|{A}|{M}|લઈ ગયા", "{to} માલના પૈસા|{A}|{M}|ચૂકવ્યા", "{to} માલના પૈસા|{A}|{M}|મોકલ્યા", "{to} માલના પૈસા|{A}|{M}|આપી દીધા", "{P} પૈસા લેવા આવ્યા,|{A}|{M}|આપ્યા",
+    "{P} ઉઘરાણીએ આવ્યા,|{A}|{M}|આપી દીધા", "{of} માલના પૈસા|{A}|{M}|આપણે ચૂકવ્યા", "{of} માણસ પૈસા લેવા આવ્યો,|{A}|{M}|આપ્યા"]
+FRAMES[("back", "gu")] += [  # they give it back to us
+    "{P} આવીને|{G}|પાછા આપી ગયા", "{P} આવીને|{G}|પાછા મૂકી ગયા", "{P} આવ્યા અને|{G}|પાછા આપી ગયા", "{by} આપણને|{G}|પાછા આપ્યા", "{by} આપણને|{G}|પાછા મોકલ્યા", "{by} આપણને|{G}|પરત કર્યા",
+    "{by}|{G}|પાછા આપી દીધા", "{by}|{G}|પરત મોકલ્યા", "{from} આપણને|{G}|પાછા મળ્યા", "{from}|{G}|પરત આવ્યા", "{of} ત્યાંથી|{G}|પાછા આવ્યા", "{of} માણસ|{G}|પાછા આપી ગયો", "{by} દુકાને આવીને|{G}|પાછા આપ્યા",
+    "{by} લીધેલા|{G}|પાછા આપ્યા", "{P} લઈ ગયા હતા એ|{G}|પાછા આવ્યા", "{by} ન ગમ્યા એટલે|{G}|પાછા આપ્યા", "માલ પરત: {by} {G} પાછા આપ્યા", "{P}|{G}|પરત કરી ગયા"]
+FRAMES[("sent_back", "gu")] += [  # we give it back to them
+    "આપણે {to}|{G}|પાછા આપ્યા", "આપણે {to}|{G}|પાછા મોકલ્યા", "આપણે {to}|{G}|પરત કર્યા", "મેં {to}|{G}|પાછા આપ્યા", "અમે {to}|{G}|પાછા મોકલ્યા", "{to}|{G}|પાછા આપી દીધા",
+    "{to} આપણે|{G}|પાછા આપી દીધા", "{to}|{G}|પાછા મોકલી દીધા", "{to} ખરાબ|{G}|પાછા આપ્યા", "{to}|{G}|પરત મોકલ્યા", "{of} ત્યાં જઈને|{G}|પાછા આપ્યા", "{from} લીધેલા|{G}|{to} પાછા આપ્યા",
+    "{of} માણસને|{G}|પાછા આપ્યા", "{from} આવેલા|{G}|પાછા મોકલ્યા, ખરાબ હતા", "માલ પરત: {to} {G} પાછા મોકલ્યા"]
+FRAMES[("sale", "gu")] += [
+    "{by} ફોન કર્યો અને આપણે|{G}|{R}|{X}|{sent}", "{of} ફોન આવ્યો,|{G}|{R}|{X}|મોકલી દીધા", "{of} ઘરે આપણે|{G}|{R}|{X}|{sent}", "{of} દુકાને|{G}|{R}|{X}|પહોંચાડ્યા", "આપણે {to}|{G}|{R}|{X}|મોકલ્યા", "મેં {to}|{G}|{R}|{X}|આપ્યા",
+    "વેચાણ {to}: {G}, {R} {X}", "વેચ્યું: {P}, {G}, {R} {X}", "{P} દુકાને આવીને|{G}|{R}|{X}|લઈ ગયા", "{P} આવીને|{G}|{R}|{X}|લઈ ગયા", "{of} માણસ આવીને|{G}|{R}|{X}|લઈ ગયો", "{by} આપણી દુકાનેથી|{G}|{R}|{X}|ખરીદ્યા",
+    "{by} મંગાવ્યા હતા એ|{G}|{R}|{X}|મોકલી આપ્યા", "{to} જોઈતા હતા તે|{G}|{R}|{X}|આપ્યા", "{P} આપણી પાસેથી|{G}|{R}|{X}|લઈ ગયા", "{P}|{G}|{R}|{X}|ઉપાડી ગયા"]
+FRAMES[("purchase", "gu")] += [
+    "આપણે ફોન કર્યો એટલે {by}|{G}|{R}|{X}|{sent}", "{by} આપણને|{G}|{R}|{X}|મોકલ્યા", "{by} આપણી દુકાને|{G}|{R}|{X}|પહોંચાડ્યા", "{by} આપણે ત્યાં|{G}|{R}|{X}|મોકલ્યા", "{by} મને|{G}|{R}|{X}|આપ્યા", "ખરીદી {from}: {G}, {R} {X}",
+    "ખરીદ્યું: {P}, {G}, {R} {X}", "{P} આવીને|{G}|{R}|{X}|ઉતારી ગયા", "{P}|{G}|{R}|{X}|નાખી ગયા", "{P} આપણે ત્યાં|{G}|{R}|{X}|મૂકી ગયા", "{of} માણસ આવીને|{G}|{R}|{X}|આપી ગયો", "આપણે {of} દુકાનેથી|{G}|{R}|{X}|ખરીદ્યા",
+    "આપણે {from} મંગાવ્યા હતા એ|{G}|{R}|{X}|આવી ગયા", "{from} મંગાવેલો માલ આવ્યો:|{G}|{R}|{X}", "{of} ત્યાંથી આપણે|{G}|{R}|{X}|લઈ આવ્યા", "{of} ગોડાઉનમાંથી આપણે|{G}|{R}|{X}|ભરી લાવ્યા"]
+
+
 def held_out(frame):
     """Every 7th way of saying something is only for the test. By its text, so the same ones every time."""
     return zlib.crc32(frame.encode("utf8")) % 7 == 0
@@ -219,7 +248,7 @@ class Talk:
     def __init__(self, rng, held):
         r = self.rng = rng
         self.held, self.frame = held, ""
-        self.lang = r.choices(["gu", "gu_latin", "hi", "en", "mix"], [30, 24, 20, 18, 8])[0]
+        self.lang = r.choices(["gu", "gu_latin", "hi", "en", "mix"], [32, 32, 14, 13, 9])[0]
         self.base = {"gu_latin": "gu", "mix": "gu"}.get(self.lang, self.lang)
         self.digits = self.lang == "gu" and r.random() < .35
         self.today = datetime.date(2025, 1, 1) + datetime.timedelta(days=r.randint(0, 600))

@@ -2774,7 +2774,7 @@ def understand(said, user, call=None, model=None):
         roles = [r["name"] for r in con.execute("SELECT name FROM roles")]
     if gujarati.is_it(said):  # never on to the guesses below: they do not know who gave and who got in Gujarati
         a, question = _gujarati(_SETTLED.sub("", said), items, parties, roles)
-        if not a and question in gujarati.TEXT["unread"] and call and str(model or "").startswith("edge-lab"):
+        if not a and question in gujarati.TEXT["unread"] + gujarati.TEXT["way"] and call and str(model or "").startswith("edge-lab"):
             a, asked = _by_model(said, perms, items, parties, call, model)  # our own model was trained on Gujarati; a card still comes first
             if not a and re.match(r"Did you buy or sell ", asked or ""):  # a real question helps more than "not understood"
                 question = gujarati.say("side", said, asked[len("Did you buy or sell "):].split("?")[0])
