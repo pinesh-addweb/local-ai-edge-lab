@@ -53,6 +53,7 @@ change a case there, then run `python3 tests/test_usecases.py --doc`.
 | T13 | Owner | Answers the app's questions one by one (who? at what rate?) in the chat | All answers are put together into one entry |
 | T14 | Owner | Uses our own trained model, and it says "new item" for an item that exists | Still treated as a purchase |
 | T15 | Anyone | Tells it in an unusual way (44 real-life sentences, English and Hinglish) | A right card or a question, at once; never a wrong card |
+| T16 | Anyone | Says a discount in % in the sentence, in any of the languages | It is on the card, taken off before GST |
 
 ## The main chat
 

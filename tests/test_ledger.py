@@ -180,6 +180,7 @@ class GstBill(unittest.TestCase):
         self.assertEqual(self.bill(new["id"])[0]["amount"], 450)
         back = self.do(action="sale", party="Ramesh", item="Rice", qty=5, back=True)  # goods come back at what was really paid
         self.assertEqual(self.bill(back["id"])[0]["amount"], 450)
+        self.assertIn("Against bill " + self.bill(new["id"])[0]["no"], self.bill(back["id"])[1])  # a credit note names the first bill
         with books.db() as con:
             self.assertEqual([x for x in books.balances(con).values() if abs(x) > .005], [])
         self.balanced()
@@ -226,6 +227,38 @@ class GstBill(unittest.TestCase):
         self.assertIn("Bill of supply", page)  # a shop with a GSTIN, no GST on the bill
         self.assertNotIn("<svg", page)  # paid already: nobody should pay twice
         self.assertRaises(ValueError, self.do, action="shop_details", name="A", upi="not an id")
+
+    def test_gst_file_for_the_accountant_adds_up(self):
+        import io, zipfile
+        import books_io, sheets
+        self.do(action="shop_details", name="Asha Stores", gstin="24ABCDE1234F1Z5")
+        self.do(action="add_party", name="Reg", gstin="24ABCDE1234F1Z5")
+        self.do(action="add_party", name="Far", state="Maharashtra")
+        for name, gst, hsn in (("Rice", 5, "1006"), ("Soap", 18, "3401"), ("Milk", 0, "")):
+            self.do(action="add_item", name=name, gst=gst, hsn=hsn, sell_price=100, stock=9999)
+        self.do(action="bill", kind="sale", party="Reg", paid="credit", lines=[{"item": "Rice", "qty": 10, "rate": 100}, {"item": "Soap", "qty": 5, "rate": 100}])
+        self.do(action="sale", party="Reg", item="Rice", qty=2, back=True)
+        self.do(action="sale", party="Far", item="Soap", qty=2000, rate=100)
+        self.do(action="sale", party="Far", item="Soap", qty=1, rate=100)
+        self.do(action="sale", party="Walk in", item="Milk", qty=3, rate=50)
+        gone = self.do(action="sale", party="Walk in", item="Soap", qty=1, rate=100)
+        self.do(action="cancel", table="sales", id=gone["id"])
+        with books.db() as con:
+            s = dict(ledger.gst_return(con, "2000-01-01", "2999-01-01", "24", books.STATES, books.invoice_no))
+            both = ledger.gst(con, "2000-01-01", "2999-01-01", "24")[0]["sales"]
+        self.assertEqual([r[8:] for r in s["B2B"][1:]], [[5, 1000, 50], [18, 500, 90]])
+        self.assertEqual({r[4] for r in s["B2B"][1:]}, {1640})
+        self.assertEqual(s["Credit notes"][1][4:], [s["B2B"][1][2], books.today(), "24-Gujarat", 210, 5, 200, 10])
+        self.assertEqual([r[2:] for r in s["B2C large"][1:]], [[236000, "27-Maharashtra", 18, 200000, 36000]])
+        self.assertEqual(s["B2C others"][1:], [["27-Maharashtra", 18, 100, 18]])
+        self.assertEqual(s["No GST"][1:], [["Same state", "without GSTIN", 150]])
+        self.assertEqual(s["Bills given"][1][2:], [5, 1])
+        tax = sum(sum(r[2:]) for r in both)  # every sheet together is the GST report
+        self.assertAlmostEqual(sum(sum(r[7:]) for r in s["HSN"][1:]), tax)
+        self.assertAlmostEqual(sum(r[-1] for t in ("B2B", "B2C large", "B2C others") for r in s[t][1:]) - s["Credit notes"][1][-1], tax)
+        name, _, data = books_io.dump_report({"kind": "gst", "from": "2026-01-01", "to": books.today()}, OWNER)
+        self.assertEqual(len([n for n in zipfile.ZipFile(io.BytesIO(data)).namelist() if "sheets/sheet" in n]), 8)
+        self.assertTrue(sheets.read_table(name, data, "B2B"))
 
     def test_upi_link_fits_any_name(self):
         import invoice

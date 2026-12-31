@@ -209,7 +209,7 @@ def _to_v4(con):
     """Version 4: what a full GST bill needs. Only new, empty columns."""
     con.execute("BEGIN IMMEDIATE")
     if con.execute("PRAGMA user_version").fetchone()[0] < 4:
-        for table, col in (("parties", "address TEXT DEFAULT ''"), ("parties", "state TEXT DEFAULT ''"), ("sales", "disc REAL DEFAULT 0")):
+        for table, col in (("parties", "address TEXT DEFAULT ''"), ("parties", "state TEXT DEFAULT ''"), ("sales", "disc REAL DEFAULT 0"), ("sales", "against INTEGER")):
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
         con.execute("PRAGMA user_version = 4")
     con.commit()
@@ -261,7 +261,8 @@ def invoice(con, bill, user):
     away = bool(here and there and here != there)
     s = lambda k: r2(sum(abs(x[k]) for x in rows))  # noqa: E731
     gross = r2(sum(times(abs(x["qty"]), x["rate"]) for x in rows))
-    return {"shop": me, "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
+    first = con.execute("SELECT * FROM sales WHERE id = ?", (r["against"],)).fetchone() if r["against"] else None
+    return {"shop": me, "against": f"{invoice_no(first)} of {day_s(first['date'])}" if first else "", "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
             "party": {k: party[k] or "" for k in ("name", "phone", "gstin", "address", "state")}, "away": away, "amount": s("amount"), "gst": s("gst"), "total": s("total"),
             "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "disc": x["disc"] or 0, "amount": abs(x["amount"]),
                        "gst_rate": x["gst_rate"], "gst": abs(x["gst"]), "total": abs(x["total"])} for x in rows]}
@@ -691,6 +692,12 @@ def _rate(con, a):
         a["rate"] = item[price]
 
 
+def _against(con, a):
+    """The sale that goods coming back belong to: the last one of this person with this item. A credit note names its bill."""
+    return con.execute("SELECT t.* FROM sales t JOIN parties p ON p.id = t.party_id JOIN items i ON i.id = t.item_id WHERE p.name = ? AND i.name = ? "
+                       f"AND t.qty > 0 AND {ledger.LIVE} AND t.date <= ? ORDER BY t.date DESC, t.id DESC LIMIT 1", (a["party"], a["item"], a["date"])).fetchone()
+
+
 def _own_account(con, name):
     return con.execute("SELECT * FROM own_accounts WHERE name = ?", (name,)).fetchone()
 
@@ -910,6 +917,9 @@ def _card(a, see=False):
                                   (a["party"], item["id"])).fetchone()[0] or 0
                 if net < a["qty"] - 1e-9:
                     lines.append(f"⚠ Only {qty_s(net)} {unit} {'went to' if give else 'came from'} {a['party']}. Check the quantity.")
+                first = _against(con, a) if give else None
+                if first:
+                    lines.append(f"Against bill {invoice_no(first)} of {day_s(first['date'])}")
                 if a["date"] != today():
                     lines.append("Date: " + day_s(a["date"]))
                 return lines
@@ -1072,6 +1082,9 @@ def _save(con, a, user, now, bill=None):
                           (a["date"], _party_id(con, a["party"]), item["id"], back * a["qty"], a["rate"], back * amount, gst_rate,
                            back * gst, back * total, a["paid"], a["note"], user["name"], now, int(back < 0))).lastrowid
         con.execute(f"UPDATE {table} SET bill = ? WHERE id = ?", (bill[0] if bill else rid, rid))
+        first = _against(con, a) if k == "sale" and back < 0 else None
+        if first:
+            con.execute("UPDATE sales SET against = ? WHERE id = ?", (first["id"], rid))
         if a.get("disc"):
             con.execute("UPDATE sales SET disc = ? WHERE id = ?", (a["disc"], rid))
         if k == "sale" and back > 0:  # invoice numbers run 1, 2, 3 … in each financial year; a number is never used twice
@@ -2835,8 +2848,34 @@ def _slip(a, said, items, parties):
     return None
 
 
+_OFF = r"(?:discount|off|chh?oo?t|chh?ut|vatav|ડિસ્કાઉન્ટ|છૂટ|વટાવ)"
+_PERCENT = r"(?P<{}>[\d\u0ae6-\u0aef]+(?:\.[\d\u0ae6-\u0aef]+)?)\s*(?:%|percent\b|per cent\b|taka\b|ટકા)"
+_DISCOUNT = re.compile(r"(?i)(?:\b(?:with|at|after|less|minus|and|aur|ane)\s+)?(?:\ba\s+)?(?:" + _PERCENT.format("n1") + r"\s*(?:(?:ka|ke|ki|nu|ni|no|નું|ની|નો)\s+)?" + _OFF +
+                       r"|\b" + _OFF + r"\s*(?:of\s+|:\s*)?" + _PERCENT.format("n2") + r")(?![\w\u0a80-\u0aff])(?:\s+(?:sathe|સાથે|ke saath|ke sath))?")
+_DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:ne)?|aapyu|kapi|given|given to them|આપી(?:ને)?|આપ્યું|કાપી(?:ને)?)[\s,.]*)$")
+
+
 def understand(said, user, call=None, model=None):
-    """A sentence → (action or None, question or None). Quick rules first, then the model (call = llm.json_call)."""
+    """A sentence → (action or None, question or None). A discount in % is taken out first: the rest is an ordinary sale."""
+    found = list(_DISCOUNT.finditer(said))
+    if len(found) == 1:
+        m = found[0]
+        n = float((m["n1"] or m["n2"]).translate(str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789")))
+        rest = re.sub(r"\s+([,.])", r"\1", re.sub(r"\s+", " ", said[:m.start()] + " " + said[m.end():])).strip(" ,")
+        for text in dict.fromkeys((rest, _DISC_VERB.sub("", rest))):
+            a, question = _understand(text, user, call, model)
+            sale = a and not a.get("back") and (a["action"] == "sale" or a["action"] == "bill" and a.get("kind") == "sale")
+            if sale:
+                for x in a["lines"] if a["action"] == "bill" else [a]:
+                    x["disc"] = n
+                return a, None
+            if a and a["action"] in ("purchase", "bill"):
+                return None, "For a purchase with a discount, type the rate you really paid, after the discount."
+    return _understand(said, user, call, model)
+
+
+def _understand(said, user, call=None, model=None):
+    """Quick rules first, then the model (call = llm.json_call)."""
     perms = perms_of(user)
     if not perms:
         return None, "You have no access to the books yet. Ask the owner."
@@ -2882,7 +2921,7 @@ def understand(said, user, call=None, model=None):
                      "\"return 2 bags rice to Kumar\"."
     plain = _TO_PAY.sub(" ", _RETURNS.sub(" ", said) if ours else said).lower()
     if _NOT_AN_ENTRY.search(plain) and re.search(r"\d", said):
-        return None, "I can't enter discounts, advances or things that did not happen from a sentence. For a discount, type the lower rate. " \
+        return None, "I can't enter advances or things that did not happen from a sentence. Type a discount in %, like \"sold 5 bags rice to Ramesh at 1200, 10% discount\". " \
                      "For an advance, type \"received 2000 from Ramesh\"."
     if call is None or not str(model or "").startswith("edge-lab"):  # not our own trained model (model/)
         return _by_facts(said, items, parties)

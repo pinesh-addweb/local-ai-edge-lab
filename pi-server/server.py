@@ -412,6 +412,9 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, f.read(), "text/html; charset=utf-8")
         if self.path == "/favicon.ico":
             return self._send(204, b"")
+        if self.path == "/words.js":  # the Books page in Gujarati and Hindi
+            with open(os.path.join(os.path.dirname(BOOKS_HTML), "words.js"), "rb") as f:
+                return self._send(200, f.read(), "text/javascript; charset=utf-8")
         if self.path == "/ui.css":  # the look shared by all pages
             with open(os.path.join(os.path.dirname(CHAT_HTML), "ui.css"), "rb") as f:
                 return self._send(200, f.read(), "text/css; charset=utf-8")

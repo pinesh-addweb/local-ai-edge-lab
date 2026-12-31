@@ -277,9 +277,11 @@ def dump_report(action, user):
         raise PermissionError("You don't have permission to export this report. Ask the owner.")
     with books._lock, books.db() as con:
         r = books.table_report(con, a)
+        more = books.ledger.gst_return(con, a["from"], a["to"], books.state_of(books.shop(con)), books.STATES, books.invoice_no) if a["kind"] == "gst" else []
         books._audit(con, user, "export", {"table": r["title"], "format": "xlsx", "from": a["from"], "to": a["to"]})
     clean = lambda v, t: None if v is None or v == "" else datetime.date.fromisoformat(v) if t == "date" else v.lstrip("#=") if isinstance(v, str) else v  # noqa: E731
     rows = [[clean(v, t) for v, (_, t) in zip(row, r["cols"])] for row in r["rows"]]
     head = [[f"{r['title']}, {r['period']}"], [t or "Account" for t, _ in r["cols"]]]
     name = re.sub(r"[^a-z0-9]+", "-", r["title"].lower()).strip("-")
-    return f"{name}-{a['to']}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sheets.write_xlsx([(r["title"][:31], head + rows)])
+    return f"{name}-{a['to']}.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sheets.write_xlsx([(r["title"][:31], head + rows)] + [
+        (t, [body[0]] + [[clean(v, "date" if "ate" == h[-3:] and h != "Rate" else "") for v, h in zip(row, body[0])] for row in body[1:]]) for t, body in more])

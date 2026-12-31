@@ -25,6 +25,7 @@ a.pw.phone{display:none}
 .col{display:flex;flex-direction:column;height:100dvh}
 .top{border-bottom:1px solid var(--rule);padding:8px 24px}
 .bar{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto}
+#lang{height:30px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
 .say{flex:1;display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
 .say:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
 .say input{flex:1;border:0;background:none;height:28px;padding:0 9px;text-overflow:ellipsis}
@@ -160,7 +161,7 @@ dialog::backdrop{background:rgba(0,0,0,.22)}
  nav a[aria-current]{background:none}
  .chat{margin:0}
  .col{flex:1;height:auto;min-height:0}
- .top{padding:8px 14px}main{padding:16px 14px 24px}
+ .top{padding:8px 14px}.bar{flex-wrap:wrap;gap:6px 12px}.say{flex-basis:100%}#lang{margin-left:auto}main{padding:16px 14px 24px}
  .head{flex-wrap:wrap}
  .add{display:grid;grid-template-columns:1fr 1fr}
  .stats{grid-template-columns:1fr 1fr}
@@ -193,12 +194,13 @@ a.link{text-decoration:none}
 <body>
 <nav id="nav" aria-label="Books"><div class="mark"><i></i>Books</div></nav>
 <div class="col">
-  <div class="top"><div class="bar"><form class="say" id="sayf"><input id="say" autocomplete="off" maxlength="400" aria-label="Type what happened"><button class="btn main">Enter</button></form><button class="link" id="help">What can I type?</button></div></div>
+  <div class="top"><div class="bar"><form class="say" id="sayf"><input id="say" autocomplete="off" maxlength="400" aria-label="Type what happened"><button class="btn main">Enter</button></form><button class="link" id="help">What can I type?</button><select id="lang" aria-label="Language"><option value="en">English</option><option value="gu">ગુજરાતી</option><option value="hi">हिन्दी</option></select></div></div>
   <main><div class="page" id="page"></div></main>
 </div>
 <dialog id="panel" aria-labelledby="ptitle"><div class="p-head"><h2 id="ptitle"></h2><button class="x" id="close" aria-label="Close"></button></div>
   <div class="p-body" id="pbody"></div><div class="p-foot" id="pfoot"></div></dialog>
 <div id="toast" role="status"></div>
+<script src="/words.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -326,7 +328,7 @@ async function read(text, before, question) {  // before + question: text is the
 }
 
 $('help').onclick = () => {  // only what this person may do; a click puts the sentence in the bar, nothing is saved
-  show('What can I type?', '<p class="said">Use your own words: English, Hinglish or ગુજરાતી. Pick one to try it: you always see a card before anything is saved.</p>' +
+  show('What can I type?', '<p class="said">Use your own words: English, Hindi or ગુજરાતી. Pick one to try it: you always see a card before anything is saved.</p>' +
     Object.entries(S.examples || {}).map(([t, l]) => `<h2>${esc(t)}</h2>` + l.map(x => `<button class="ex">${esc(x)}</button>`).join('')).join(''));
   $('pbody').querySelectorAll('.ex').forEach(b => b.onclick = () => { panel.close(); $('say').value = b.textContent; $('say').focus(); });
 };

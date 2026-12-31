@@ -312,3 +312,62 @@ def gst(con, frm, to, shop_state=""):
         out[t] = [[k] + [r2(x) for x in v] for k, v in sorted(rows.items()) if any(abs(x) >= 0.005 for x in v)]
         sums[t] = r2(sum(sum(r[2:]) for r in out[t]))
     return out, sums["sales"], sums["purchases"]
+
+
+B2C_LARGE = 100000  # a bill to someone without a GSTIN in another state, above this, is listed one by one (since August 2024)
+
+
+def gst_return(con, frm, to, shop_state, states, number):
+    """The sales as the GSTR-1 return asks for them, for the accountant: [(sheet name, [title row, rows …])].
+    states: code → name; number: the bill number of a sale row."""
+    place = lambda code: f"{code}-{states[code]}" if code in states else ""  # noqa: E731
+    rows = con.execute(f"SELECT t.*, p.name who, p.gstin, COALESCE(NULLIF(substr(p.gstin, 1, 2), ''), p.state, '') st, i.name item, i.hsn, i.unit "
+                       f"FROM sales t JOIN parties p ON p.id = t.party_id JOIN items i ON i.id = t.item_id WHERE {LIVE} AND t.date BETWEEN ? AND ? "
+                       "ORDER BY t.date, t.id", (frm, to)).fetchall()
+    first = {r["id"]: r for r in con.execute("SELECT * FROM sales WHERE id IN (SELECT against FROM sales)")}
+    value, split, small, free, hsn = {}, {}, {}, {}, {}
+    for r in rows:
+        value[r["bill"]] = r2(value.get(r["bill"], 0) + r["total"])
+    for r in rows:
+        there, rate = r["st"] or shop_state, r["gst_rate"] or 0
+        away = bool(shop_state and there and there != shop_state)
+        h = hsn.setdefault((r["hsn"] or "", r["item"], r["unit"], rate), [0, 0, 0, 0, 0, 0])
+        half = r2(r["gst"] / 2)
+        for n, x in enumerate((r["qty"], r["total"], r["amount"], r["gst"] if away else 0, 0 if away else half, 0 if away else r2(r["gst"] - half))):
+            h[n] = round(h[n] + x, 6)
+        if not r["gst"]:
+            f = free.setdefault(("Other state" if away else "Same state", "with GSTIN" if r["gstin"] else "without GSTIN"), [0])
+            f[0] = r2(f[0] + r["amount"])
+        elif r["gstin"] or away and abs(value[r["bill"]]) > B2C_LARGE:
+            split.setdefault((r["bill"], rate), [r, 0, 0])
+            split[r["bill"], rate][1:] = [r2(a + b) for a, b in zip(split[r["bill"], rate][1:], (r["amount"], r["gst"]))]
+        else:
+            s = small.setdefault((there, rate), [0, 0])
+            s[:] = [r2(s[0] + r["amount"]), r2(s[1] + r["gst"])]
+    b2b, large, notes = [], [], []
+    for (bill, rate), (r, amount, tax) in split.items():
+        there = r["st"] or shop_state
+        if r["is_return"]:
+            f = first.get(r["against"])
+            notes.append([r["gstin"], r["who"], number(r), r["date"], number(f) if f else "", f["date"] if f else "", place(there), abs(value[bill]), rate, abs(amount), abs(tax)])
+        elif r["gstin"]:
+            b2b.append([r["gstin"], r["who"], number(r), r["date"], value[bill], place(there), "N", "Regular", rate, amount, tax])
+        else:
+            large.append([number(r), r["date"], value[bill], place(there), rate, amount, tax])
+    docs = {}
+    for r in con.execute("SELECT * FROM sales t WHERE cancels IS NULL AND inv IS NOT NULL AND date BETWEEN ? AND ?", (frm, to)):
+        docs[number(r)] = docs.get(number(r), False) or not r["cancelled"]
+    given = sorted(docs, key=lambda n: (n.split("/")[0], int(n.split("/")[-1])))
+    out = [
+        ("B2B", ["GSTIN of customer", "Name", "Bill number", "Date", "Bill value", "Place of supply", "Reverse charge", "Type", "Rate", "Taxable value", "GST"], b2b),
+        ("B2C large", ["Bill number", "Date", "Bill value", "Place of supply", "Rate", "Taxable value", "GST"], large),
+        ("B2C others", ["Place of supply", "Rate", "Taxable value", "GST"], [[place(k), rate] + v for (k, rate), v in sorted(small.items())]),
+        ("Credit notes", ["GSTIN of customer", "Name", "Note number", "Date", "Against bill", "Bill date", "Place of supply", "Note value", "Rate", "Taxable value", "GST"], notes),
+        ("No GST", ["Where", "Customer", "Value"], [list(k) + v for k, v in sorted(free.items())]),
+        ("HSN", ["HSN", "Item", "Unit", "Rate", "Quantity", "Total value", "Taxable value", "IGST", "CGST", "SGST"],
+         [[k[0], k[1], k[2], k[3]] + [r2(x) if n else x for n, x in enumerate(v)] for k, v in sorted(hsn.items())]),
+        ("Bills given", ["From number", "To number", "Total", "Cancelled"], [])]
+    for y in dict.fromkeys(n.split("/")[0] for n in given):  # one line for each year's own numbers
+        own = [n for n in given if n.split("/")[0] == y]
+        out[-1][2].append([own[0], own[-1], len(own), sum(not docs[n] for n in own)])
+    return [(t, [h] + body) for t, h, body in out]

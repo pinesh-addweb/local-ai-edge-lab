@@ -422,13 +422,22 @@ class UseCases(unittest.TestCase):
     @case("T8", "Anyone", "types something the app can't enter safely (a return without the item, a discount, two things at once, \"did not sell\")", "a question, never a wrong card")
     def _(self):
         self.shop()
-        for said in ("ramesh returned 2 bags", "sold 2 bags rice to ramesh and 1 bag rice to kumar traders", "ramesh and kumar traders returned 1 bag rice", "sold 2 bags rice to ramesh at 10% discount", "did not sell 5 bags rice to ramesh at 1200",
+        for said in ("ramesh returned 2 bags", "sold 2 bags rice to ramesh and 1 bag rice to kumar traders", "ramesh and kumar traders returned 1 bag rice", "sold 2 bags rice to ramesh 100 discount", "give 10% discount to ramesh", "bought 2 bags rice from kumar traders at 900 with 10% discount", "did not sell 5 bags rice to ramesh at 1200",
                      "sold 5 bags rice to ramesh at 1200 and got 3000", "sold 5 bags rice and 2 bags sugar to ramesh", "ramesh bought a car for 5000",
                      "sold 5 bags rice from kumar traders at 1200", "rent for 2 months 16000", "sold 2 bags rice to ramesh at 1200 on 31 feb"):
             r = self.owner.say(said)
             self.assertNotIn("card", r, said)
             self.assertTrue(r["question"], said)
         self.assertIn("counted in bag", " ".join(self.owner.say("sold 5 kg rice to ramesh at 60")["card"]))
+
+    @case("T16", "Anyone", "says a discount in % in the sentence, in any of the languages", "it is on the card, taken off before GST")
+    def _(self):
+        self.shop()
+        for said in ("sold 2 bags rice to ramesh at 1200, 10% discount", "sold 2 bags rice to ramesh at 1200 with a 10 percent discount", "ramesh ko 2 bori chawal 1200 me becha 10% discount diya",
+                     "રમેશને 2 બોરી ચોખા 1200 ના ભાવે 10% છૂટ સાથે આપ્યા", "rameshne 2 bori chokha 1200 na bhave aapya ૧૦ taka chhut", "discount 10% on 2 bags rice sold to Ramesh at 1200"):
+            r = self.owner.say(said)
+            self.assertEqual([r["action"].get(k) for k in ("action", "qty", "rate", "disc")], ["sale", 2, 1200, 10], said)
+            self.assertIn("less 10% = ₹2,160", " ".join(r["card"]))
 
     @case("T9", "Anyone", "names the day: yesterday, last monday, on 12 dec, 5/1/2026", "that date is on the card; the future is refused")
     def _(self):
