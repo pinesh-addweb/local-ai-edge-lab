@@ -25,6 +25,8 @@ a.pw.phone{display:none}
 .col{display:flex;flex-direction:column;height:100dvh}
 .top{border-bottom:1px solid var(--rule);padding:8px 24px}
 .bar{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto}
+.cnt{display:grid;grid-template-columns:1fr auto 110px;gap:12px;align-items:center}.cnt small{color:var(--mute)}
+td small.at{display:block}
 #lang{height:30px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
 .say{flex:1;display:flex;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px}
 .say:focus-within{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
@@ -278,7 +280,7 @@ function rich(t) {
 
 // ── one way to save anything: check → confirm → saved. "Back" returns to the form with everything still filled in ──
 function confirmCard(j, back, said) {
-  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
+  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details|add_place|edit_place|move_stock|count_stock)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
   const my = show(head, (said ? '<p class="said">“' + esc(said) + '”</p>' : '') + '<div class="sum">' + lines.map(l =>
     '<p' + (l.startsWith('⚠') ? ' class="warn"' : '') + '>' + esc(plain(l)) + '</p>').join('') + '</div>', [
     [back ? 'Back' : 'Cancel', back || (() => panel.close())],
@@ -368,13 +370,16 @@ function form(title, html, build, live) {
 const val = x => parseFloat(String(x).replace(/[,₹\s]/g, '')) || 0;
 // e: an entry being changed (its values fill the form; saving replaces it with the corrected one)
 const editing = e => e ? {edit: {action: 'edit', table: e.table, id: e.id}, side: ['Cancel entry', {action: 'cancel', table: e.table, id: e.id}], title: `Change ${e.back ? 'goods back' : NAMES[e.table].toLowerCase()} #${e.id}`} : {};
+const godowns = () => S.places || [];  // empty while there is only the shop
+const placeField = (label, name, v) => godowns().length ? select(label, name, godowns().map(p => [p, p]), v || godowns()[0]) : '';
+const qty = n => n.toLocaleString('en-IN', {maximumFractionDigits: 3});
 function trade(kind, e) {
   const sale = kind === 'sale', v = e ? e.raw : {}, back = v.back;
   const lineHtml = (x = {}) => '<div class="line">' + field('Item', 'item', {req: 1, list: items().map(i => i.name), val: x.item}) + field('Qty', 'qty', {num: 1, req: 1, val: x.qty}) +
     field('Rate (₹)', 'rate', {num: 1, req: 1, val: x.rate}) + `<button type="button" class="x" aria-label="Remove this item">${icon('x')}</button></div>`;
   const f = form({title: sale ? 'New sale' : 'New purchase', ...editing(e)},
     field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(v) + '</div>' +
-    (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') +
+    (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') + placeField(sale !== !!back ? 'Goods from' : 'Goods into', 'place', v.place) +
     pick('Payment', 'paid', {...HOW, credit: 'Credit'}, v.paid) + `<details ${v.note || v.disc ? 'open' : ''}><summary>${sale && !back ? 'GST, discount, date and note' : 'GST, date and note'}</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
     own(kind + 's', v) + (sale && !back ? field('Discount %', 'disc', {num: 1, val: v.disc}) : '') + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
     '<div class="total"><span>Total</span><b class="num"></b></div>',
@@ -431,6 +436,11 @@ const FORMS = {
         f.querySelector('fieldset').hidden = /^(cash|bank)>/.test(f.kind.value); });
     f.amount.focus();
   },
+  godowns: () => godownsPanel(),
+  godown: () => form('New godown', field('Name', 'name', {req: 1, ph: 'Godown'}), f => ({action: 'add_place', ...f})),
+  renamegodown: n => form({title: 'Change ' + n, side: n === godowns()[0] ? null : ['Delete', {action: 'delete_place', name: n}]}, field('Name', 'new_name', {req: 1, val: n}), f => ({action: 'edit_place', name: n, ...f})),
+  move: () => form('Move goods', field('Item', 'item', {req: 1, list: items().map(i => i.name)}) + field('Quantity', 'qty', {num: 1, req: 1}) + '<div class="two">' + placeField('From', 'src') + placeField('To', 'dst', godowns()[1]) + '</div>' + more('moves'),
+    f => ({action: 'move_stock', ...f})),
   shop: () => form('Shop details', '<p class="said">They are printed on your invoices.</p>' + field('Shop name', 'name', {req: 1, val: S.shop.name}) + field('Address', 'address', {val: S.shop.address}) + stateField(S.shop.state) + field('Phone', 'phone', {type: 'tel', val: S.shop.phone}) +
     field('GSTIN', 'gstin', {val: S.shop.gstin}) + field('UPI ID, for a QR code on unpaid bills', 'upi', {val: S.shop.upi, ph: 'myshop@okaxis'}) + field('Text under the bill', 'terms', {val: S.shop.terms, ph: 'Goods once sold will not be taken back'}), f => ({action: 'shop_details', ...f})),
   close: () => form('Close a period', '<p class="said">After this, nothing dated up to that day can be entered, changed or cancelled. Use it once a month is checked. Only you can open the books again.</p>' +
@@ -439,7 +449,7 @@ const FORMS = {
     field('Buying price (₹)', 'buy_price', {num: 1}) + field('Selling price (₹)', 'sell_price', {num: 1}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1}) + field('Warn me at', 'low_alert', {num: 1}) + '</div>' + field('HSN code', 'hsn', {num: 1}) + own('items'),
     f => ({action: 'add_item', ...f})),
   edititem: i => form({title: 'Change ' + i.name, edit: {action: 'edit_item', name: i.name}, side: ['Delete', {action: 'delete', table: 'items', name: i.name}]},
-    field('Name', 'new_name', {req: 1, val: i.name}) + '<div class="two">' + field('Unit', 'unit', {val: i.unit}) + field('In stock now', 'stock', {num: 1, val: i.stock}) + '</div><div class="two">' +
+    field('Name', 'new_name', {req: 1, val: i.name}) + '<div class="two">' + field('Unit', 'unit', {val: i.unit}) + (godowns().length ? '' : field('In stock now', 'stock', {num: 1, val: i.stock})) + '</div><div class="two">' +
     field('Buying price (₹)', 'buy_price', {num: 1, val: i.buy_price}) + field('Selling price (₹)', 'sell_price', {num: 1, val: i.sell_price}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1, val: i.gst}) + field('Warn me at', 'low_alert', {num: 1, val: i.low_alert}) + '</div>' + field('HSN code', 'hsn', {num: 1, val: i.hsn}),
     f => Object.fromEntries(Object.entries(f).filter(([k, v]) => String(v) !== String(k === 'new_name' ? i.name : i[k] ?? '')))),
   person: () => form('New customer or supplier', field('Name', 'name', {req: 1}) + field('Phone', 'phone', {type: 'tel'}) + field('Address', 'address') + stateField('') + field('GSTIN', 'gstin') + openingFields(0), f => ({action: 'add_party', ...opened(f)})),
@@ -538,12 +548,12 @@ const DRAW = {
   },
   async stock() {
     const d = await post('view', {view: 'stock', ...Q.stock}), edit = can('items.edit'), worth = d.worth !== undefined;
-    return [head('Stock', files('items') + (edit ? '<button class="btn main" data-add="item">New item</button>' : '')) + (d.any ? '<div class="filters">' + kinds('stock', {'': 'All', low: 'Running low'}) + finder('stock', 'Find an item') + '</div>' : '') + '<div id="list"></div>',
+    return [head('Stock', files('items') + (edit ? '<button class="btn" data-add="godowns">Godowns</button>' + (godowns().length ? '<button class="btn" data-add="move">Move goods</button>' : '') + '<button class="btn main" data-add="item">New item</button>' : '')) + (d.any ? '<div class="filters">' + kinds('stock', {'': 'All', low: 'Running low'}) + finder('stock', 'Find an item') + (godowns().length ? '<select id="where" aria-label="Godown"><option value="">All places</option>' + godowns().map(p => `<option ${Q.stock.place === p ? 'selected' : ''}>${esc(p)}</option>`).join('') + '</select>' : '') + '</div>' : '') + '<div id="list"></div>',
       () => lister('stock', d => [(d.stock || []).length ? '<table>' + HEAD(['Item', 'm'], ['Selling price', 'n d'], ['GST', 'n d'], ['In stock', 'n'], ...(worth ? [['Value', 'n d']] : []), ...(edit ? [['', 'a']] : [])) + '<tbody>' + d.stock.map((i, n) =>
-        `<tr><td class="m"><b>${esc(i.name)}</b>${i.low ? ' <span class="tag">Low</span>' : ''}${i.extra ? ` <span class="dim">${esc(i.extra)}</span>` : ''}<small>${i.sell_price ? 'Sells at ' + rs(i.sell_price) : 'No selling price'}${worth ? ' · worth ' + rs(i.value) : ''}</small></td><td class="d n num">${i.sell_price ? rs(i.sell_price) : '<span class="dim">not set</span>'}</td><td class="d n num dim">${i.gst}%</td>
-        <td class="n num ${i.stock < 0 ? 'out' : ''}">${i.stock.toLocaleString('en-IN', {maximumFractionDigits: 3})} ${esc(i.unit)}</td>${worth ? `<td class="d n num">${rs(i.value)}</td>` : ''}${edit ? `<td class="a"><button class="link" data-item="${n}" aria-label="Change ${esc(i.name)}">Change</button></td>` : ''}</tr>`).join('') +
-        '</tbody></table>' + (worth && !Q.stock.find && !Q.stock.kind ? `<h2>All stock is worth<span class="num">${rs(d.worth)}</span></h2>` : '') : none('stock') || empty('No items yet', 'Items are added by themselves with your first purchase or sale.'),
-        () => on('[data-item]', b => FORMS.edititem(d.stock[b.dataset.item]))], d)];
+        `<tr><td class="m"><b>${esc(i.name)}</b>${i.low ? ' <span class="tag">Low</span>' : ''}${i.extra ? ` <span class="dim">${esc(i.extra)}</span>` : ''}<small>${i.sell_price ? 'Sells at ' + rs(i.sell_price) : 'No selling price'}${worth && i.value !== undefined ? ' · worth ' + rs(i.value) : ''}</small>${i.places && i.places.length && !Q.stock.place ? `<small class="at">${esc(i.places.map(([p, q]) => p + ' ' + qty(q)).join(' · '))}</small>` : ''}</td><td class="d n num">${i.sell_price ? rs(i.sell_price) : '<span class="dim">not set</span>'}</td><td class="d n num dim">${i.gst}%</td>
+        <td class="n num ${i.stock < 0 ? 'out' : ''}">${i.stock.toLocaleString('en-IN', {maximumFractionDigits: 3})} ${esc(i.unit)}</td>${worth ? `<td class="d n num">${i.value === undefined ? '' : rs(i.value)}</td>` : ''}${edit ? `<td class="a"><button class="link" data-item="${n}" aria-label="Change ${esc(i.name)}">Change</button></td>` : ''}</tr>`).join('') +
+        '</tbody></table>' + (worth && !Q.stock.find && !Q.stock.kind && !Q.stock.place ? `<h2>All stock is worth<span class="num">${rs(d.worth)}</span></h2>` : '') : none('stock') || empty('No items yet', 'Items are added by themselves with your first purchase or sale.'),
+        () => { on('[data-item]', b => FORMS.edititem(d.stock[b.dataset.item])); if ($('where')) $('where').onchange = e => jump('stock', {...Q.stock, page: 1, place: e.target.value}); }], d)];
   },
   async people() {
     const d = await post('view', {view: 'people', ...Q.people}), edit = can('parties.edit'), money = can('reports.view'), see = VIEWS.entries[1]();
@@ -597,6 +607,19 @@ const DRAW = {
       () => { on('[data-role]', b => FORMS.setrole(users[b.dataset.role])); on('[data-perms]', b => FORMS.perms(b.dataset.perms)); $('act').onclick = () => activity(); if ($('reopen')) $('reopen').onclick = () => ask({action: 'lock_books', date: ''}); }];
   },
 };
+// ── godowns: what lies where, moving goods, counting them ──
+async function godownsPanel() {
+  let d; try { d = await post('view', {view: 'places'}); } catch (x) { return toast(offline(x)); }
+  const all = d.places || [];
+  show('Godowns', '<p class="said">Keep goods in more than one place? Add each godown here. The stock is then shown for each place.</p><ul class="rows">' + all.map((p, i) => { const n = p.items.filter(x => x[2]).length;
+    return `<li><div class="t"><b>${esc(p.name)}</b><span>${n === 1 ? '1 item' : n + ' items'}</span></div>${p.items.length ? `<button class="link" data-count="${i}">Count</button>` : ''}<button class="link" data-gd="${i}" aria-label="Change ${esc(p.name)}">Change</button></li>`; }).join('') + '</ul>' +
+    (d.moves.length ? '<h2>Goods moved</h2><ul class="rows">' + d.moves.map(m => `<li><div class="t"><b>${esc(m.what)}</b><span>${esc(m.src)} → ${esc(m.dst)} · ${esc(dayS(m.date))} · ${esc(m.by)}${m.note ? ' · ' + esc(m.note) : ''}</span></div></li>`).join('') + '</ul>' : ''),
+    [...(all.length > 1 ? [['Move goods', () => FORMS.move()]] : []), ['New godown', () => FORMS.godown(), true]]);
+  $('pbody').querySelectorAll('[data-count]').forEach(b => b.onclick = () => countForm(all[b.dataset.count]));
+  $('pbody').querySelectorAll('[data-gd]').forEach(b => b.onclick = () => FORMS.renamegodown(all[b.dataset.gd].name));
+}
+const countForm = p => form('Stock count, ' + p.name, '<p class="said">Write what you counted. Leave an item empty if you did not count it.</p>' + p.items.map(([n, u, q], i) => `<label class="l cnt"><span>${esc(n)}</span><small>${esc(qty(q) + ' ' + u)}</small><input name="c${i}" inputmode="decimal" autocomplete="off" aria-label="Counted, ${esc(n)}"></label>`).join(''),
+  f => { const lines = p.items.map((x, i) => ({item: x[0], qty: f['c' + i].trim()})).filter(x => x.qty !== ''); if (!lines.length) throw new Error('Write what you counted for at least one item.'); return {action: 'count_stock', place: p.name, lines}; });
 // ── who did what (owner only) ──
 async function activity(page = 1) {
   let d; try { d = await post('view', {view: 'activity', page}); } catch (x) { return toast(offline(x)); }

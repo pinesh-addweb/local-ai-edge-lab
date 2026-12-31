@@ -33,6 +33,8 @@ Open **http://localhost:8080/books** and write what happened, in simple English,
 | `deposited 5000 in bank` | cash to bank |
 | `balance sheet` · `profit this month` · `who owes me money` | the report, at once |
 
+- **Godowns:** keep goods in several places, move them, count each place, and say it in a sentence: `moved 30 bags rice from shop to godown`, `10 બોરી ચોખા દુકાનથી ગોડાઉનમાં મોકલ્યા`.
+- **Screens in English, Gujarati and Hindi**, and a GST Excel file for the accountant.
 - **Real double-entry books:** ledgers, trial balance, profit and loss, balance sheet, GST by rate, overdue money, stock at average cost. Both sides always agree: the tests check it on random books.
 - **Code does all the maths.** Nothing is saved before you press Save. If a sentence is not clear, it asks instead of guessing.
 - **Nothing is erased.** A change is a reverse entry plus the corrected one; every step is in the activity log; old periods can be closed.

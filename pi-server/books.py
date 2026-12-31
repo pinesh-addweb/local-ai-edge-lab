@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, gujarati, ledger
+import accounts, gujarati, ledger, places
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -41,13 +41,15 @@ DEFAULT_ROLES = {
 }
 ACTIONS = ["purchase", "sale", "add_item", "payment", "expense", "stock", "report", "create_role", "grant", "revoke",
            "invite_user", "set_role", "add_column", "cancel", "set_field", "edit", "edit_item", "add_party", "edit_party",
-           "delete", "export", "set_perms", "reset_password", "bill", "transfer", "lock_books", "shop_details", "export_report"]
+           "delete", "export", "set_perms", "reset_password", "bill", "transfer", "lock_books", "shop_details", "export_report",
+           "add_place", "edit_place", "delete_place", "move_stock", "count_stock"]
 ADMIN_ACTIONS = {"create_role", "grant", "revoke", "invite_user", "set_role", "add_column", "set_perms", "reset_password",
                  "lock_books", "shop_details"}
 NEEDS = {"purchase": "purchase.add", "sale": "sale.add", "add_item": "items.edit", "payment": "payment.add",
          "expense": "expense.add", "stock": "items.view", "report": "reports.view",
          "edit_item": "items.edit", "add_party": "parties.edit", "edit_party": "parties.edit", "export": "data.export",
-         "transfer": "transfer.add", "bill": "sale.add", "export_report": "data.export"}
+         "transfer": "transfer.add", "bill": "sale.add", "export_report": "data.export",
+         "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit"}
 BY_TABLE = ("cancel", "set_field", "edit", "delete")  # these need the .edit permission of their list
 READ_ONLY = {"stock", "report", "export", "export_report"}
 ENTRY_TABLES = ("sales", "purchases", "payments", "expenses", "transfers")
@@ -55,7 +57,7 @@ ENTRY_FIELDS = {"sales": ("party", "item", "qty", "rate", "gst", "paid", "date",
                 "payments": ("party", "amount", "direction", "mode", "date", "note"),
                 "expenses": ("category", "amount", "mode", "date", "note"),
                 "transfers": ("src", "dst", "amount", "date", "note")}
-ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"]
+ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"] = ENTRY_FIELDS["sales"] + ("place",)
 ENTRY_FIELDS["sales"] += ("disc",)  # a discount in %, on sales only: for a purchase the lower rate is entered
 ITEM_FIELDS = {"new_name": "Name", "unit": "Unit", "buy_price": "Buying price", "sell_price": "Selling price", "gst": "GST %",
                "stock": "Stock", "low_alert": "Warn at", "hsn": "HSN code"}
@@ -159,6 +161,8 @@ def _make(path):
         _to_v3(con)
     if version < 4:
         _to_v4(con)
+    if version < 5:
+        _to_v5(con)
     con.close()
 
 
@@ -212,6 +216,19 @@ def _to_v4(con):
         for table, col in (("parties", "address TEXT DEFAULT ''"), ("parties", "state TEXT DEFAULT ''"), ("sales", "disc REAL DEFAULT 0"), ("sales", "against INTEGER")):
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
         con.execute("PRAGMA user_version = 4")
+    con.commit()
+
+
+def _to_v5(con):
+    """Version 5: godowns. Everything there is lies in the first place, the shop."""
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("PRAGMA user_version").fetchone()[0] < 5:
+        con.execute("CREATE TABLE places (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created INTEGER)")
+        con.execute("CREATE TABLE moves (id INTEGER PRIMARY KEY, date TEXT, item_id INTEGER, qty REAL, src INTEGER, dst INTEGER, note TEXT DEFAULT '', "
+                    "by_user TEXT, created INTEGER)")
+        for table in ("sales", "purchases", "adjustments"):
+            con.execute(f"ALTER TABLE {table} ADD COLUMN place INTEGER DEFAULT 0")
+        con.execute("PRAGMA user_version = 5")
     con.commit()
 
 
@@ -448,6 +465,8 @@ def _clean(action):
             a["gst"] = _num(action.get("gst"), "GST", positive=False)
             if not 0 <= a["gst"] <= 100:
                 raise ValueError("GST must be between 0 and 100 %.")
+        if action.get("place"):
+            a["place"] = _name(action["place"], "godown", 40)
         if action.get("disc") not in (None, "", 0) and kind == "sale" and not a.get("back"):
             a["disc"] = _num(action.get("disc"), "Discount", positive=False)
             if not 0 <= a["disc"] < 100:
@@ -478,14 +497,14 @@ def _clean(action):
         lines = [x for x in action.get("lines") if isinstance(x, dict)] if isinstance(action.get("lines"), list) else []
         if not 1 <= len(lines) <= 50:
             raise ValueError("Please enter between 1 and 50 items.")
-        shared = {f: action.get(f) for f in ("party", "date", "paid", "note")}
+        shared = {f: action.get(f) for f in ("party", "date", "paid", "note", "place")}
         a["lines"] = []
         for n, x in enumerate(lines, 1):
             try:
                 a["lines"].append(_clean(dict({f: x.get(f) for f in ("item", "qty", "rate", "gst", "unit", "disc")}, action=a["kind"], **shared)))
             except ValueError as e:
                 raise ValueError(str(e) if "Who did you" in str(e) or len(lines) == 1 else f"Item {n}: {e}")
-        a.update({f: a["lines"][0][f] for f in shared})
+        a.update({f: a["lines"][0][f] for f in shared if f in a["lines"][0]})
     elif kind == "transfer":
         for f in ("src", "dst"):
             v = _name(action.get(f), "account money comes from" if f == "src" else "account money goes to", 40)
@@ -495,6 +514,20 @@ def _clean(action):
         a.update(amount=_num(action.get("amount"), "Amount"), date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
         if action.get("group") in ledger.GROUPS:
             a["group"] = action["group"]  # what a new account is
+    elif kind in ("add_place", "edit_place", "delete_place"):
+        a["name"] = _name(action.get("name"), "godown", 40)
+        if kind == "edit_place":
+            a["new_name"] = _name(action.get("new_name"), "new name", 40)
+    elif kind == "move_stock":
+        a.update(item=_name(action.get("item"), "item"), qty=_num(action.get("qty"), "Quantity"), src=_name(action.get("src"), "place the goods leave", 40),
+                 dst=_name(action.get("dst"), "place the goods go to", 40), date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
+    elif kind == "count_stock":
+        lines = [x for x in action.get("lines") if isinstance(x, dict)] if isinstance(action.get("lines"), list) else []
+        if not 1 <= len(lines) <= 500:
+            raise ValueError("Write what you counted for at least one item.")
+        a.update(place=_name(action.get("place"), "godown", 40), lines=[{"item": _name(x.get("item"), "item"), "qty": _num(x.get("qty"), "Quantity", positive=False)} for x in lines])
+        if any(x["qty"] < 0 for x in a["lines"]) or len({x["item"].lower() for x in a["lines"]}) < len(lines):
+            raise ValueError("A count can't be below 0, and each item is counted once.")
     elif kind == "lock_books":
         a["date"] = _when_entered(action.get("date")) if action.get("date") else ""
     elif kind == "shop_details":
@@ -650,8 +683,11 @@ def _as_action(con, table, r):
     """A saved entry as the action that would enter it again."""
     a = {f: r[{"gst": "gst_rate"}.get(f, f)] for f in ENTRY_FIELDS[table] if f not in ("party", "item")}
     a["action"] = table[:-1]
-    if not a.get("disc"):
-        a.pop("disc", None)
+    if table in ("sales", "purchases"):
+        a["place"] = dict(places.names(con)).get(a["place"]) if a["place"] else None
+    for f in ("disc", "place"):
+        if not a.get(f):
+            a.pop(f, None)
     if table in ("sales", "purchases") and r["is_return"]:
         a.update(back=True, qty=-r["qty"])
     if table not in ("expenses", "transfers"):
@@ -712,16 +748,32 @@ def _resolve(a, user):
     """What needs a look in the books: which entry, what it becomes, whether a name exists or is still used."""
     k = a["action"]
     if k not in ("sale", "cancel", "edit", "edit_item", "add_party", "edit_party", "delete", "export", "purchase", "add_item", "bill",
-                 "payment", "expense", "transfer", "report", "export_report", "lock_books"):
+                 "payment", "expense", "transfer", "report", "export_report", "lock_books",
+                 "add_place", "edit_place", "delete_place", "move_stock", "count_stock"):
         return
     with db() as con:
         if a.get("date") and k != "lock_books":
             _open(con, a["date"])
+        for x in [a] + (a["lines"] if k == "bill" else []):
+            if k in ("sale", "purchase", "bill", "count_stock") and x.get("place"):
+                i, x["place"] = places.find(con, x["place"])
+                if not i and k != "count_stock":
+                    del x["place"]  # the shop itself is where goods are when nothing is said
         if k in ("sale", "purchase"):
             _rate(con, a)
         elif k == "bill":
             for x in a["lines"]:
                 _rate(con, x)
+        elif k in ("add_place", "edit_place", "delete_place"):
+            _check_place(con, a)
+        elif k == "move_stock":
+            a["src"], a["dst"] = places.find(con, a["src"])[1], places.find(con, a["dst"])[1]
+            if a["src"] == a["dst"]:
+                raise ValueError("The goods must go from one place to another one.")
+            a["item"] = _same(con, "items", a["item"], "item")["name"]
+        elif k == "count_stock":
+            for x in a["lines"]:
+                x["item"] = _same(con, "items", x["item"], "item")["name"]
         elif k == "transfer":
             _wrong_kind(con, a)
             for f in ("src", "dst"):
@@ -754,6 +806,12 @@ def _resolve(a, user):
                 if a["new"] == _clean(old):
                     raise ValueError("That is already so: nothing to change.")
                 _open(con, a["new"].get("date", row["date"]))
+                if a["new"].get("place"):
+                    i, a["new"]["place"] = places.find(con, a["new"]["place"])
+                    if not i:
+                        del a["new"]["place"]
+                    if a["new"] == _clean(old):
+                        raise ValueError("That is already so: nothing to change.")
                 if a["table"] == "transfers":
                     for f in ("src", "dst"):
                         if a["new"][f] not in ledger.BUILT_IN and not _own_account(con, a["new"][f]):
@@ -785,6 +843,26 @@ def _resolve(a, user):
                                  "books would no longer add up. You can rename it.")
     if k == "export" and a["table"] != "all" and a["table"] not in may_export(user):
         raise PermissionError(f"You may not see {TABLES[a['table']].lower()}, so you can't export them.")
+
+
+def _check_place(con, a):
+    known = places.names(con)
+    new = a["name"] if a["action"] == "add_place" else a.get("new_name")
+    if a["action"] != "add_place":
+        i, a["name"] = places.find(con, a["name"])
+    if new:
+        if any(n.lower() == new.lower() for _, n in known) and new.lower() != (a["name"].lower() if a["action"] == "edit_place" else ""):
+            raise ValueError(f"There is already a place called \"{new}\".")
+        if con.execute("SELECT 1 FROM parties WHERE name = :n UNION ALL SELECT 1 FROM items WHERE name = :n", {"n": new}).fetchone():
+            raise ValueError(f"\"{new}\" is already the name of a person or an item. Choose another one.")
+        if len(known) >= 50 and a["action"] == "add_place":
+            raise ValueError("50 places is the most there can be.")
+    if a["action"] == "delete_place":
+        if not i:
+            raise ValueError("The first place can't be deleted. You can rename it.")
+        if any(con.execute(f"SELECT 1 FROM {t} WHERE {c} = ? LIMIT 1", (i,)).fetchone() for t, c in
+               (("sales", "place"), ("purchases", "place"), ("adjustments", "place"), ("moves", "src"), ("moves", "dst"))):
+            raise ValueError(f"{a['name']} has a history of goods, so it can't be deleted. You can rename it.")
 
 
 def may_export(user):
@@ -861,13 +939,17 @@ def _less(a):
     return f" less {fmt(a['disc'])}%" if a.get("disc") else ""
 
 
+def _at(a):
+    return f", {a['place']}" if a.get("place") else ""
+
+
 def _line(con, a):
     """One entry in one line, for the change and cancel cards."""
     how = {"cash": "cash", "bank": "bank / UPI", "credit": "credit"}
     if a["action"] in ("sale", "purchase"):
         item, gst_rate, amount, gst, total = _trade_numbers(con, a)
         bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']} {qty_s(a['qty'])} × {money(a['rate'])}{_less(a)}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
-                + f" = {money(total)}", how[a["paid"]]]
+                + f" = {money(total)}" + _at(a), how[a["paid"]]]
     elif a["action"] == "payment":
         bits = [a["party"], f"{a['direction']} {money(a['amount'])}", how[a["mode"]]]
     elif a["action"] == "transfer":
@@ -898,9 +980,34 @@ def _new_person(con, name):
     return [f"⚠ \"{name}\" is new. Did you mean {like}?"] if like else []
 
 
+def _short(con, a, need=None):
+    """A warning when the place the goods leave does not hold that much."""
+    known = places.names(con)
+    item = _item_row(con, a["item"])
+    if len(known) < 2 or not item:
+        return []
+    i, name = places.find(con, a.get("src") or a.get("place") or known[0][1])
+    left = places.stock(con, item["id"]).get((item["id"], i), 0)
+    return [f"⚠ Only {qty_s(left)} {item['unit']} {item['name']} in {name}."] if left < (need or a["qty"]) - 1e-9 else []
+
+
 def _card(a, see=False):
     k = a["action"]
     with db() as con:
+        if k in ("add_place", "edit_place", "delete_place"):
+            return [{"add_place": f"🏬 New godown: {a['name']}", "edit_place": f"✏ {a['name']} is now called {a.get('new_name')}", "delete_place": f"🗑 Delete {a['name']}"}[k]]
+        if k == "move_stock":
+            return [f"🚚 {a['item']}: {qty_s(a['qty'])} {_item_row(con, a['item'])['unit']}", f"From {a['src']} to {a['dst']}"] + \
+                   ([f"Date: {day_s(a['date'])}"] if a["date"] != today() else []) + ([f"Note: {a['note']}"] if a["note"] else []) + _short(con, a)
+        if k == "count_stock":
+            i, name = places.find(con, a["place"])
+            out, have = [], places.stock(con)
+            for x in a["lines"]:
+                item = _item_row(con, x["item"])
+                was = have.get((item["id"], i), 0)
+                if abs(was - x["qty"]) > 1e-9:
+                    out.append(f"{x['item']}: {qty_s(was)} → {qty_s(x['qty'])} {item['unit']} ({'+' if x['qty'] > was else '−'}{qty_s(abs(x['qty'] - was))})")
+            return [f"📋 Stock count in {name}"] + (out + ["What is missing counts as a cost in the profit, what is found makes it smaller."] if out else ["Everything is as in the books: nothing changes."])
         if k in ("purchase", "sale"):
             item, gst_rate, amount, gst, total = _trade_numbers(con, a)
             unit, back = item["unit"] if item else a.get("unit") or "", a.get("back")
@@ -926,8 +1033,12 @@ def _card(a, see=False):
             lines.append(f"Total {money(total)} · " + PAID_HOW[a["paid"]])
             if item and a.get("unit") and a["unit"].lower() != item["unit"].lower():
                 lines.append(f"⚠ You said {a['unit']}, but {item['name']} is counted in {item['unit']}. Check the quantity and rate.")
+            if a.get("place"):
+                lines.append(f"{'Goods from' if k == 'sale' else 'Goods into'} {a['place']}")
             if k == "sale" and item and item["stock"] < a["qty"]:
                 lines.append(f"⚠ Only {qty_s(item['stock'])} in stock: stock will go below zero.")
+            elif k == "sale":
+                lines += _short(con, a)
             if k == "sale" and not item:
                 lines.append(f"⚠ \"{a['item']}\" is a new item: it will be added.")
             lines += _new_person(con, a["party"])
@@ -951,6 +1062,10 @@ def _card(a, see=False):
                 item = _item_row(con, n)
                 if sale and item and item["stock"] < q:
                     warn.append(f"⚠ Only {qty_s(item['stock'])} {item['unit']} {item['name']} in stock: it will go below zero.")
+                elif sale and item:
+                    warn += _short(con, dict(a, item=item["name"]), q)
+            if a.get("place"):
+                warn.insert(0, f"{'Goods from' if sale else 'Goods into'} {a['place']}")
             if sums[1]:
                 lines.append(f"Items {money(sums[0])} + GST {money(sums[1])}")
             return lines + [f"Total {money(sums[0] + sums[1])} · " + PAID_HOW[a["paid"]]] + warn + _new_person(con, a["party"])
@@ -1008,9 +1123,11 @@ def _card(a, see=False):
     if k in ("edit_item", "edit_party"):
         with db() as con:
             row = con.execute(f"SELECT * FROM {'items' if k == 'edit_item' else 'parties'} WHERE name = ?", (a["name"],)).fetchone()
+            known = places.names(con)
         show = lambda f, v: money(v) if f in ("buy_price", "sell_price") else fmt(v) if isinstance(v, float) else (v or "none")  # noqa: E731
         return [f"✏ Change {a['name']}"] + [f"{ITEM_FIELDS.get(f, 'Phone')}: {show(f, row[{'new_name': 'name'}.get(f, f)])} → {show(f, v)}".replace("Phone: ", {"gstin": "GSTIN: ", "address": "Address: ", "state": "State code: ", "opening": "Opening balance: ", "new_name": "Name: "}.get(f, "Phone: "), 1)
-                                             for f, v in a["changes"].items()]
+                                             for f, v in a["changes"].items()] + \
+            ([f"This is the stock of all places together. The difference goes to {known[0][1]}. To correct one place, count it under Godowns."] if "stock" in a["changes"] and len(known) > 1 else [])
     if k == "add_party":
         return [f"👤 New customer or supplier: {a['name']}"] + ([f"Phone: {a['phone']}"] if a["phone"] else []) + \
             ([f"GSTIN: {a['gstin']}"] if a.get("gstin") else []) + ([f"Address: {a['address']}"] if a.get("address") else []) + \
@@ -1043,13 +1160,14 @@ def _set_extra(con, table, row_id, extra):
             con.execute(f'UPDATE {table} SET "c_{k}" = ? WHERE id = ?', (v, row_id))
 
 
-def _stock_moved(con, item_id, qty, rate, kind, user, now):
+def _stock_moved(con, item_id, qty, rate, kind, user, now, place=0):
     """A stock count that changed without a sale or purchase. rate None: at what the goods cost on average."""
-    con.execute("INSERT INTO adjustments (date, item_id, qty, rate, kind, by_user, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (today(), item_id, qty, rate, kind, user["name"], now))
+    con.execute("INSERT INTO adjustments (date, item_id, qty, rate, kind, by_user, created, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (today(), item_id, qty, rate, kind, user["name"], now, place))
 
 
-ENTERS = {"purchase", "sale", "add_item", "payment", "expense", "edit", "edit_item", "add_party", "edit_party", "delete", "bill", "transfer"}
+ENTERS = {"purchase", "sale", "add_item", "payment", "expense", "edit", "edit_item", "add_party", "edit_party", "delete", "bill", "transfer",
+          "add_place", "edit_place", "delete_place", "move_stock", "count_stock"}
 
 
 def _save(con, a, user, now, bill=None):
@@ -1082,6 +1200,8 @@ def _save(con, a, user, now, bill=None):
                           (a["date"], _party_id(con, a["party"]), item["id"], back * a["qty"], a["rate"], back * amount, gst_rate,
                            back * gst, back * total, a["paid"], a["note"], user["name"], now, int(back < 0))).lastrowid
         con.execute(f"UPDATE {table} SET bill = ? WHERE id = ?", (bill[0] if bill else rid, rid))
+        if a.get("place"):
+            con.execute(f"UPDATE {table} SET place = ? WHERE id = ?", (places.find(con, a["place"])[0], rid))
         first = _against(con, a) if k == "sale" and back < 0 else None
         if first:
             con.execute("UPDATE sales SET against = ? WHERE id = ?", (first["id"], rid))
@@ -1101,6 +1221,41 @@ def _save(con, a, user, now, bill=None):
         return {"id": rid, "bill": bill[0] if bill else rid, "total": total,
                 "text": f"✅ Saved {k}{' return' if back < 0 else ''} #{rid}: total {money(total)}. {item['name']} stock now "
                         f"{qty_s(item['stock'])} {item['unit']}."}
+    if k in ("add_place", "edit_place", "delete_place"):
+        _check_place(con, a)  # again, inside the lock
+        if k == "add_place":
+            con.execute("INSERT INTO places (name, created) VALUES (?, ?)", (a["name"], now))
+        else:
+            i = places.find(con, a["name"])[0]
+            if k == "delete_place":
+                con.execute("DELETE FROM places WHERE id = ?", (i,))
+            elif i:
+                con.execute("UPDATE places SET name = ? WHERE id = ?", (a["new_name"], i))
+            else:
+                con.execute("INSERT OR REPLACE INTO settings VALUES ('main_place', ?)", (a["new_name"],))
+        _audit(con, user, k, a)
+        return {"text": {"add_place": f"✅ Added {a['name']}.", "edit_place": f"✅ {a['name']} is now called {a.get('new_name')}.", "delete_place": f"✅ Deleted {a['name']}."}[k]}
+    if k == "move_stock":
+        item = _same(con, "items", a["item"], "item")
+        src, dst = places.find(con, a["src"])[0], places.find(con, a["dst"])[0]
+        rid = con.execute("INSERT INTO moves (date, item_id, qty, src, dst, note, by_user, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                          (a["date"], item["id"], a["qty"], src, dst, a["note"], user["name"], now)).lastrowid
+        _audit(con, user, k, dict(a, id=rid))
+        have = places.stock(con, item["id"])
+        return {"id": rid, "text": f"✅ Moved {qty_s(a['qty'])} {item['unit']} {item['name']}. Now {a['src']} has {qty_s(have.get((item['id'], src), 0))}, {a['dst']} has {qty_s(have.get((item['id'], dst), 0))}."}
+    if k == "count_stock":
+        _open(con, today())
+        i, name = places.find(con, a["place"])
+        have, n = places.stock(con), 0
+        for x in a["lines"]:
+            item = _same(con, "items", x["item"], "item")
+            diff = round(x["qty"] - have.get((item["id"], i), 0), 6)
+            if abs(diff) > 1e-9:
+                n += 1
+                _stock_moved(con, item["id"], diff, None, "count", user, now, i)
+                con.execute("UPDATE items SET stock = ROUND(stock + ?, 6) WHERE id = ?", (diff, item["id"]))
+        _audit(con, user, k, dict(a, changed=n))
+        return {"text": f"✅ Counted {len(a['lines'])} item{'s' if len(a['lines']) > 1 else ''} in {name}: {n} corrected."}
     if k == "transfer":
         for f in ("src", "dst"):
             if a[f] not in ledger.BUILT_IN and not _own_account(con, a[f]):
@@ -1178,6 +1333,7 @@ def _save(con, a, user, now, bill=None):
         con.execute(f"DELETE FROM {a['table']} WHERE id = ?", (row["id"],))
         if a["table"] == "items":
             con.execute("DELETE FROM adjustments WHERE item_id = ?", (row["id"],))
+            con.execute("DELETE FROM moves WHERE item_id = ?", (row["id"],))
         _audit(con, user, k, {"table": a["table"], "row": dict(row)})
         return {"text": f"✅ Deleted {a['name']}."}
     raise ValueError("Nothing to do.")
@@ -1323,9 +1479,11 @@ def stock_text(item=None, costs=True):
         if not rows:
             return f"\"{item}\" is not in your items yet." if item else "No items yet. Add one: \"add item rice, bag\"."
         lines, worth = ["📦 **Stock**"], stock_worth(con) if costs else {}
+        known, have = places.names(con), places.stock(con)
         for r in rows:
+            where = " · ".join(f"{n} {qty_s(have.get((r['id'], i), 0))}" for i, n in known if have.get((r["id"], i))) if len(known) > 1 else ""
             warn = " ⚠ low" if r["low_alert"] and r["stock"] <= r["low_alert"] else ""
-            lines.append(f"- {r['name']}: **{qty_s(r['stock'])} {r['unit']}**{f' (worth {money(worth.get(r[0], 0))})' if costs else ''}{warn}")
+            lines.append(f"- {r['name']}: **{qty_s(r['stock'])} {r['unit']}**{f' (worth {money(worth.get(r[0], 0))})' if costs else ''}{f' ({where})' if where else ''}{warn}")
         if len(rows) > 1 and costs:
             lines.append(f"\nTotal stock value: **{money(r2(sum(worth.get(r[0], 0) for r in rows)))}** (at average buying price)")
     return "\n".join(lines)
@@ -1670,6 +1828,9 @@ def _audit_words(action, d):
             "set_role": lambda: f"Set {g('username')} to {g('role') or 'no access'}",
             "add_column": lambda: f"Added the column {g('column')} to {g('table')}",
             "import": lambda: f"Imported {g('rows')} rows into {g('table')} from {g('file')}",
+            "add_place": lambda: f"Added the godown {g('name')}", "edit_place": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_place": lambda: f"Deleted the godown {g('name')}",
+            "move_stock": lambda: f"Moved {qty_s(g('qty') or 0)} {g('item')} from {g('src')} to {g('dst')}",
+            "count_stock": lambda: f"Counted the stock in {g('place')}, {g('changed') or 0} corrected",
             "export": lambda: f"Exported {g('table')} ({g('format')})"}.get(action, lambda: action)()
 
 
@@ -1715,10 +1876,27 @@ def view(name, user, ask=None):
                                  extra=_own(con, "items", r), low=bool(r["low_alert"] and r["stock"] <= r["low_alert"]),
                                  **({"value": worth.get(r["id"], 0)} if costs else {}))
                             for r in con.execute("SELECT * FROM items ORDER BY name").fetchall()]
+            known = places.names(con)
+            if len(known) > 1:
+                have, one = places.stock(con), next((p for p in known if p[1] == str(ask.get("place") or "")), None)
+                for x in out["stock"]:
+                    x["places"] = [[n, have[x["id"], i]] for i, n in known if have.get((x["id"], i))]
+                    if one:
+                        x["stock"] = have.get((x["id"], one[0]), 0)
+                        x.pop("value", None)
+                if one:
+                    costs = False  # one place: quantities only
             out["any"], out["low"] = bool(out["stock"]), sum(i["low"] for i in out["stock"])
             if costs:
                 out["worth"] = round(sum(i["value"] for i in out["stock"]), 2)
             out["stock"], out["pager"] = _slice([i for i in out["stock"] if low in i["name"].lower() and (kind != "low" or i["low"])], page)
+        if name == "places" and "items.view" in perms:
+            known, have = places.names(con), places.stock(con)
+            rows = con.execute("SELECT id, name, unit FROM items ORDER BY name").fetchall()
+            out["places"] = [{"name": n, "main": not i, "items": [[r["name"], r["unit"], have.get((r["id"], i), 0)] for r in rows]} for i, n in known]
+            label = dict(known)
+            out["moves"] = [{"date": r["date"], "what": f"{r['item']}, {qty_s(r['qty'])} {r['unit']}", "src": label.get(r["src"], ""), "dst": label.get(r["dst"], ""), "note": r["note"], "by": r["by_user"]}
+                            for r in con.execute("SELECT m.*, i.name item, i.unit FROM moves m JOIN items i ON i.id = m.item_id ORDER BY m.id DESC LIMIT 20")]
         if name == "people" and perms & {"parties.view", "reports.view"}:
             bal = balances(con) if "reports.view" in perms else {}
             out["people"] = [dict({"id": r["id"], "name": r["name"], "phone": r["phone"] or "", "gstin": r["gstin"] or "", "address": r["address"] or "", "state": r["state"] or ""},
@@ -1749,7 +1927,8 @@ def state(user):
             out["parties"] = [r["name"] for r in con.execute("SELECT name FROM parties ORDER BY name")]
         if perms & {"transfer.add", "reports.view"}:
             out["accounts"] = [dict(r) for r in con.execute("SELECT name, grp FROM own_accounts ORDER BY name")]
-        out["states"] = STATES
+        known = [n for _, n in places.names(con)]
+        out["states"], out["places"] = STATES, known if len(known) > 1 and perms & {"items.view", "sale.add", "purchase.add"} else []
         out["closed"], out["shop"] = setting(con, "closed_to"), shop(con) if "admin" in perms else {}
         out["columns"] = [dict(r) for r in con.execute("SELECT tbl, col, type FROM custom_columns")]
         if "admin" in perms:
@@ -2727,6 +2906,8 @@ def _by_facts(said, items, parties):
     paid = next((v for k, v in _PAID.items() if re.search(r"\b" + k + r"\b", low)), None) or ("credit" if _LATER.search(low) else None)
     mode, date = "bank" if paid == "bank" else "cash", {"date": f["date"]} if f["date"] else {}
     side, came, went = _side(f["party"]) if f["party"] else None, bool(re.search(_CAME, low)), bool(re.search(_WENT, low))
+    if went and re.search(r"^\W*(?:we|i)\s+(?:have\s+)?(?:picked|took|lifted|collected|ordered)\b.*\bfrom\b", low):
+        came, went = True, False  # we fetched it from them
     if went and not f["party"] and not re.search(_SELL, low):
         went = False  # "took 5 bags rice": who took them?
     amount = f["price"] or f["qty"]
@@ -2856,6 +3037,43 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 
 
 def understand(said, user, call=None, model=None):
+    """A sentence → (action or None, question or None). A godown it names is taken out first: the rest is an ordinary entry."""
+    perms = perms_of(user)
+    if perms:
+        with db() as con:
+            known = [n for _, n in places.names(con)]
+            alone = len(known) == 1 and not any(w in known[0].lower() for w in places.SAME[0])
+            if alone:
+                known = known + ["Godown"]  # is it about a godown nobody added yet?
+            items, parties = ([r["name"] for r in con.execute(f"SELECT name FROM {t}")] for t in ("items", "parties"))
+            found = places.said_places(said, known, parties)
+            if found:
+                day, rest = (None, said) if gujarati.is_it(said) else _said_date(said.lower())
+                if not day and day is not False:
+                    day = _when({}, said.lower()).get("date")
+                    rest = re.sub(r"(?i)\b(?:kal|yesterday)\b", " ", said)
+        if found:
+            a, question = places.move(rest, known, items, parties) if day is not False else (None, None)
+            if alone:
+                return (None, "You have no godown yet. Add it on the Stock page, under Godowns.") if a or question else _discounted(said, user, call, model)
+            if a or question:
+                return (dict(a, **({"date": day.isoformat() if hasattr(day, "isoformat") else day} if day else {})), None) if a else (None, question)
+            if len(found) == 1:
+                name, way, _, _ = found[0]
+                a, question = _discounted(places.without(said, found), user, call, model)
+                kind = a and (a["kind"] if a["action"] == "bill" else a["action"])
+                if kind == "payment" and way:
+                    return a, None  # money has no place: it is in cash or in the bank
+                if kind == "purchase" and way == "from" and not a.get("back"):
+                    return None, f"{name} is your own place. Did you move goods from there, or from whom did you buy them?"
+                if kind in ("sale", "purchase") and way in (("from", "in") if (kind == "sale") != bool(a.get("back")) else ("to", "in")):
+                    for x in [a] + a.get("lines", []):
+                        x["place"] = name
+                    return a, None
+    return _discounted(said, user, call, model)
+
+
+def _discounted(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). A discount in % is taken out first: the rest is an ordinary sale."""
     found = list(_DISCOUNT.finditer(said))
     if len(found) == 1:
