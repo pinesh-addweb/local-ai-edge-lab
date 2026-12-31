@@ -244,6 +244,45 @@ class Hinglish(unittest.TestCase):
         self.assertIsNone(ask("sita 6 sabu pacha aapi gai", item="Soap", **sale)[0])
         self.assertTrue(ask("sita 6 sabu pacha aapi gai", item="Soap", back=True, **sale)[0]["back"])
 
+    def test_goods_that_came_to_us_are_no_sale(self):
+        def ask(said, action, **more):
+            d = dict(action=action, party="Ramesh", item="Rice", qty=15, **more)
+            return books._by_model(said, books.perms_of(OWNER), ["Rice"], ["Ramesh"], lambda *a, **k: dict(d), "edge-lab-0.6b-lean")
+        for said in ("ramesh gave us 15 bags of rice", "ramesh ne hamare godown me 15 rice bhara", "ramesh ne tyathi 15 bori rice upadya",
+                     "ramesh pase thi mangavela 15 rice aavi gaya", "ramesh wale 15 bori rice daal gaye"):
+            self.assertIsNone(ask(said, "sale")[0], said)
+            self.assertEqual(ask(said, "purchase")[0]["action"], "purchase", said)
+        self.assertEqual(ask("hamare yahan se ramesh 15 rice le gaya", "sale")[0]["action"], "sale")
+        self.assertIsNone(ask("ramesh tarafathi 15 rice pachha aavya", "purchase", back=True)[0])
+        self.assertTrue(ask("ramesh tarafathi 15 rice pachha aavya", "sale", back=True)[0]["back"])
+
+    def test_money_sent_to_us_in_gujarati(self):
+        for said, way in (("ramesh e aapanane rs 36096 mokalya", "received"), ("sitae aapnne 500 aapya", "received"), ("સીતાબેને આપણને 500 મોકલ્યા", "received"),
+                          ("sita ne malana paisa 9000 aapya", "paid"), ("ramesh ne malana paisa 203 chekthi pahonchadya", "paid"), ("aapne ramesh ne 500 aapya", "paid")):
+            a, q = books._gujarati(said, ["Rice"], ["Ramesh", "Sita"], [])
+            self.assertEqual((a or {}).get("direction"), way, (said, q))
+        self.assertIsNone(books._gujarati("ramesh ne aapanane 500 aapya", ["Rice"], ["Ramesh"], [])[0])  # to him or to us?
+
+    def test_gujarati_names_are_not_invented(self):
+        """\\w stops at Gujarati vowel signs, so ગીતા was no word and every entry for her was refused."""
+        for name in ("દિનેશ", "ગીતા", "સીતા", "રાજુ"):
+            self.assertFalse(books._invented({"action": "sale", "party": name, "qty": 5}, name + "ને 5 ચોખા"), name)
+        self.assertTrue(books._invented({"action": "sale", "party": "મોહન"}, "ગીતાને 5 ચોખા"))
+
+    def test_quantity_and_price_the_wrong_way_round(self):
+        d = dict(action="purchase", party="Ramesh", item="Rice", qty=52, rate=398)
+        for (q, r), ok in (((52, 398), False), ((398, 52), True)):
+            a, _ = books._by_model("ramesh charged us for 398 rice price 52", books.perms_of(OWNER), ["Rice"], ["Ramesh"],
+                                   lambda *x, **k: dict(d, qty=q, rate=r), "edge-lab-0.6b-lean")
+            self.assertEqual(bool(a), ok)
+
+    def test_other_names_of_the_same_goods(self):
+        items = ["atta", "Toor Dal", "Rice"]
+        for item, said, want in (("Wheat Flour", "mahesh took 10 kg wheat flour", "atta"), ("chana dal", "mahesh took 10 kg chana dal", None),
+                                 ("basmati rice", "mahesh took 10 kg basmati rice", None), ("chocolate", "ramesh 4 bori chokha lai gayo", ""),
+                                 ("Rice", "ramesh 4 bori chokha lai gayo", None), ("chairs", "mahesh took 10 chairs", None)):
+            self.assertEqual(books._other_item(item, said, items), want, said)
+
     def test_goods_are_not_money(self):
         """"Sita gave us 13 onion at 1300" was read as: received 13 rupees."""
         for said in ("sita gave us 13 onion at 1300", "sita gave us 13 chairs at 1300", "sita gave 13 chairs 40 each"):

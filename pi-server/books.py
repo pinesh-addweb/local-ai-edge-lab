@@ -2672,14 +2672,14 @@ def _by_facts(said, items, parties):
     return None, unread
 
 
-_BIG = re.compile(r"(?i)lakh|lac\b|crore|\bcr\b|hazaa?r|thousand|\d\s*k\b|\d\s*l\b|dozen|half|aadha|sau\b")
+_BIG = re.compile(r"(?i)hajar|lakh|lac\b|crore|\bcr\b|hazaa?r|thousand|\d\s*k\b|\d\s*l\b|dozen|half|aadha|sau\b")
 
 
 def _invented(d, said):
     """A number or a person the model wrote that nobody said (it must copy): then the reading can't be trusted."""
     low = said.lower()
     for k in ("party", "username") + (("name",) if d.get("action") in ("add_party", "edit_party", "delete") else ()):
-        if d.get(k) and not any(w in low for w in re.findall(r"\w{2,}", str(d[k]).lower())):
+        if d.get(k) and not any(w in low for w in re.findall(r"[\w\u0a80-\u0aff]{2,}", str(d[k]).lower())):
             return True
     if _BIG.search(said):
         return False  # "2 lakh" → 200000 is right
@@ -2813,24 +2813,39 @@ def understand(said, user, call=None, model=None):
 
 # words that settle who sold to whom; the first trained model read the goods right and this wrong
 _SIDE_WORDS = {
-    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|from our shop|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
-                       r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા"),
-    "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|supplied us|bill aaya|bil aavyu|bill received|de gay[aie]|aapi gay[ao]|"
-                           r"lavya|le aaye|laye)\b|આપણને|બિલ આવ્યું|બિલ મળ્યું|લાવ્યા|આપી ગયા")}
+    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|fr?o?m our shop|picked(?: up)?|fon karyo etle|vechan ?:|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
+                       r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા|ફોન કર્યો એટલે|વેચાણ ?:"),
+    "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|charged us|mangavel[aiou]|nakhi gay[ao]|daal gay[ae]|supplied us|bill aaya|bil aavyu|bill received|de gay[aie]|aapi gay[ao]|"
+                           r"lavya|le aaye|laye)\b|આપણને|મંગાવેલ|નાખી ગ|બિલ આવ્યું|બિલ મળ્યું|લાવ્યા|આપી ગયા")}
 
 
 _CAME_BACK = re.compile(r"(?i)\b(?:returned|(?:gave|brought|sent|took|came) back|wapas|wapis|vapas|lauta[a-z]*|pacc?h?h?[au]|pac?h?hi (?:aapi?|apy|muk|mokl|kar)[a-z]*|parat)\b|પાછ[ાીુો]|પરત")
 _UNLOADED = re.compile(r"\b(?:unloaded|unloading|utaara|utaar gay[aie]|utra|utaryo|utarya|utari gai)\b|ઉતાર્|ઉતારી ગ")  # goods come off a truck here: bought
 
 
+_SENT_THERE = re.compile(r"(?i)(?<!hamare )(?<!apne )(?<!aapna )(?<!aapne )\bghare?\b.*\b(?:mokal|mokl|bhej|bhij)[a-z]*|(?<!આપણા )(?<!આપણે )(?<!અમારા )ઘરે.*મોકલ")  # to their house: sold
+
+
+_CAME_HERE = re.compile(  # to our shop, or out of theirs: bought
+    r"(?i)\bg[ai]*ve us\b(?! back)|\bleft\b.*\bwith us\b|\bh[au]mar[ei] (?:yahan|yaha|godown|dukaan|dukan|shop)\b(?! se\b)|"
+    r"^(?!.*\b(?:aa?pa?n[aeiou]+|amar[aeiou])\b).*\b(?:tyath?i|tyanthi|ke yaha[n]? se)\b|^(?!.*(?:આપણ|અમાર)).*ત્યાંથી")
+_BACK_FROM = re.compile(r"(?i)\b(?:tarafa?th?i|pase ?thi|ki taraf se|aavine)\b.*\b(?:pacc?h?ha|wapas)\b|(?:તરફથી|પાસેથી|આવીને).*પાછ|\bcame back from\b")  # they sent it back to us: a sale that came back
+
+
+_BACK_TO = re.compile(r"(?i)\b(?:aapne|aapane|humne)\b.*\b(?:pacc?h?ha|wapas)\b.*\b(?:aap|di[dy]|kar|kiy|mokl|mokal|bhej)|આપણે(?! ત્યાં).*ને.*પાછ")  # we sent it back
+_PRICE = re.compile(r"(?:\b(?:price|rate|bhav|at)|@|ભાવ)\s*(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)")
+
+
 def _paid_way(said):
     """Who paid, by the small words of the sentence: "received", "paid", or None when they do not settle it."""
     low = said.lower()
     if gujarati.SCRIPT.search(said):
-        us = re.search(r"(?:આપણને|અમને|મને)(?=[\s,.]|$)", said) or re.search(r"પાસેથી", said)
+        if gujarati._TO_US.search(said):
+            return "received"  # મીનાબેને આપણને: "ને" is no "to" there
+        us = re.search(r"મને(?=[\s,.]|$)", said) or re.search(r"પાસેથી", said)
         them = [w for w in re.findall(r"[^\s,.:!?]+ને(?=[\s,.]|$)", said) if w not in ("આપણને", "અમને", "મને", "અને") and not re.search(r"(?:ઈ|ી|વી)ને$", w)]
     elif gujarati.is_it(said):
-        us, them = re.search(r"\b(?:aapa?nne|amne|mane|pase ?thi)\b", low), None  # "ne" is "to" here and "by" in Hindi: not used
+        us, them = re.search(r"\b(?:aapa?n(?:an|n)e|amne|mane|pase ?thi)\b", low), None  # "ne" is "to" here and "by" in Hindi: not used
     else:
         low = re.sub(r"\d+\s*(?:st|nd|rd|th)?\s*[a-z]+ ko\b", " ", low)  # "4 tarikh ko" is a day, not a person
         low = low if re.search(r"\b(?:diy[ae]|di|bhej[ae]|bhijwaye|chuk[a-z]*|bhar[ae]?|daale|jama|lauta[a-z]*|mile?|mil gay[ae]|aaye|gay[aei]|saaf|pahunch[a-z]*)\b", low) else re.sub(r"\bne\b", " ", low)
@@ -2844,6 +2859,12 @@ def _paid_way(said):
 def _other_item(item, said, items):
     """The shop's item that the sentence names, when the model wrote another one ("khand" → Soap); None when there is no doubt."""
     mine, told = gujarati.goods_in(str(item or "")), gujarati.goods_in(said)
+    if len(told) == 1 and not any(i.lower() == str(item or "").strip().lower() for i in items):  # not one of the shop's names
+        if mine == told and gujarati.goods_in(str(item), whole=True):  # "Wheat Flour" is the shop's "atta"; "chana dal" stays itself
+            same = [i for i in items if gujarati.goods_in(i, whole=True) == told]
+            return same[0] if len(same) == 1 else None
+        if not mine and str(item or "").strip().lower() not in said.lower():
+            return ""  # "chokha" → "chocolate": nobody said that
     if len(mine) != 1 or len(told) != 1 or mine == told:
         return None
     named = [i for i in items if gujarati.goods_in(i) == told]
@@ -2861,7 +2882,7 @@ def _by_model(said, perms, items, parties, call, model):
         return None, "I could not read that. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     if d.get("action") == "unclear":
         return None, str(d.get("question") or "Could you say that again with the item, quantity and rate?")[:300]
-    if _invented(d, gujarati.names_in(said, items + parties) if gujarati.SCRIPT.search(said) or gujarati.is_it(said) else said):
+    if _invented(d, gujarati.names_in(said, items + parties) if gujarati.is_it(said) or gujarati.SCRIPT.search(str(d.get("party") or "")) else said):
         return None, "I'm not sure I read that right. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     known = next((i for i in items if i.lower() == str(d.get("name") or d.get("item") or "").strip().lower()), None)
     if d.get("action") == "add_item" and known and d.get("stock"):  # more of a known item is a purchase
@@ -2880,9 +2901,20 @@ def _by_model(said, perms, items, parties, call, model):
         elif other == "":
             return None, f"Which item is it? Please type its name as it is in your items."
         low = said.lower()
-        cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) else set())
+        cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) or _CAME_HERE.search(said) else set())
         if len(cue) == 1 and d["action"] not in cue and not d.get("back"):  # "humse kharida" is a sale whatever the model made of it
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
+        if len(_SENT_THERE.findall(said)) and d["action"] == "purchase" and not d.get("back"):
+            return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
+        if d.get("back") and d["action"] == "purchase" and _BACK_FROM.search(said):
+            return None, f"Did {d['party'] or 'they'} send {d['item'] or 'the goods'} back to you, or did you send it back?"
+        if d.get("back") and d["action"] == "sale" and _BACK_TO.search(said):
+            return None, f"Did you send {d['item'] or 'the goods'} back to {d['party'] or 'them'}, or did they send it back?"
+        m = _PRICE.search(low)
+        if m and d.get("rate") and float(m[1].replace(",", "")) == d.get("qty") != d["rate"]:
+            return None, f"Is {fmt_plain(d['qty'])} the price? Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
+        if d.get("back") and not _CAME_BACK.search(said):
+            return None, f"Did goods come back, or did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
         if not d.get("back") and _CAME_BACK.search(said):
             return None, f"Did goods come back? Then type: \"{d['party'] or 'Ramesh'} returned {fmt_plain(d.get('qty') or 1)} {d['item'] or 'rice'}\"."
         side = _side(d["party"]) if d["party"] else None

@@ -15,7 +15,7 @@ _WORDS = {
     "SOLD": "વેચ્યા વેચ્યું વેચ્યો વેચી | vechya vechyu vechyo vechi vechyaa sold",
     "BOUGHT": "ખરીદ્યા ખરીદ્યું ખરીદ્યો | kharidya kharidyu kharidyo bought",
     "TOOK": "લીધા લીધું લીધો લીધી લઈ_ગયા લઈ_ગયો લઈ_ગઈ લઇ_ગયા | lidha lidhu lidho lidhi lai_gaya lai_gayo lai_gai",
-    "GAVE": "મોકલાવ્યા મોકલાવ્યું મોકલાવી મોકલાવ્યો આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા આપી_દીધો દીધો ચૂકવી_દીધા | moklavya moklavyu moklavi moklavyo "
+    "GAVE": "પહોંચાડ્યા પહોંચાડ્યો પહોંચાડ્યું પહોંચાડી મોકલાવ્યા મોકલાવ્યું મોકલાવી મોકલાવ્યો આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા આપી_દીધો દીધો ચૂકવી_દીધા | pahonchadya pahonchadyo pahonchadyu pahonchadi moklavya moklavyu moklavi moklavyo "
             "aapya aapyu aapyo aapi apya apyu apyo didha didhu didhi chukavya chukavyu chukavyo chukavi chukvya mokalya mokalyu mokali aapi_didha api_didha aapi_didho didho",
     "CAME": "મળ્યા મળ્યું મળ્યો મળી આવ્યા આવ્યું આવ્યો આવી આવી_ગયા મળી_ગયા | malya malyu malyo mali aavya aavyu aavyo aavi avya avyu avyo aavi_gaya mali_gaya",
     "FILLED": "ભર્યા ભર્યું ભર્યો ભરી ભરી_દીધું ભરાવ્યું ભરાવ્યા | bharavyu bharavya bharya bharyu bharyo bhari bhari_didhu",
@@ -33,11 +33,11 @@ _WORDS = {
     "TO": "ને | ne", "BY": "એ | e", "FROM": "પાસેથી પાસે_થી તરફથી થી | pasethi pase_thi pasthi paase_thi taraf_thi tarafthi thi",
     "OF": "નો ની નું ના નાં | no ni nu na", "IN": "માં | ma maa", "OUTOF": "માંથી | mathi maathi ma_thi", "AND": "અને તથા + & | ane tatha and",
     "RATE": "ભાવે ભાવ ભાવથી લેખે દરે દર કિંમત રેટ એકના @ | ekna bhave bhav bhaave bhaav lekhe dare kimat rate price at",
-    "TOTAL": "કુલ ટોટલ બધા_મળીને | kul total", "CASH": "રોકડા રોકડ રોકડેથી રોકડું રોકડી કેશ | rokda rokad roka cash",
+    "TOTAL": "કુલ ટોટલ બધા_મળીને | kul total", "CASH": "રોકડા રોકડ રોકડેથી રોકડું રોકડી કેશ | rokda rokad roka rokdethi kesh cash",
     "CREDIT": "પૈસા_પછી_આપશે પૈસા_પછી_આપીશ પછી_આપશે પૈસા_બાકી_છે ઉધાર ઉધારે ઉધારી બાકી પૈસા_પછી પૈસા_બાકી | paisa_pachhi_aapshe paisa_pachi_aapshe pachhi_aapshe pachi_aapshe paisa_baki_che paisa_pachhi paisa_pachi paisa_baki udhar udhaar udhare udhari baki baaki credit",
-    "BANK": "બેંક બેન્ક ઓનલાઇન ઓનલાઈન યુપીઆઈ યુ.પી.આઈ ચેક ચેકથી ગૂગલપે ગૂગલ_પે ફોનપે ફોન_પે પેટીએમ એટીએમ | bank online upi cheque gpay phonepe paytm atm",
-    "FILL": "બગડેલા_હતા બગડેલું_હતું બગડેલી_હતી ખરાબ_હતા ખરાબ_હતું ખરાબ_હતી જૂના મેં અમે છે છું મને અમને આપણે રૂપિયા રૂપિયાના રૂ રૂ. રોકાણ ભાઈ બેન સાથે જરા મહેરબાની_કરીને પ્લીઝ મારો મારી મારું મારા અમારો અમારી અમારું અમારા આપણો આપણી આપણું "
-            "પૈસા દરેક બરાબર હોં આપણી_પાસેથી આપણી_પાસે_થી | bagdela_hata bagadela_hata kharab_hata kharab_hatu kharab_hati juna aapni_pasethi aapni_pase_thi barabar aapni aapne aapnu me ame chhe che chhu amne apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
+    "BANK": "બેંક બેન્ક ઓનલાઇન ઓનલાઈન યુપીઆઈ યુ.પી.આઈ ચેક ચેકથી ગૂગલપે ગૂગલ_પે ફોનપે ફોન_પે પેટીએમ એટીએમ | bank bankthi benkthi online onlain upi cheque chek chekthi gpay phonepe paytm atm",
+    "FILL": "બગડેલા_હતા બગડેલું_હતું બગડેલી_હતી ખરાબ_હતા ખરાબ_હતું ખરાબ_હતી જૂના મેં અમે છે છું મને અમને આપણે આપણને માલના_પૈસા રૂપિયા રૂપિયાના રૂ રૂ. રોકાણ ભાઈ બેન સાથે જરા મહેરબાની_કરીને પ્લીઝ મારો મારી મારું મારા અમારો અમારી અમારું અમારા આપણો આપણી આપણું "
+            "પૈસા દરેક બરાબર હોં આપણી_પાસેથી આપણી_પાસે_થી | bagdela_hata bagadela_hata kharab_hata kharab_hatu kharab_hati juna aapni_pasethi aapni_pase_thi barabar aapni aapne aapnu me ame chhe che chhu amne aapnne aapanne aapanane malana_paisa malna_paisa mal_na_paisa apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
     "TODAY": "આજે આજ આજનું આજનો આજની આજના આજે_સવારે આજે_સાંજે | aaje_savare aaje_sanje aaje aaj aajnu aajno aajni aajna today", "PCT": "% ટકા | taka",
     "GST": "gst જીએસટી જી.એસ.ટી | gst",
     # lists, changes
@@ -108,7 +108,7 @@ _ENGLISH_DAYS = {"monday": "સોમવારે સોમવાર સોમ�
 _ROLE_WORDS = {"accountant": "એકાઉન્ટન્ટ હિસાબનીશ", "sales staff": "સેલ્સ_સ્ટાફ સેલ્સસ્ટાફ સેલ્સમેન", "store keeper": "સ્ટોર_કીપર સ્ટોરકીપર", "cashier": "કેશિયર"}
 # only words that Hindi and English do not have: one of these says that English letters are Gujarati
 _ONLY_GUJARATI = re.compile(
-    r"\b(?:moklavy[aou]|moklavi|lekhe|aapshe|aapisho?|chukvi|patavy[aou]|upady[aou]|bharavy[aou]|utary[aou]|tyathi|tyanthi|vechy[auo]+|vechi|vechan|kharidy[auo]|aapy[auo]|apy[auo]|aapi didha|didh[aui]|lidh[auoi]|maly[auo]|\d\s+(?:rupiya\s+|rs\s+)?a?avy[auo]|jama kary[auo]|bhary[auo]|chukav\w+|chukvya|mokaly[auo]|"
+    r"\b(?:mala?na paisa|pahonchady[aou]|mangavel[aiou]|aavine|moklavy[aou]|moklavi|lekhe|aapshe|aapisho?|chukvi|patavy[aou]|upady[aou]|bharavy[aou]|utary[aou]|tyathi|tyanthi|vechy[auo]+|vechi|vechan|kharidy[auo]|aapy[auo]|apy[auo]|aapi didha|didh[aui]|lidh[auoi]|maly[auo]|\d\s+(?:rupiya\s+|rs\s+)?a?avy[auo]|jama kary[auo]|bhary[auo]|chukav\w+|chukvya|mokaly[auo]|"
     r"pase ?thi|paase thi|taraf ?thi|nafo|chhe|chhell[auio]|chell[auio]|gai ?kale?|ketl[auio]|chokha ?n[oaiu]|upady[ao]|umero|badlo|batavo|kadhi nakho|"
     r"aapvan[aui]|apvan[aui]|levana|lai gay[auoi]|aapi|bharavy[auo]|n[aiou] \d[\d,]* aavy[auo]|mahin[ao] ?n[oaiu]|aa mahin[aeo]|aajn[oaiu]|sarvaiyu|rojmel|ugharani|athvadiy[aeu]|kone paisa|tarike|kharchya|nathi|madad karo)\b", re.I)
 
@@ -600,6 +600,9 @@ def _who(toks, i):
     return (_raw(toks[j:i]), j) if j < i else (None, i)
 
 
+_TO_US = re.compile(r"(?i)\b(?:aapa?n(?:an|n)e|amne)\b|(?:આપણને|અમને)(?=[\s,.]|$)")
+
+
 def _entries(toks, day, text):
     """A sale, purchase, return, bill, payment, expense or transfer."""
     toks = [t for t in toks if t[0] not in ("FILL", "TODAY")]
@@ -628,6 +631,8 @@ def _entries(toks, day, text):
                 if who:
                     raise Ask("unread")
                 who, side, cut = name, k, (j, i + 1)
+    if side == "TO" and _TO_US.search(text):
+        raise Ask("unread")  # "ramesh ne aapanane": to him or to us?
     if who:
         rest = toks[:cut[0]] + toks[cut[1]:]
     else:
@@ -844,8 +849,9 @@ def names_in(text, names):
 _GOODS_SAID = []  # (pattern, which goods), the longest names first: "wheat flour" before "wheat"
 
 
-def goods_in(text):
-    """Which common goods a sentence names, in any of the languages → a set of keys of _GOODS. For names, not for grammar: whole words only."""
+def goods_in(text, whole=False):
+    """Which common goods a sentence names, in any of the languages → a set of keys of _GOODS. For names, not for grammar: whole words only.
+    whole: the text must be that name and nothing else ("chana dal" is not "dal")."""
     if not _GOODS_SAID:
         rows = [(w.replace("_", " "), k) for k, said in _GOODS.items() for w in k.split("|") + said.replace("|", " ").split()]
         _GOODS_SAID.extend((re.compile(r"(?<![\w\u0a80-\u0aff])" + re.escape(w.lower()) + r"(?:s|es|ni|na|nu|no)?(?![\w\u0a80-\u0aff])"), k)
@@ -855,7 +861,7 @@ def goods_in(text):
         low, n = rx.subn(" ", low)
         if n:
             found.add(k)
-    return found
+    return set() if whole and low.strip() else found
 
 
 def about_books(text, items, parties):

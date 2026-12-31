@@ -23,6 +23,7 @@ export OLLAMA_HOST="${OLLAMA_URL#http://}"     # so the ollama CLI talks to the 
 export PORT="${PORT:-8080}"
 export OLLAMA_MAX_LOADED_MODELS="${OLLAMA_MAX_LOADED_MODELS:-2}" OLLAMA_NUM_PARALLEL="${OLLAMA_NUM_PARALLEL:-1}"
 export OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-4096}"   # fixed: big defaults waste RAM on GPU machines
+export LLAMA_ARG_CACHE_RAM="${LLAMA_ARG_CACHE_RAM:-128}"   # MB of old prompts kept for reuse; the default (8192) grew to 5 GB in an hour
 
 # Ollama binary: project-local install wins, then system one
 if [ -x "$ROOT/ollama/bin/ollama" ]; then

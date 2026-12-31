@@ -54,12 +54,27 @@ def main():
     ap.add_argument("--set", choices=("held", "hand", "hand2"), default="held")
     ap.add_argument("--seed", type=int, default=2)
     ap.add_argument("--n", type=int, default=20, help="held-out sentences per language")
-    ap.add_argument("--out", default="", help="write every answer here (jsonl)")
+    ap.add_argument("--out", default="", help="write every answer here (jsonl), one by one")
+    ap.add_argument("--resume", action="store_true", help="go on with an --out file that was cut off (only if the code did not change since)")
     a = ap.parse_args()
     os.environ["ACCOUNTS_DIR"] = tempfile.mkdtemp()
     import books, llm
     rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
     count, secs, log = collections.Counter(), [], []
+    if a.resume and a.out and os.path.exists(a.out):
+        with open(a.out, encoding="utf8") as f:
+            log = [json.loads(x) for x in f if x.endswith("\n")]
+        done = {(r["lang"], r["said"]) for r in log}
+        rows, total = [r for r in rows if (r[0], r[1]) not in done], len(rows)
+        for r in log:
+            count[r["lang"], r["how"]] += 1
+            count["all", r["how"]] += 1
+            secs += [r["seconds"]] if r["model"] else []
+    else:
+        total = len(rows)
+    out = open(a.out, "w", encoding="utf8") if a.out else None
+    if out:
+        out.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in log)
     for lang, said, want, items, parties in rows:
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["ACCOUNTS_DIR"] = tmp
@@ -90,11 +105,14 @@ def main():
         count["all", how] += 1
         log.append({"lang": lang, "said": said, "how": how, "differs": diff, "want": want, "got": got, "question": question,
                     "model": bool(used), "seconds": round(took, 1)})
-        print("\r  %d/%d" % (len(log), len(rows)), end="", file=sys.stderr, flush=True)
-    print("\n%s, %s: %d sentences, %d read by the model" % (a.model, a.set if a.set != "held" else "held seed %d" % a.seed, len(rows), len(secs)))
+        if out:
+            out.write(json.dumps(log[-1], ensure_ascii=False) + "\n")
+            out.flush()
+        print("\r  %d/%d" % (len(log), total), end="", file=sys.stderr, flush=True)
+    print("\n%s, %s: %d sentences, %d read by the model" % (a.model, a.set if a.set != "held" else "held seed %d" % a.seed, len(log), len(secs)))
     hows = ("right", "asked", "asked, right to ask", "WRONG")
     print("%-10s" % "" + "".join("%21s" % h for h in hows))
-    for lang in ["all"] + sorted({r[0] for r in rows}):
+    for lang in ["all"] + sorted({r["lang"] for r in log}):
         print("%-10s" % lang + "".join("%21d" % count[lang, h] for h in hows))
     if secs:
         secs.sort()
@@ -102,9 +120,8 @@ def main():
     for r in log:
         if r["how"] == "WRONG":
             print("  WRONG %s | %s | %s" % (r["lang"], r["said"], ", ".join("%s: %r, not %r" % (k, r["got"].get(k), r["want"].get(k)) for k in r["differs"])))
-    if a.out:
-        with open(a.out, "w", encoding="utf8") as f:
-            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in log)
+    if out:
+        out.close()
 
 
 if __name__ == "__main__":
