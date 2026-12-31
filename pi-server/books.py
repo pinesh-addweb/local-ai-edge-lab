@@ -56,6 +56,7 @@ ENTRY_FIELDS = {"sales": ("party", "item", "qty", "rate", "gst", "paid", "date",
                 "expenses": ("category", "amount", "mode", "date", "note"),
                 "transfers": ("src", "dst", "amount", "date", "note")}
 ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"]
+ENTRY_FIELDS["sales"] += ("disc",)  # a discount in %, on sales only: for a purchase the lower rate is entered
 ITEM_FIELDS = {"new_name": "Name", "unit": "Unit", "buy_price": "Buying price", "sell_price": "Selling price", "gst": "GST %",
                "stock": "Stock", "low_alert": "Warn at", "hsn": "HSN code"}
 TABLES = {"items": "Items (stock)", "purchases": "Purchases", "sales": "Sales", "parties": "Customers and suppliers",
@@ -65,6 +66,13 @@ EDIT_PERM = {"items": "items.edit", "purchases": "purchase.edit", "sales": "sale
 REPORTS = ["today", "daybook", "sales", "purchases", "profit", "gst", "balances", "low_stock", "expenses",
            "balance_sheet", "trial_balance", "ledger", "overdue", "money"]
 ACCOUNT_REPORTS = ("profit", "balance_sheet", "trial_balance", "ledger", "overdue", "gst")  # these come as tables
+STATES = {"01": "Jammu and Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand", "06": "Haryana", "07": "Delhi",
+          "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "11": "Sikkim", "12": "Arunachal Pradesh", "13": "Nagaland", "14": "Manipur",
+          "15": "Mizoram", "16": "Tripura", "17": "Meghalaya", "18": "Assam", "19": "West Bengal", "20": "Jharkhand", "21": "Odisha", "22": "Chhattisgarh",
+          "23": "Madhya Pradesh", "24": "Gujarat", "26": "Dadra and Nagar Haveli and Daman and Diu", "27": "Maharashtra", "29": "Karnataka", "30": "Goa",
+          "31": "Lakshadweep", "32": "Kerala", "33": "Tamil Nadu", "34": "Puducherry", "35": "Andaman and Nicobar Islands", "36": "Telangana",
+          "37": "Andhra Pradesh", "38": "Ladakh", "97": "Other Territory"}  # GST state codes: the first two digits of a GSTIN
+UPI = re.compile(r"^[A-Za-z0-9._-]{2,100}@[A-Za-z][A-Za-z0-9]{1,63}$")
 GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 COLUMN = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
 _lock = threading.Lock()
@@ -149,6 +157,8 @@ def _make(path):
                     con.backup(to)
                 to.close()
         _to_v3(con)
+    if version < 4:
+        _to_v4(con)
     con.close()
 
 
@@ -195,14 +205,32 @@ def _to_v3(con):
     con.commit()
 
 
+def _to_v4(con):
+    """Version 4: what a full GST bill needs. Only new, empty columns."""
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("PRAGMA user_version").fetchone()[0] < 4:
+        for table, col in (("parties", "address TEXT DEFAULT ''"), ("parties", "state TEXT DEFAULT ''"), ("sales", "disc REAL DEFAULT 0")):
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
+        con.execute("PRAGMA user_version = 4")
+    con.commit()
+
+
 def setting(con, key, default=""):
     r = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     return r["value"] if r else default
 
 
+SHOP_FIELDS = ("name", "address", "phone", "gstin", "state", "upi", "terms")
+
+
+def state_of(who):
+    """The GST state code of the shop, a customer or a supplier: from the GSTIN, else from the address."""
+    return (who["gstin"] or "")[:2] or who["state"] or ""
+
+
 def shop(con):
     """The shop's own details, for invoices."""
-    return dict({"name": "", "address": "", "phone": "", "gstin": ""}, **json.loads(setting(con, "shop", "{}")))
+    return dict({f: "" for f in SHOP_FIELDS}, **json.loads(setting(con, "shop", "{}")))
 
 
 def fin_year(d):
@@ -229,11 +257,13 @@ def invoice(con, bill, user):
         raise ValueError("This bill was cancelled.")
     r, me = rows[0], shop(con)
     party = con.execute("SELECT * FROM parties WHERE id = ?", (r["party_id"],)).fetchone()
-    away = bool(me["gstin"] and party["gstin"] and me["gstin"][:2] != party["gstin"][:2])
+    here, there = state_of(me), state_of(party)
+    away = bool(here and there and here != there)
     s = lambda k: r2(sum(abs(x[k]) for x in rows))  # noqa: E731
-    return {"shop": me, "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
-            "party": {k: party[k] or "" for k in ("name", "phone", "gstin")}, "away": away, "amount": s("amount"), "gst": s("gst"), "total": s("total"),
-            "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "amount": abs(x["amount"]),
+    gross = r2(sum(times(abs(x["qty"]), x["rate"]) for x in rows))
+    return {"shop": me, "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
+            "party": {k: party[k] or "" for k in ("name", "phone", "gstin", "address", "state")}, "away": away, "amount": s("amount"), "gst": s("gst"), "total": s("total"),
+            "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "disc": x["disc"] or 0, "amount": abs(x["amount"]),
                        "gst_rate": x["gst_rate"], "gst": abs(x["gst"]), "total": abs(x["total"])} for x in rows]}
 
 
@@ -361,6 +391,19 @@ def _gstin(v):
     return g
 
 
+def _state(v):
+    """A state by code or name → its code."""
+    s = re.sub(r"\s+", " ", str(v or "").replace("&", "and")).strip().lower()
+    code = s.zfill(2) if s.isdigit() else next((k for k, n in STATES.items() if n.lower() == s), s)
+    if s and code not in STATES:
+        raise ValueError(f"I don't know the state \"{str(v)[:40]}\". Write it like Gujarat, or its GST code, like 24.")
+    return code if s else ""
+
+
+def _address(v):
+    return "\n".join(x for x in (re.sub(r"\s+", " ", y).strip() for y in str(v or "").splitlines()) if x)[:200]
+
+
 def _custom(con, table):
     return {r["col"]: r["type"] for r in con.execute("SELECT col, type FROM custom_columns WHERE tbl = ?", (table,))}
 
@@ -404,6 +447,10 @@ def _clean(action):
             a["gst"] = _num(action.get("gst"), "GST", positive=False)
             if not 0 <= a["gst"] <= 100:
                 raise ValueError("GST must be between 0 and 100 %.")
+        if action.get("disc") not in (None, "", 0) and kind == "sale" and not a.get("back"):
+            a["disc"] = _num(action.get("disc"), "Discount", positive=False)
+            if not 0 <= a["disc"] < 100:
+                raise ValueError("Discount: a number in %, from 0 to less than 100.")
     elif kind == "add_item":
         a["name"] = _name(action.get("name") or action.get("item"), "item")
         for k in ("buy_price", "sell_price", "gst", "stock", "low_alert"):
@@ -434,7 +481,7 @@ def _clean(action):
         a["lines"] = []
         for n, x in enumerate(lines, 1):
             try:
-                a["lines"].append(_clean(dict({f: x.get(f) for f in ("item", "qty", "rate", "gst", "unit")}, action=a["kind"], **shared)))
+                a["lines"].append(_clean(dict({f: x.get(f) for f in ("item", "qty", "rate", "gst", "unit", "disc")}, action=a["kind"], **shared)))
             except ValueError as e:
                 raise ValueError(str(e) if "Who did you" in str(e) or len(lines) == 1 else f"Item {n}: {e}")
         a.update({f: a["lines"][0][f] for f in shared})
@@ -451,7 +498,12 @@ def _clean(action):
         a["date"] = _when_entered(action.get("date")) if action.get("date") else ""
     elif kind == "shop_details":
         a.update({f: re.sub(r"[ \t]+", " ", str(action.get(f) or "")).strip()[:n] for f, n in (("name", 80), ("address", 200), ("phone", 40))},
-                 gstin=_gstin(action.get("gstin")))
+                 gstin=_gstin(action.get("gstin")), state=_state(action.get("state")), upi=re.sub(r"\s", "", str(action.get("upi") or "")),
+                 terms=_address(action.get("terms")))
+        if a["upi"] and not UPI.match(a["upi"]):
+            raise ValueError("UPI ID: like myshop@okaxis. It is in your UPI app, under your profile.")
+        if a["gstin"]:
+            a["state"] = a["gstin"][:2]
         if not a["name"]:
             raise ValueError("What is the name of the shop?")
     elif kind == "stock":
@@ -533,6 +585,11 @@ def _clean(action):
         src = action["changes"] if isinstance(action.get("changes"), dict) else action
         phone = re.sub(r"[^\d+ -]", "", str(src.get("phone") or "")).strip()[:20]
         more = {"gstin": _gstin(src["gstin"])} if src.get("gstin") else {}
+        for f, clean in (("address", _address), ("state", _state)):
+            if src.get(f):
+                more[f] = clean(src[f])
+        if more.get("gstin") and more.get("state", more["gstin"][:2]) != more["gstin"][:2]:
+            raise ValueError(f"This GSTIN belongs to {STATES.get(more['gstin'][:2], 'another state')}, not to {STATES[more['state']]}. Please check both.")
         if src.get("opening") not in (None, ""):  # + they owe you, − you owe them
             more["opening"] = _num(src["opening"], "Opening balance", positive=False)
         if kind == "add_party":
@@ -541,7 +598,7 @@ def _clean(action):
             a["changes"] = dict({"new_name": _name(src["new_name"], "new name")} if src.get("new_name") else {},
                                 **({"phone": phone} if phone else {}), **more)
             if not a["changes"]:
-                raise ValueError("What should change: the name, the phone number, the GSTIN or the opening balance?")
+                raise ValueError("What should change: the name, the phone number, the address, the GSTIN or the opening balance?")
     elif kind == "delete":
         a["table"] = action.get("table") if action.get("table") in ("items", "parties") else None
         if not a["table"]:
@@ -592,6 +649,8 @@ def _as_action(con, table, r):
     """A saved entry as the action that would enter it again."""
     a = {f: r[{"gst": "gst_rate"}.get(f, f)] for f in ENTRY_FIELDS[table] if f not in ("party", "item")}
     a["action"] = table[:-1]
+    if not a.get("disc"):
+        a.pop("disc", None)
     if table in ("sales", "purchases") and r["is_return"]:
         a.update(back=True, qty=-r["qty"])
     if table not in ("expenses", "transfers"):
@@ -615,7 +674,7 @@ def _rate(con, a):
     sell, item = a["action"] == "sale", _item_row(con, a["item"])
     if a.get("back"):
         table = a["action"] + "s"
-        r = item and con.execute(f"SELECT t.rate, t.paid, t.gst_rate, t.date FROM {table} t JOIN parties p ON p.id = t.party_id WHERE p.name = ? AND "
+        r = item and con.execute(f"SELECT t.rate, t.amount, t.qty, t.paid, t.gst_rate, t.date FROM {table} t JOIN parties p ON p.id = t.party_id WHERE p.name = ? AND "
                                  f"t.item_id = ? AND t.qty > 0 AND {ledger.LIVE} AND t.date <= ? ORDER BY t.date DESC, t.id DESC LIMIT 1",
                                  (a["party"], item["id"], a["date"])).fetchone()
         if not r:
@@ -623,7 +682,7 @@ def _rate(con, a):
                              f"You never bought {a['item']} from {a['party']}, so it can't go back.")
         a["paid"] = a["paid"] or r["paid"]
         a.setdefault("gst", r["gst_rate"])
-        a["rate"] = a["rate"] or r["rate"]
+        a["rate"] = a["rate"] or (r["rate"] if times(r["qty"], r["rate"]) == r["amount"] else round(r["amount"] / r["qty"], 6))  # after its discount
         return
     if a["rate"] is None:
         price = "sell_price" if sell else "buy_price"
@@ -762,6 +821,7 @@ def _trade_numbers(con, a):
     item = _item_row(con, a["item"])
     gst_rate = a.get("gst", item["gst"] if item else 0) or 0
     amount = times(a["qty"], a["rate"])
+    amount = r2(amount - percent(amount, a.get("disc") or 0))
     gst = percent(amount, gst_rate)
     return item, gst_rate, amount, gst, r2(amount + gst)
 
@@ -790,12 +850,16 @@ def _wrong_kind(con, a):
             raise ValueError(f"{a[f]} is in your items or people. Use a sale, purchase or payment for that.")
 
 
+def _less(a):
+    return f" less {fmt(a['disc'])}%" if a.get("disc") else ""
+
+
 def _line(con, a):
     """One entry in one line, for the change and cancel cards."""
     how = {"cash": "cash", "bank": "bank / UPI", "credit": "credit"}
     if a["action"] in ("sale", "purchase"):
         item, gst_rate, amount, gst, total = _trade_numbers(con, a)
-        bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']} {qty_s(a['qty'])} × {money(a['rate'])}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
+        bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']} {qty_s(a['qty'])} × {money(a['rate'])}{_less(a)}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
                 + f" = {money(total)}", how[a["paid"]]]
     elif a["action"] == "payment":
         bits = [a["party"], f"{a['direction']} {money(a['amount'])}", how[a["mode"]]]
@@ -835,7 +899,7 @@ def _card(a, see=False):
             unit, back = item["unit"] if item else a.get("unit") or "", a.get("back")
             head = {("purchase", False): "🛒 Bought from ", ("sale", False): "💰 Sold to ", ("purchase", True): "↩ Sent back to ",
                     ("sale", True): "↩ Came back from "}[k, bool(back)]
-            lines = [head + a["party"], f"{a['item']}: {qty_s(a['qty'])} {unit} × {money(a['rate'])} = {money(amount)}".replace("  ", " ")]
+            lines = [head + a["party"], f"{a['item']}: {qty_s(a['qty'])} {unit} × {money(a['rate'])}{_less(a)} = {money(amount)}".replace("  ", " ")]
             if gst:
                 lines.append(f"GST {fmt(gst_rate)}% = {money(gst)}")
             if back:
@@ -865,7 +929,7 @@ def _card(a, see=False):
             lines = [("💰 Sold to " if sale else "🛒 Bought from ") + a["party"]]
             for x in a["lines"]:
                 item, gst_rate, amount, gst, total = _trade_numbers(con, x)
-                lines.append(f"{x['item']}: {qty_s(x['qty'])} {item['unit'] if item else x.get('unit') or ''} × {money(x['rate'])} = {money(amount)}".replace("  ", " ")
+                lines.append(f"{x['item']}: {qty_s(x['qty'])} {item['unit'] if item else x.get('unit') or ''} × {money(x['rate'])}{_less(x)} = {money(amount)}".replace("  ", " ")
                              + (f" + GST {fmt(gst_rate)}%" if gst else ""))
                 sums = [r2(sums[0] + amount), r2(sums[1] + gst)]
                 need[x["item"].lower()] = need.get(x["item"].lower(), 0) + x["qty"]
@@ -895,7 +959,8 @@ def _card(a, see=False):
         return [f"🔒 Close the books up to {day_s(a['date'])}", "Nothing dated up to that day can be entered, changed or cancelled, until you open them again."] \
             if a["date"] else ["🔓 Open the books again", "Entries of every date can be changed."]
     if k == "shop_details":
-        return [f"🏪 {a['name']}"] + [f"{t}: {a[f]}" for f, t in (("address", "Address"), ("phone", "Phone"), ("gstin", "GSTIN")) if a[f]]
+        return [f"🏪 {a['name']}"] + [f"{t}: {a[f]}" for f, t in (("address", "Address"), ("phone", "Phone"), ("gstin", "GSTIN"), ("upi", "UPI ID"), ("terms", "Printed under the bill")) if a[f]] + \
+            ([f"State: {STATES[a['state']]}"] if a["state"] in STATES else [])
     if k == "add_item":
         bits = [f"{lbl} {money(a[f])}" for f, lbl in (("buy_price", "buy"), ("sell_price", "sell")) if a.get(f)]
         bits += [f"GST {fmt(a['gst'])}%" if a.get("gst") else "", f"stock {qty_s(a['stock'])}" if a.get("stock") else "",
@@ -934,11 +999,12 @@ def _card(a, see=False):
         with db() as con:
             row = con.execute(f"SELECT * FROM {'items' if k == 'edit_item' else 'parties'} WHERE name = ?", (a["name"],)).fetchone()
         show = lambda f, v: money(v) if f in ("buy_price", "sell_price") else fmt(v) if isinstance(v, float) else (v or "none")  # noqa: E731
-        return [f"✏ Change {a['name']}"] + [f"{ITEM_FIELDS.get(f, 'Phone')}: {show(f, row[{'new_name': 'name'}.get(f, f)])} → {show(f, v)}".replace("Phone: ", {"gstin": "GSTIN: ", "opening": "Opening balance: ", "new_name": "Name: "}.get(f, "Phone: "), 1)
+        return [f"✏ Change {a['name']}"] + [f"{ITEM_FIELDS.get(f, 'Phone')}: {show(f, row[{'new_name': 'name'}.get(f, f)])} → {show(f, v)}".replace("Phone: ", {"gstin": "GSTIN: ", "address": "Address: ", "state": "State code: ", "opening": "Opening balance: ", "new_name": "Name: "}.get(f, "Phone: "), 1)
                                              for f, v in a["changes"].items()]
     if k == "add_party":
         return [f"👤 New customer or supplier: {a['name']}"] + ([f"Phone: {a['phone']}"] if a["phone"] else []) + \
-            ([f"GSTIN: {a['gstin']}"] if a.get("gstin") else []) + \
+            ([f"GSTIN: {a['gstin']}"] if a.get("gstin") else []) + ([f"Address: {a['address']}"] if a.get("address") else []) + \
+            ([f"State: {STATES[a['state']]}"] if a.get("state") else []) + \
             ([f"Opening balance: {money(abs(a['opening']))} {'they owe you' if a['opening'] > 0 else 'you owe them'}"] if a.get("opening") else [])
     if k == "delete":
         return [f"🗑 Delete {a['name']} from your {'items' if a['table'] == 'items' else 'people'}", "This can't be undone."]
@@ -1006,6 +1072,8 @@ def _save(con, a, user, now, bill=None):
                           (a["date"], _party_id(con, a["party"]), item["id"], back * a["qty"], a["rate"], back * amount, gst_rate,
                            back * gst, back * total, a["paid"], a["note"], user["name"], now, int(back < 0))).lastrowid
         con.execute(f"UPDATE {table} SET bill = ? WHERE id = ?", (bill[0] if bill else rid, rid))
+        if a.get("disc"):
+            con.execute("UPDATE sales SET disc = ? WHERE id = ?", (a["disc"], rid))
         if k == "sale" and back > 0:  # invoice numbers run 1, 2, 3 … in each financial year; a number is never used twice
             y = int(fin_year(a["date"])[:4])
             inv = bill[1] if bill and bill[1] else (con.execute("SELECT MAX(inv) FROM sales WHERE date BETWEEN ? AND ?",
@@ -1078,7 +1146,8 @@ def _save(con, a, user, now, bill=None):
         rid = _party_id(con, a["name"])
         if a.get("opening"):
             _open(con, "2000-01-01")
-        con.execute("UPDATE parties SET phone = ?, gstin = ?, opening = ? WHERE id = ?", (a["phone"], a.get("gstin", ""), a.get("opening", 0), rid))
+        con.execute("UPDATE parties SET phone = ?, gstin = ?, opening = ?, address = ?, state = ? WHERE id = ?",
+                    (a["phone"], a.get("gstin", ""), a.get("opening", 0), a.get("address", ""), a.get("state", ""), rid))
         _audit(con, user, k, dict(a, id=rid))
         return {"id": rid, "text": f"✅ Added {a['name']}."}
     if k in ("edit_item", "edit_party"):
@@ -1156,7 +1225,7 @@ def do(a, user, limit=200):
             _audit(con, user, k, a)
             return {"text": f"✅ {a['username']}: " + (f"role {a['role']}." if a["role"] else "no access to the books.")}
         if k in ("lock_books", "shop_details"):
-            key, value = ("closed_to", a["date"]) if k == "lock_books" else ("shop", json.dumps({f: a[f] for f in ("name", "address", "phone", "gstin")}))
+            key, value = ("closed_to", a["date"]) if k == "lock_books" else ("shop", json.dumps({f: a[f] for f in SHOP_FIELDS}))
             con.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, value))
             _audit(con, user, k, a)
             return {"text": "✅ Saved. Your invoices carry these details." if k == "shop_details" else
@@ -1365,14 +1434,14 @@ def table_report(con, a):
                                                                  ("Over 90", "money"), ("Total", "money")],
                     rows=rows + [["=Total"] + sums] if rows else [], notes=["Money received settles the oldest sale first."] if rows else [])
     if kind == "gst":
-        both, got, paid = ledger.gst(con, frm, to, shop(con)["gstin"][:2])
+        both, got, paid = ledger.gst(con, frm, to, state_of(shop(con)))
         rows = []
         for t, head in (("sales", "#On sales"), ("purchases", "#On purchases")):
             rows += [[head]] + [[f"{fmt(r[0])}%"] + [x or None for x in r[1:]] for r in both[t]] + [["=Total"] + [r2(sum(r[n] for r in both[t])) for n in range(1, 5)]]
         rows += [["#Result"], ["Collected on sales", None, None, None, got], ["Paid on purchases", None, None, None, paid],
                  ["=To pay" if got >= paid else "=Credit carried forward", None, None, None, r2(abs(got - paid))]]
         return dict(out, title="GST", cols=[("Rate", "text"), ("Taxable", "money"), ("CGST", "money"), ("SGST", "money"), ("IGST / total", "money")], rows=rows,
-                    notes=["IGST is used when the customer or supplier has a GSTIN of another state. Check with your accountant before filing."])
+                    notes=["IGST is used when the customer or supplier is in another state (by GSTIN or address). Check with your accountant before filing."])
     acc, name = _account(con, a["account"])
     goods = isinstance(acc, tuple) and acc[0] == "item"
     start, rows, end = (ledger.item_ledger(con, acc[1], frm, to) if goods else ledger.ledger(con, acc, frm, to))
@@ -1552,7 +1621,7 @@ def _entry_row(con, perms, t, row_id):
         sql = "SELECT t.*, t.category who FROM expenses t"
     r = con.execute(sql + " WHERE t.id = ?", (row_id,)).fetchone()
     return {"table": t, "id": r["id"], "date": r["date"], "created": r["created"], "who": transfer_words(con, r["src"], r["dst"]) if t == "transfers" else r["who"],
-            "what": f"{r['item']}, {qty_s(abs(r['qty']))} {r['unit']} × {money(r['rate'])}" if trade else "",
+            "what": f"{r['item']}, {qty_s(abs(r['qty']))} {r['unit']} × {money(r['rate'])}" + (_less(dict(r)) if t == "sales" else "") if trade else "",
             "amount": r["total"] if trade else r["amount"], "paid": r["paid"] if trade else "" if t == "transfers" else r["mode"],
             **({"back": bool(r["is_return"]), "bill": r["bill"], "inv": r["inv"] if t == "sales" else None} if trade else {}),
             "direction": r["direction"] if t == "payments" else None,
@@ -1639,7 +1708,7 @@ def view(name, user, ask=None):
             out["stock"], out["pager"] = _slice([i for i in out["stock"] if low in i["name"].lower() and (kind != "low" or i["low"])], page)
         if name == "people" and perms & {"parties.view", "reports.view"}:
             bal = balances(con) if "reports.view" in perms else {}
-            out["people"] = [dict({"id": r["id"], "name": r["name"], "phone": r["phone"] or "", "gstin": r["gstin"] or ""},
+            out["people"] = [dict({"id": r["id"], "name": r["name"], "phone": r["phone"] or "", "gstin": r["gstin"] or "", "address": r["address"] or "", "state": r["state"] or ""},
                                   **({"balance": bal.get(r["id"], 0), "opening": r["opening"] or 0} if "reports.view" in perms else {}))
                              for r in con.execute("SELECT * FROM parties ORDER BY name").fetchall()]
             people, out["any"] = out["people"], bool(out["people"])
@@ -1667,6 +1736,7 @@ def state(user):
             out["parties"] = [r["name"] for r in con.execute("SELECT name FROM parties ORDER BY name")]
         if perms & {"transfer.add", "reports.view"}:
             out["accounts"] = [dict(r) for r in con.execute("SELECT name, grp FROM own_accounts ORDER BY name")]
+        out["states"] = STATES
         out["closed"], out["shop"] = setting(con, "closed_to"), shop(con) if "admin" in perms else {}
         out["columns"] = [dict(r) for r in con.execute("SELECT tbl, col, type FROM custom_columns")]
         if "admin" in perms:

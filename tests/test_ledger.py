@@ -159,5 +159,93 @@ class LedgerTest(unittest.TestCase):
         self.balanced()
 
 
+class GstBill(unittest.TestCase):
+    """The full GST bill: discount, states, address, UPI, and what is still missing."""
+    setUp, tearDown, do, balanced = LedgerTest.setUp, LedgerTest.tearDown, LedgerTest.do, LedgerTest.balanced
+
+    def bill(self, rid):
+        import invoice
+        with books.db() as con:
+            v = books.invoice(con, rid, OWNER)
+        return v, invoice.page(v), invoice.missing(v)
+
+    def test_discount_is_taken_off_before_gst(self):
+        self.do(action="add_item", name="Rice", unit="bag", buy_price=50, sell_price=100, gst=18, stock=100)
+        r = self.do(action="sale", party="Ramesh", item="Rice", qty=10, rate=100, disc=10, paid="credit")
+        v, page, _ = self.bill(r["id"])
+        self.assertEqual((v["gross"], v["off"], v["amount"], v["gst"], v["total"]), (1000, 100, 900, 162, 1062))
+        self.assertIn("Before discount", page)
+        self.balanced()
+        new = self.do(action="edit", table="sales", id=r["id"], qty=5)  # a change keeps the discount
+        self.assertEqual(self.bill(new["id"])[0]["amount"], 450)
+        back = self.do(action="sale", party="Ramesh", item="Rice", qty=5, back=True)  # goods come back at what was really paid
+        self.assertEqual(self.bill(back["id"])[0]["amount"], 450)
+        with books.db() as con:
+            self.assertEqual([x for x in books.balances(con).values() if abs(x) > .005], [])
+        self.balanced()
+        last = self.do(action="sale", party="Ramesh", item="Rice", qty=1, rate=100, disc=10)
+        last = self.do(action="edit", table="sales", id=last["id"], disc=0)
+        self.assertEqual(self.bill(last["id"])[0]["amount"], 100)
+        self.do(action="cancel", table="sales", id=last["id"])
+        self.balanced()
+        for bad in (100, -5, "x"):
+            self.assertRaises(ValueError, self.do, action="sale", party="Ramesh", item="Rice", qty=1, rate=100, disc=bad)
+
+    def test_state_decides_igst_even_without_a_gstin(self):
+        self.do(action="shop_details", name="Asha Stores", gstin="24ABCDE1234F1Z5", address="Ahmedabad", state="Goa")
+        self.do(action="add_party", name="Near", state="gujarat")
+        self.do(action="add_party", name="Far", state="27", address="12 Main Road, Pune")
+        ids = {p: self.do(action="sale", party=p, item="Soap", qty=1, rate=100, gst=18)["id"] for p in ("Near", "Far", "Walk in")}
+        for p, away, supply in (("Near", False, "24"), ("Far", True, "27"), ("Walk in", False, "24")):
+            v, page, _ = self.bill(ids[p])
+            self.assertEqual((v["away"], v["supply"], v["state"]), (away, supply, "24"), p)
+            self.assertIn("IGST" if away else "CGST", page)
+        self.assertIn("Maharashtra (27)", self.bill(ids["Far"])[1])
+        with books.db() as con:
+            rows = ledger.gst(con, "2000-01-01", "2999-01-01", "24")[0]["sales"]
+        self.assertEqual(rows, [[18, 300, 18, 18, 18]])
+        self.assertRaises(ValueError, self.do, action="add_party", name="X", state="Atlantis")
+        self.assertRaises(ValueError, self.do, action="add_party", name="X", state="Goa", gstin="24ABCDE1234F1Z5")
+
+    def test_bill_says_what_is_missing(self):
+        r = self.do(action="sale", party="Big <b>Buyer", item="Machine", qty=1, rate=60000, gst=18, paid="credit")
+        self.assertIn("no GSTIN yet", " ".join(self.bill(r["id"])[2]))
+        self.do(action="shop_details", name="Asha Stores", gstin="24ABCDE1234F1Z5", address="Ahmedabad", upi="asha@okaxis", terms="No <returns>")
+        v, page, todo = self.bill(r["id"])
+        self.assertEqual(["HSN" in " ".join(todo), "50,000" in " ".join(todo)], [True, True])
+        self.do(action="edit_item", name="Machine", hsn="8479")
+        self.do(action="edit_party", name="Big <b>Buyer", address="5 <i>Hill Road\nSurat", state="Gujarat")
+        v, page, todo = self.bill(r["id"])
+        self.assertEqual(todo, [])
+        for x in ("Tax invoice", "Place of supply", "Gujarat (24)", "Reverse charge: No", "Authorised signatory", "HSN 8479", "asha@okaxis", "<svg", "No &lt;returns&gt;", "5 &lt;i&gt;Hill Road"):
+            self.assertIn(x, page)
+        self.assertNotIn("<b>Buyer", page)
+        self.assertNotIn("<i>Hill", page)
+        paid = self.do(action="sale", party="Ramesh", item="Books", qty=1, rate=100)
+        page = self.bill(paid["id"])[1]
+        self.assertIn("Bill of supply", page)  # a shop with a GSTIN, no GST on the bill
+        self.assertNotIn("<svg", page)  # paid already: nobody should pay twice
+        self.assertRaises(ValueError, self.do, action="shop_details", name="A", upi="not an id")
+
+    def test_upi_link_fits_any_name(self):
+        import invoice
+        import qr
+        for name in ("Asha Stores & Sons", "શ્રી ગણેશ કિરાણા સ્ટોર અને ટ્રેડિંગ કંપની" * 2):
+            link = invoice.upi_link({"shop": {"upi": "a" * 90 + "@okaxis", "name": name}, "total": 1062.5, "no": "2026-27/0012"})
+            self.assertIn("am=1062.50&cu=INR", link)
+            qr.matrix(link)
+
+    def test_books_of_version_3_open(self):
+        with mock.patch.object(books, "_to_v4"):  # books made before this version
+            self.do(action="sale", party="Ramesh", item="Soap", qty=2, rate=50)
+            with books.db() as con:
+                self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 3)
+        books._ready.clear()
+        self.assertEqual(self.bill(1)[0]["total"], 100)
+        self.do(action="sale", party="Ramesh", item="Soap", qty=2, rate=50, disc=10)
+        self.assertEqual(self.bill(2)[0]["total"], 90)
+        self.balanced()
+
+
 if __name__ == "__main__":
     unittest.main()

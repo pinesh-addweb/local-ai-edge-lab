@@ -14,8 +14,8 @@ _TRADE = [("Date", "date"), ("{}", "party"), ("Item", "item"), ("Quantity", "qty
 COLUMNS = {
     "items": [("Name", "name"), ("Unit", "unit"), ("Stock", "stock"), ("Buying price", "buy_price"), ("Selling price", "sell_price"),
               ("GST %", "gst"), ("Warn at", "low_alert"), ("HSN code", "hsn")],
-    "parties": [("Name", "name"), ("Phone", "phone"), ("GSTIN", "gstin"), ("Opening balance", "opening")],
-    "sales": [(t.format("Customer"), f) for t, f in _TRADE],
+    "parties": [("Name", "name"), ("Phone", "phone"), ("GSTIN", "gstin"), ("Address", "address"), ("State", "state"), ("Opening balance", "opening")],
+    "sales": [(t.format("Customer"), f) for t, f in _TRADE] + [("Discount %", "disc")],
     "purchases": [(t.format("Supplier"), f) for t, f in _TRADE],
     "payments": [("Date", "date"), ("Person", "party"), ("Direction", "direction"), ("Amount", "amount"), ("Payment by", "mode"), ("Note", "note")],
     "expenses": [("Date", "date"), ("Category", "category"), ("Amount", "amount"), ("Payment by", "mode"), ("Note", "note")],
@@ -196,7 +196,7 @@ def _put(con, table, a, user, now):
     moved since the file was made."""
     if table in ("items", "parties") and con.execute(f"SELECT 1 FROM {table} WHERE name = ?", (a["name"],)).fetchone():
         keep = [f for f in ("buy_price", "sell_price", "gst", "low_alert", "hsn") if f in a] if table == "items" else \
-            [f for f in ("phone", "gstin", "opening") if a.get(f)]
+            [f for f in ("phone", "gstin", "address", "state", "opening") if a.get(f)]
         if table == "items" and a["unit"] != "pcs":
             keep.append("unit")
         if keep:
@@ -221,7 +221,7 @@ def _rows(con, table, user, frm, to):
         bal = "reports.view" in perms
         owed = books.balances(con) if bal else {}
         return [[t for t in titles if bal or t != "Opening balance"] + (["Balance (+ they owe you)"] if bal else []) + own_titles] + [
-            [r["name"], r["phone"], r["gstin"], r["opening"] or None][:4 if bal else 3] + ([owed.get(r["id"], 0)] if bal else []) + extra(r)
+            [r["name"], r["phone"], r["gstin"], r["address"], books.STATES.get(r["state"], ""), r["opening"] or None][:6 if bal else 5] + ([owed.get(r["id"], 0)] if bal else []) + extra(r)
             for r in con.execute("SELECT * FROM parties ORDER BY name").fetchall()]
     day = lambda s: datetime.date.fromisoformat(s)  # noqa: E731
     paid = {"cash": "Cash", "bank": "Bank", "credit": "Credit"}
@@ -232,7 +232,7 @@ def _rows(con, table, user, frm, to):
     if table in ("sales", "purchases"):
         inv = ["Invoice"] if table == "sales" else []
         return [titles + ["Amount", "GST amount", "Total"] + inv + own_titles + tail] + [
-            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], paid.get(r["paid"]), r["note"],
+            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], paid.get(r["paid"]), r["note"]] + ([r["disc"] or None] if inv else []) + [
              r["amount"], r["gst"], r["total"]] + ([books.invoice_no(r)] if inv else []) + extra(r) + end(r)
             for r in con.execute(f"SELECT t.*, p.name party, i.name item, i.unit FROM {table} t JOIN parties p ON p.id = t.party_id "
                                  "JOIN items i ON i.id = t.item_id WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.id", span)]

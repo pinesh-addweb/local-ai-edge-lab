@@ -373,14 +373,14 @@ function trade(kind, e) {
   const f = form({title: sale ? 'New sale' : 'New purchase', ...editing(e)},
     field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(v) + '</div>' +
     (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') +
-    pick('Payment', 'paid', {...HOW, credit: 'Credit'}, v.paid) + `<details ${v.note ? 'open' : ''}><summary>GST, date and note</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
-    own(kind + 's', v) + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
+    pick('Payment', 'paid', {...HOW, credit: 'Credit'}, v.paid) + `<details ${v.note || v.disc ? 'open' : ''}><summary>${sale && !back ? 'GST, discount, date and note' : 'GST, date and note'}</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
+    own(kind + 's', v) + (sale && !back ? field('Discount %', 'disc', {num: 1, val: v.disc}) : '') + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
     '<div class="total"><span>Total</span><b class="num"></b></div>',
     (o, f) => {
-      const {item, qty, rate, gst, ...rest} = o, lines = linesOf(f).map(l => ({...l, gst}));
+      const {item, qty, rate, gst, disc, ...rest} = o, lines = linesOf(f).map(l => ({...l, gst, disc}));
       const x = Object.keys(rest).some(k => k.startsWith('x:') && rest[k]);
       if (lines.length > 1 && x) throw new Error('Your own columns can be filled for one item at a time.');
-      return lines.length > 1 ? {action: 'bill', kind, ...rest, lines} : {action: kind, ...rest, item, qty, rate, gst, ...(back ? {back} : {})};
+      return lines.length > 1 ? {action: 'bill', kind, ...rest, lines} : {action: kind, ...rest, item, qty, rate, gst, ...(disc ? {disc} : v.disc ? {disc: 0} : {}), ...(back ? {back} : {})};
     },
     (f, ev) => {
       const t = ev && ev.target, row = t && t.closest('.line');
@@ -390,7 +390,7 @@ function trade(kind, e) {
       }
       if (row && t.name === 'rate') delete t.dataset.auto;
       let sum = 0, tax = 0;
-      for (const l of linesOf(f)) { const it = known(l.item), a = Math.round(val(l.qty) * val(l.rate) * 100) / 100, g = f.gst.value === '' ? (it ? it.gst || 0 : 0) : val(f.gst.value); sum += a; tax += Math.round(a * g) / 100; }
+      for (const l of linesOf(f)) { const it = known(l.item), off = f.disc ? val(f.disc.value) : 0, whole = Math.round(val(l.qty) * val(l.rate) * 100) / 100, a = Math.round((whole - Math.round(whole * off) / 100) * 100) / 100, g = f.gst.value === '' ? (it ? it.gst || 0 : 0) : val(f.gst.value); sum += a; tax += Math.round(a * g) / 100; }
       f.querySelector('.total span').textContent = tax ? 'Total with GST' : 'Total';
       f.querySelector('.total b').textContent = rs(Math.round((sum + tax) * 100) / 100);
     });
@@ -406,6 +406,7 @@ const permChecks = have => Object.entries(GROUPS).map(([g, n]) => `<fieldset cla
 const ticked = f => Object.keys(f).filter(k => k.startsWith('p:')).map(k => k.slice(2));
 const openingFields = n => '<div class="two">' + field('Opening balance (₹)', 'opening', {num: 1, val: n ? Math.abs(n) : ''}) + select('That is money', 'way', [['1', 'to get'], ['-1', 'to pay']], n < 0 ? '-1' : '1') + '</div>';
 const opened = ({opening, way, ...f}, was) => opening === undefined ? f : opening === '' ? {...f, ...(was ? {opening: 0} : {})} : {...f, opening: val(opening) * way};
+const stateField = v => select('State', 'state', [['', 'Not said'], ...Object.entries(S.states || {}).sort((a, b) => a[1].localeCompare(b[1]))], v || '');
 const FORMS = {
   sale: () => trade('sale'), purchase: () => trade('purchase'),
   payment: (o = {}, e) => form({title: 'Payment', ...editing(e)}, pick('Direction', 'direction', {received: 'I received', paid: 'I paid'}, o.direction) +
@@ -428,8 +429,8 @@ const FORMS = {
         f.querySelector('fieldset').hidden = /^(cash|bank)>/.test(f.kind.value); });
     f.amount.focus();
   },
-  shop: () => form('Shop details', '<p class="said">They are printed on your invoices.</p>' + field('Shop name', 'name', {req: 1, val: S.shop.name}) + field('Address', 'address', {val: S.shop.address}) + field('Phone', 'phone', {type: 'tel', val: S.shop.phone}) +
-    field('GSTIN', 'gstin', {val: S.shop.gstin}), f => ({action: 'shop_details', ...f})),
+  shop: () => form('Shop details', '<p class="said">They are printed on your invoices.</p>' + field('Shop name', 'name', {req: 1, val: S.shop.name}) + field('Address', 'address', {val: S.shop.address}) + stateField(S.shop.state) + field('Phone', 'phone', {type: 'tel', val: S.shop.phone}) +
+    field('GSTIN', 'gstin', {val: S.shop.gstin}) + field('UPI ID, for a QR code on unpaid bills', 'upi', {val: S.shop.upi, ph: 'myshop@okaxis'}) + field('Text under the bill', 'terms', {val: S.shop.terms, ph: 'Goods once sold will not be taken back'}), f => ({action: 'shop_details', ...f})),
   close: () => form('Close a period', '<p class="said">After this, nothing dated up to that day can be entered, changed or cancelled. Use it once a month is checked. Only you can open the books again.</p>' +
     field('Closed up to', 'date', {type: 'date', req: 1, val: S.closed || span('last')[1]}), f => ({action: 'lock_books', ...f})),
   item: () => form('New item', field('Name', 'name', {req: 1}) + '<div class="two">' + field('Unit', 'unit', {ph: 'bag, kg, pcs'}) + field('In stock now', 'stock', {num: 1}) + '</div><div class="two">' +
@@ -439,9 +440,9 @@ const FORMS = {
     field('Name', 'new_name', {req: 1, val: i.name}) + '<div class="two">' + field('Unit', 'unit', {val: i.unit}) + field('In stock now', 'stock', {num: 1, val: i.stock}) + '</div><div class="two">' +
     field('Buying price (₹)', 'buy_price', {num: 1, val: i.buy_price}) + field('Selling price (₹)', 'sell_price', {num: 1, val: i.sell_price}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1, val: i.gst}) + field('Warn me at', 'low_alert', {num: 1, val: i.low_alert}) + '</div>' + field('HSN code', 'hsn', {num: 1, val: i.hsn}),
     f => Object.fromEntries(Object.entries(f).filter(([k, v]) => String(v) !== String(k === 'new_name' ? i.name : i[k] ?? '')))),
-  person: () => form('New customer or supplier', field('Name', 'name', {req: 1}) + field('Phone', 'phone', {type: 'tel'}) + field('GSTIN', 'gstin') + openingFields(0), f => ({action: 'add_party', ...opened(f)})),
+  person: () => form('New customer or supplier', field('Name', 'name', {req: 1}) + field('Phone', 'phone', {type: 'tel'}) + field('Address', 'address') + stateField('') + field('GSTIN', 'gstin') + openingFields(0), f => ({action: 'add_party', ...opened(f)})),
   editperson: p => form({title: 'Change ' + p.name, edit: {action: 'edit_party', name: p.name}, side: ['Delete', {action: 'delete', table: 'parties', name: p.name}]},
-    field('Name', 'new_name', {req: 1, val: p.name}) + field('Phone', 'phone', {type: 'tel', val: p.phone}) + field('GSTIN', 'gstin', {val: p.gstin}) + (p.opening === undefined ? '' : openingFields(p.opening)),
+    field('Name', 'new_name', {req: 1, val: p.name}) + field('Phone', 'phone', {type: 'tel', val: p.phone}) + field('Address', 'address', {val: (p.address || '').replace(/\n/g, ', ')}) + stateField(p.state) + field('GSTIN', 'gstin', {val: p.gstin}) + (p.opening === undefined ? '' : openingFields(p.opening)),
     f => Object.fromEntries(Object.entries(opened(f, p.opening)).filter(([k, v]) => String(v) !== String(k === 'new_name' ? p.name : p[k] ?? '')))),
   perms: r => form('What ' + r + ' can do', permChecks(S.roles[r]), f => ({action: 'set_perms', role: r, perms: ticked(f)})),
   invite: () => form('New user', field('Username', 'username', {req: 1}) + select('Role', 'role', Object.keys(S.roles || {}).map(r => [r, cap(r)])) +

@@ -295,15 +295,15 @@ def overdue(con, to):
 
 
 def gst(con, frm, to, shop_state=""):
-    """GST by rate: ({"sales": [[rate, taxable, cgst, sgst, igst]], "purchases": […]}, collected, paid). Another state's
-    number on the customer or supplier means IGST; otherwise the tax is half CGST, half SGST."""
+    """GST by rate: ({"sales": [[rate, taxable, cgst, sgst, igst]], "purchases": […]}, collected, paid). A customer or
+    supplier of another state (by GSTIN, else by address) means IGST; otherwise the tax is half CGST, half SGST."""
     out, sums = {}, {}
     for t in ("sales", "purchases"):
         rows = {}
-        for rate, amount, tax, gstin in con.execute(f"SELECT t.gst_rate, t.amount, t.gst, p.gstin FROM {t} t JOIN parties p ON p.id = t.party_id "
+        for rate, amount, tax, state in con.execute(f"SELECT t.gst_rate, t.amount, t.gst, COALESCE(NULLIF(substr(p.gstin, 1, 2), ''), p.state, '') FROM {t} t JOIN parties p ON p.id = t.party_id "
                                                     f"WHERE {LIVE} AND t.date BETWEEN ? AND ?", (frm, to)):
             r = rows.setdefault(rate or 0, [0.0, 0.0, 0.0, 0.0])
-            away = bool(shop_state and gstin and gstin[:2] != shop_state)
+            away = bool(shop_state and state and state != shop_state)
             r[0] += amount
             r[3 if away else 1] += tax
         for r in rows.values():  # halved once, on the sum: or the two halves drift apart by the rounding of every entry
