@@ -209,6 +209,16 @@ WORDS["hi"]["credit"] += ["paise baad me dega", "paisa baaki hai", "baad me deng
 WORDS["gu"]["credit"] += ["પૈસા પછી આપશે", "પૈસા બાકી છે", "પૈસા આવતા મહિને આપશે", "પછી આપશે"]
 
 
+# People add how it was paid as a second thought: "…, rokda aapya". Whose hand it left depends on who bought.
+TAILS = {
+    ("sale", "en"): {"cash": ["paid cash", "he gave cash", "cash received"], "bank": ["paid by gpay", "upi received", "paid online"], "credit": ["will pay later", "payment pending", "he will pay next week"]},
+    ("purchase", "en"): {"cash": ["cash paid", "we paid cash", "gave cash"], "bank": ["neft done", "paid by cheque", "upi done", "we paid online"], "credit": ["we have to pay later", "payment pending from our side", "not paid yet"]},
+    ("sale", "hi"): {"cash": ["cash diya", "nakad mil gaya", "cash de gaya"], "bank": ["upi kar diya usne", "phonepe se paise aa gaye", "online paise mil gaye"], "credit": ["paisa baad me dega", "paise baaki hai", "baad me denge wo"]},
+    ("purchase", "hi"): {"cash": ["nagad diya", "cash de diya", "nakad diya humne"], "bank": ["upi kar diya", "cheque de diya", "online bhej diya"], "credit": ["payment dena baaki hai", "paise baad me denge", "udhaar rakha"]},
+    ("sale", "gu"): {"cash": ["રોકડા મળી ગયા", "રોકડા આપ્યા એણે", "રોકડા આવી ગયા"], "bank": ["ગૂગલ પે કર્યું એણે", "ઓનલાઇન પૈસા આવી ગયા", "પેટીએમ કર્યું"], "credit": ["પૈસા પછી આપશે", "પૈસા બાકી છે", "ઉધાર લઈ ગયા"]},
+    ("purchase", "gu"): {"cash": ["રોકડા આપ્યા", "રોકડા ચૂકવ્યા", "રોકડા આપી દીધા"], "bank": ["ચેકથી ચૂકવ્યા", "ચેક આપ્યો", "ઓનલાઇન પૈસા મોકલ્યા"], "credit": ["પૈસા પછી આપીશું", "પૈસા આપવાના બાકી છે", "ઉધાર લાવ્યા"]}}
+
+
 # Round 4, Gujarati. One small ending decides who gave and who got ("રમેશને" / "રમેશે"), and the model guessed. So the same
 # words are said both ways: every line has its opposite in the other list.
 _BY = ["{by} આપણને", "{by} મને", "{by} અમને", "{by} દુકાને આવીને", "{by} માલના પૈસા", "{by} હિસાબના", "{by} આજે આપણને", "{by} ઉધાર પેટે", "{by} બિલ પેટે"]
@@ -236,6 +246,20 @@ FRAMES[("purchase", "gu")] += [
     "આપણે ફોન કર્યો એટલે {by}|{G}|{R}|{X}|{sent}", "{by} આપણને|{G}|{R}|{X}|મોકલ્યા", "{by} આપણી દુકાને|{G}|{R}|{X}|પહોંચાડ્યા", "{by} આપણે ત્યાં|{G}|{R}|{X}|મોકલ્યા", "{by} મને|{G}|{R}|{X}|આપ્યા", "ખરીદી {from}: {G}, {R} {X}",
     "ખરીદ્યું: {P}, {G}, {R} {X}", "{P} આવીને|{G}|{R}|{X}|ઉતારી ગયા", "{P}|{G}|{R}|{X}|નાખી ગયા", "{P} આપણે ત્યાં|{G}|{R}|{X}|મૂકી ગયા", "{of} માણસ આવીને|{G}|{R}|{X}|આપી ગયો", "આપણે {of} દુકાનેથી|{G}|{R}|{X}|ખરીદ્યા",
     "આપણે {from} મંગાવ્યા હતા એ|{G}|{R}|{X}|આવી ગયા", "{from} મંગાવેલો માલ આવ્યો:|{G}|{R}|{X}", "{of} ત્યાંથી આપણે|{G}|{R}|{X}|લઈ આવ્યા", "{of} ગોડાઉનમાંથી આપણે|{G}|{R}|{X}|ભરી લાવ્યા"]
+
+# How shop people really say it: the bill was due from our side, a cheque was written, money landed in the account.
+FRAMES[("received", "gu")] += ["{by}|{A}|{M}|આપણા ખાતામાં નાખ્યા", "{of}|{A}|{M}|આપણા ખાતામાં આવી ગયા", "{by} જૂના બાકીના|{A}|{M}|આપી દીધા", "{by}|{A}|{M}|જમા કરાવ્યા", "{by} આપણને {A} નો ચેક આપ્યો"]
+FRAMES[("paid", "gu")] += ["{of} ખાતામાં|{A}|{M}|નાખ્યા", "{to} આપવાના બાકી હતા એ|{A}|{M}|ચૂકવી દીધા", "{of} બિલ ભરવાનું હતું,|{A}|{M}|આપી દીધા", "{to} {A} નો ચેક લખી આપ્યો", "{to} {A} નો ચેક આપ્યો"]
+FRAMES[("received", "hi")] += ["{by}|{A}|{M}|hamare khate me daale", "{by} purana udhaar chukaya|{A}|{M}", "{by} {A} ka cheque diya hume", "{of} paise baaki the, usne|{A}|{M}|de diye"]
+FRAMES[("paid", "hi")] += ["{of} khate me|{A}|{M}|daale humne", "{to} dena tha,|{A}|{M}|chuka diya", "{to} {A} ka cheque likh diya", "{of} paise hum pe baaki the,|{A}|{M}|de diye"]
+FRAMES[("received", "en")] += ["{P} put {A} in our account {M}", "{P} came and cleared the old balance, {A} {M}", "{P} gave us a cheque of {A}"]
+FRAMES[("paid", "en")] += ["{P} bill was pending from our side, gave them {A} {M}", "wrote a cheque of {A} to {P}", "we owed {P}, cleared {A} {M}"]
+FRAMES[("purchase", "en")] += ["got {G} from {P}, {R} {X}", "stock came from {P} - {G}, {R} {X}"]
+FRAMES[("purchase", "hi")] += ["{from}|{G}|{R}|{X}|uthaya", "{from}|{G}|mangwaya tha wo aa gaya,|{R}|{X}", "{of} yahan se maal utra,|{G}|{R}|{X}"]
+for _i, _more in enumerate((["{P} {A} cash", "{P} {A} payment done", "{A} cash {P}", "{P} {A} gpay"], ["{P} {A} cash", "{P} {A} nakad", "{P} {A} payment ho gaya"], ["{P} {A} રોકડા", "{P} {A} ઓનલાઇન", "{P} {A} પેમેન્ટ થઈ ગયું"])):
+    UNCLEAR["way"][_i].extend(_more)
+for _i, _more in enumerate((["should I buy {G} from {P}?", "need to get {G} from {P}"], ["{from} {G} le lu kya?", "{from} {G} mangwana hai"], ["{from} {G} લઈ લઉં?", "{from} {G} મંગાવવાના છે"])):
+    UNCLEAR["plan"][_i].extend(_more)
 
 
 def held_out(frame):
@@ -430,11 +454,14 @@ class Talk:
                     s["R"] = r.choice(w["rate"]).format(r=self.number(reply["rate"]))
                 if r.random() < .55:
                     reply["paid"] = r.choice(["cash", "bank", "credit"])
-                    s["X"] = r.choice(w[reply["paid"]])
+                    s["X"] = how = r.choice(w[reply["paid"]])
                 if r.random() < .15:
                     reply["gst"] = r.choice([5, 12, 18, 28])
                     s["X"] += " " + r.choice(w["gst"]).format(g=self.number(reply["gst"]))
-            return self.finish(self.put(frame, s), self.day(reply, w)), reply, [self.person], [self.good]
+            tail = ""
+            if reply.get("paid") and r.random() < .4:
+                s["X"], tail = s["X"].replace(how, "", 1), ", " + r.choice(TAILS[(kind, base)][reply["paid"]])
+            return self.finish(self.put(frame, s).strip(" ,") + tail, self.day(reply, w)), reply, [self.person], [self.good]
         if kind in ("received", "paid", "expense"):
             frame = self.frames(kind)
             if not frame:

@@ -297,6 +297,21 @@ class Hinglish(unittest.TestCase):
             for k, v in want.items():
                 self.assertEqual(a[k], v, (said, answer))
 
+    def test_who_paid_when_they_came_and_left(self):
+        for said, way in (("કુમાર ટ્રેડર્સ માલના પૈસા 916 આપી ગયા", "received"), ("ramesh malana paisa 916 aapi gaya", "received"),
+                          ("maheshna manas paisa leva aavyo, 27500 aapya", "paid"), ("મહેશ પૈસા લેવા આવ્યા, 500 આપ્યા", "paid"),
+                          ("sharma kirana bill was pending from our side, gave them 8433", "paid"), ("mohan ka udhaar tha humpe, 900 chuka diya", "paid"),
+                          ("got 500 from mohan", "received"), ("mohan ne udhaar chukaya 900", "received")):
+            self.assertEqual(books._paid_way(said), way, said)
+        side = lambda said: [k for k, rx in books._SIDE_WORDS.items() if rx.search(said)]  # noqa: E731
+        self.assertEqual(side("દિનેશે ફોન કર્યો એટલે 49 પેટી સાબુ મોકલ્યો"), ["sale"])  # they phoned, we sent
+        self.assertEqual(side("આપણે ફોન કર્યો એટલે દિનેશે 49 પેટી સાબુ મોકલ્યો"), ["purchase"])  # we phoned, they sent
+        self.assertEqual(side("aapne fon karyo etle dineshe 49 sabu mokalyo"), ["purchase"])
+
+    def test_cash_he_gave_is_not_goods_he_gave(self):
+        for said in ("pooja ne 20 kilo haldi uthayi, cash de gayi", "રમેશ 5 કિલો ચોખા લઈ ગયા, રોકડા આપી ગયા"):
+            self.assertFalse(books._SIDE_WORDS["purchase"].search(said), said)
+
     def test_quantity_and_price_the_wrong_way_round(self):
         d = dict(action="purchase", party="Ramesh", item="Rice", qty=52, rate=398)
         for (q, r), ok in (((52, 398), False), ((398, 52), True)):

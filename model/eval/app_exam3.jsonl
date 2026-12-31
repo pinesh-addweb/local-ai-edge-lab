@@ -1,0 +1,80 @@
+{"lang": "gu", "said": "રમેશને 5 કિલો ચોખા આપ્યા 60 ના ભાવે, રોકડા મળી ગયા", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60, "paid": "cash"}}
+{"lang": "gu", "said": "સીતાબેન 3 સાબુ લઈ ગયા, પૈસા પછી આપશે", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 3, "paid": "credit"}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સને આજે 20 થેલી સિમેન્ટ વેચી, એક થેલીના 380", "want": {"action": "sale", "party": "Kumar Traders", "item": "Cement", "qty": 20, "rate": 380}}
+{"lang": "gu", "said": "ગુપ્તા સ્ટોરવાળા 10 કિલો ખાંડ ઉધાર લઈ ગયા 44 રૂપિયે કિલો", "want": {"action": "sale", "party": "Gupta Store", "item": "Sugar", "qty": 10, "rate": 44, "paid": "credit"}}
+{"lang": "gu", "said": "આપણી દુકાનેથી રમેશે 2 કિલો ખાંડ લીધી 45 લેખે, ગૂગલ પે કર્યું", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 2, "rate": 45, "paid": "bank"}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સ પાસેથી 50 થેલી સિમેન્ટ ખરીદી 340 ના ભાવે, ચેકથી ચૂકવ્યા", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 50, "rate": 340, "paid": "bank"}}
+{"lang": "gu", "said": "ગઈકાલે ગુપ્તા સ્ટોરમાંથી 100 કિલો ચોખા લાવ્યા, 48 ના કિલો", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 100, "rate": 48}}
+{"lang": "gu", "said": "સાબુનો માલ આવ્યો ગુપ્તા સ્ટોર તરફથી, 72 નંગ, પૈસા આપવાના બાકી છે", "want": {"action": "purchase", "party": "Gupta Store", "item": "Soap", "qty": 72, "paid": "credit"}}
+{"lang": "gu", "said": "રમેશ પાસેથી 25 કિલો ખાંડ લીધી, 40 રૂ કિલો, રોકડા આપ્યા", "want": {"action": "purchase", "party": "Ramesh", "item": "Sugar", "qty": 25, "rate": 40, "paid": "cash"}}
+{"lang": "gu", "said": "સીતાએ જૂના બાકીના 500 આપી દીધા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "gu", "said": "રમેશના 1200 આવી ગયા ખાતામાં", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 1200}}
+{"lang": "gu", "said": "ગુપ્તા સ્ટોર પાસેથી 3000 મળ્યા", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 3000}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સવાળા આજે 2500 રોકડા આપી ગયા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "received", "amount": 2500}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સને 5000 ચૂકવી દીધા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 5000}}
+{"lang": "gu", "said": "ગુપ્તા સ્ટોરનું બિલ ભરવાનું હતું, 1800 આપી દીધા એમને", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 1800}}
+{"lang": "gu", "said": "રમેશને 700 રૂપિયા ઓનલાઈન મોકલ્યા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 700}}
+{"lang": "gu", "said": "સીતાબેનને સાબુ ન ફાવ્યા, 2 નંગ પાછા આપી ગયા", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 2, "back": true}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સને 4 થેલી સિમેન્ટ પાછી મોકલી, જામી ગયેલી આવી હતી", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 4, "back": true}}
+{"lang": "gu", "said": "લાઈટ બિલ ભર્યું 2350", "want": {"action": "expense", "category": "electricity", "amount": 2350}}
+{"lang": "gu", "said": "કાલે ગુપ્તા સ્ટોરમાંથી 30 કિલો ચોખા લેવાના છે", "want": {"action": "unclear"}}
+{"lang": "gu_latin", "said": "ramesh ne 4 kilo khand aapi, 46 ni kilo, rokda aapya ene", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 4, "rate": 46, "paid": "cash"}}
+{"lang": "gu_latin", "said": "gupta store vala 15 kg chokha lai gaya 55 na bhave, paisa baki", "want": {"action": "sale", "party": "Gupta Store", "item": "Rice", "qty": 15, "rate": 55, "paid": "credit"}}
+{"lang": "gu_latin", "said": "sita ne 6 sabu vechya 30 no ek", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 6, "rate": 30}}
+{"lang": "gu_latin", "said": "aaje 12 theli cement kumar traders ne aapi udhar ma, 375 ni theli", "want": {"action": "sale", "party": "Kumar Traders", "item": "Cement", "qty": 12, "rate": 375, "paid": "credit"}}
+{"lang": "gu_latin", "said": "sita aavi ti, 1 kilo chokha lai gai 62 ma, paytm karyu", "want": {"action": "sale", "party": "Sita", "item": "Rice", "qty": 1, "rate": 62, "paid": "bank"}}
+{"lang": "gu_latin", "said": "kumar traders pasethi 200 kg chokha lidha 47 lekhe, cheque aapyo", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Rice", "qty": 200, "rate": 47, "paid": "bank"}}
+{"lang": "gu_latin", "said": "gupta store thi mal aavyo 60 nang sabu, ek na 22", "want": {"action": "purchase", "party": "Gupta Store", "item": "Soap", "qty": 60, "rate": 22}}
+{"lang": "gu_latin", "said": "gai kale ramesh pase thi 30 kilo khand kharidi rokda thi", "want": {"action": "purchase", "party": "Ramesh", "item": "Sugar", "qty": 30, "paid": "cash"}}
+{"lang": "gu_latin", "said": "cement 40 bori mangavi ti kumar traders mathi e aavi gai, 335 ni bori, paisa pachi aapishu", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 40, "rate": 335, "paid": "credit"}}
+{"lang": "gu_latin", "said": "gupta store na 4000 aavi gya", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 4000}}
+{"lang": "gu_latin", "said": "rameshe 850 aapya juna khata na", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 850}}
+{"lang": "gu_latin", "said": "baki na 300 rupiya sita pase thi mali gaya", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 300}}
+{"lang": "gu_latin", "said": "kumar traders e 6500 online nakhya aapna khata ma", "want": {"action": "payment", "party": "Kumar Traders", "direction": "received", "amount": 6500}}
+{"lang": "gu_latin", "said": "ramesh ne 1500 api didha", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 1500}}
+{"lang": "gu_latin", "said": "gupta store ne aapvana baki hata e 2200 aaje chukvi didha", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 2200}}
+{"lang": "gu_latin", "said": "kumar traders ne 10000 no cheque lakhi aapyo", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 10000}}
+{"lang": "gu_latin", "said": "ramesh 3 kilo chokha pacha aapi gayo, jivat nikdi", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 3, "back": true}}
+{"lang": "gu_latin", "said": "gupta store no mal kharab nikdyo, 5 kilo khand ene pachi mokli didhi", "want": {"action": "purchase", "party": "Gupta Store", "item": "Sugar", "qty": 5, "back": true}}
+{"lang": "gu_latin", "said": "cha pani na 120 gaya", "want": {"action": "expense", "category": "tea", "amount": 120}}
+{"lang": "gu_latin", "said": "sita 400 rokda", "want": {"action": "unclear"}}
+{"lang": "hi", "said": "ramesh 5 kilo chawal le gaya 58 ke bhav se, cash diya", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 58, "paid": "cash"}}
+{"lang": "hi", "said": "gupta store ko 24 sabun bheje, 28 ka ek, paisa baad me denge wo", "want": {"action": "sale", "party": "Gupta Store", "item": "Soap", "qty": 24, "rate": 28, "paid": "credit"}}
+{"lang": "hi", "said": "kal kumar traders ko 30 katta cement becha 370 per katta", "want": {"action": "sale", "party": "Kumar Traders", "item": "Cement", "qty": 30, "rate": 370}}
+{"lang": "hi", "said": "sita ko do kilo cheeni di, phonepe se paise aa gaye", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 2, "paid": "bank"}}
+{"lang": "hi", "said": "cheeni 10 kg udhaar di hai gupta store ko, 43 rupay kilo", "want": {"action": "sale", "party": "Gupta Store", "item": "Sugar", "qty": 10, "rate": 43, "paid": "credit"}}
+{"lang": "hi", "said": "gupta store se 50 kg cheeni uthayi 39 rupaye kilo, upi kar diya", "want": {"action": "purchase", "party": "Gupta Store", "item": "Sugar", "qty": 50, "rate": 39, "paid": "bank"}}
+{"lang": "hi", "said": "aaj kumar traders ka maal utra, 100 bori cement, 330 ki bori, payment dena baki hai", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 100, "rate": 330, "paid": "credit"}}
+{"lang": "hi", "said": "ramesh se 40 kilo chawal kharida 45 ke rate se, nagad diya", "want": {"action": "purchase", "party": "Ramesh", "item": "Rice", "qty": 40, "rate": 45, "paid": "cash"}}
+{"lang": "hi", "said": "kumar traders se sabun ke 48 piece mangwaye the wo aa gaye, 19 ka pada ek", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Soap", "qty": 48, "rate": 19}}
+{"lang": "hi", "said": "sita 600 rupaye de gayi", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 600}}
+{"lang": "hi", "said": "kumar traders se 7000 ka cheque mila", "want": {"action": "payment", "party": "Kumar Traders", "direction": "received", "amount": 7000}}
+{"lang": "hi", "said": "gupta store ne purana udhaar chukaya 2750", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 2750}}
+{"lang": "hi", "said": "ramesh ka 450 aa gaya gpay pe", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 450}}
+{"lang": "hi", "said": "gupta store ko 3200 de diye", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 3200}}
+{"lang": "hi", "said": "kumar traders ka udhaar tha humpe, 4500 chuka diya aaj", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 4500}}
+{"lang": "hi", "said": "ramesh ko 900 transfer kiye", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 900}}
+{"lang": "hi", "said": "sita wapas kar gayi 1 kilo cheeni, zyada le li thi", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 1, "back": true}}
+{"lang": "hi", "said": "kumar traders ko 6 katte cement lauta diye, phate hue aaye the", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 6, "back": true}}
+{"lang": "hi", "said": "dukaan ka kiraya bhar diya 8000", "want": {"action": "expense", "category": "rent", "amount": 8000}}
+{"lang": "hi", "said": "ramesh se 20 kilo chawal le lu kya 50 me?", "want": {"action": "unclear"}}
+{"lang": "en", "said": "sold 8 kg rice to ramesh @ 60 cash", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 8, "rate": 60, "paid": "cash"}}
+{"lang": "en", "said": "sita took 4 soaps, will pay later", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "paid": "credit"}}
+{"lang": "en", "said": "gave gupta store 25 kg sugar on credit, 42/kg", "want": {"action": "sale", "party": "Gupta Store", "item": "Sugar", "qty": 25, "rate": 42, "paid": "credit"}}
+{"lang": "en", "said": "15 bags cement sold today, kumar traders, rate 385", "want": {"action": "sale", "party": "Kumar Traders", "item": "Cement", "qty": 15, "rate": 385}}
+{"lang": "en", "said": "ramesh came n bought 2 soap, 35 each, paid by gpay", "want": {"action": "sale", "party": "Ramesh", "item": "Soap", "qty": 2, "rate": 35, "paid": "bank"}}
+{"lang": "en", "said": "bought 80 kg rice from gupta store at 46 per kg, cash paid", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 80, "rate": 46, "paid": "cash"}}
+{"lang": "en", "said": "stock came from kumar traders - 60 bags cement, 345 a bag, we have to pay later", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 60, "rate": 345, "paid": "credit"}}
+{"lang": "en", "said": "got 100 soap from gupta store yesterday, 18 rs pc", "want": {"action": "purchase", "party": "Gupta Store", "item": "Soap", "qty": 100, "rate": 18}}
+{"lang": "en", "said": "purchase sugar 50kg kumar traders 38/kg neft done", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Sugar", "qty": 50, "rate": 38, "paid": "bank"}}
+{"lang": "en", "said": "recd 2000 from kumar traders", "want": {"action": "payment", "party": "Kumar Traders", "direction": "received", "amount": 2000}}
+{"lang": "en", "said": "sita came and cleared old balance, 750", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 750}}
+{"lang": "en", "said": "gupta store sent us 5500 by upi", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 5500}}
+{"lang": "en", "said": "ramesh gave 300 for old dues", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 300}}
+{"lang": "en", "said": "paid gupta store 4200", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 4200}}
+{"lang": "en", "said": "kumar traders bill was pending from our side, gave them 9500", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 9500}}
+{"lang": "en", "said": "1100 transferred to ramesh", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 1100}}
+{"lang": "en", "said": "sita brought back 3 soap, wrong one", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 3, "back": true}}
+{"lang": "en", "said": "sent back 10 kg rice to gupta store, bad quality", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 10, "back": true}}
+{"lang": "en", "said": "tempo charges 450 paid", "want": {"action": "expense", "category": "transport", "amount": 450}}
+{"lang": "en", "said": "ramesh 500 payment done", "want": {"action": "unclear"}}

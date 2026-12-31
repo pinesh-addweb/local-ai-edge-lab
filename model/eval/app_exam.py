@@ -51,7 +51,7 @@ def by_hand(name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", required=True)
-    ap.add_argument("--set", choices=("held", "hand", "hand2"), default="held")
+    ap.add_argument("--set", choices=("held", "hand", "hand2", "hand3"), default="held")
     ap.add_argument("--seed", type=int, default=2)
     ap.add_argument("--n", type=int, default=20, help="held-out sentences per language")
     ap.add_argument("--out", default="", help="write every answer here (jsonl), one by one")
@@ -59,7 +59,7 @@ def main():
     a = ap.parse_args()
     os.environ["ACCOUNTS_DIR"] = tempfile.mkdtemp()
     import books, llm
-    rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
+    rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl", "hand3": "app_exam3.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
     count, secs, log = collections.Counter(), [], []
     if a.resume and a.out and os.path.exists(a.out):
         with open(a.out, encoding="utf8") as f:

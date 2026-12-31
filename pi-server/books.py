@@ -1791,6 +1791,8 @@ def _gujarati(text, items, parties, roles):
 
 
 # "did not sell", "returned 2 bags", "10% discount": not an ordinary entry, so the rules keep their hands off
+_TO_PAY = re.compile(r"(?i)\b(?:payment|paisa|paise|paisay)\s+(?:dena|dene)\s+(?:hai\s+)?ba+ki\b")  # credit, not "do not"
+_RETURNS = re.compile(r"(?i)\b(?:return(?:ed|s)?|wapas|lauta\w*)\b")
 _NOT_AN_ENTRY = re.compile(r"\b(?:not|don'?t|didn'?t|never|nahi|nahin|mat|return(?:ed|s)?|wapas|lauta\w*|discount|advance|free|lena|dena)\b|%\s*off")
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
@@ -2804,10 +2806,12 @@ def understand(said, user, call=None, model=None):
         return None, "New goods come in with a purchase: \"bought 5 bags rice from Kumar at 1000\". To correct a count: \"change rice stock to 25\"."
     if re.search(r"(?i)\bopening\b.*\d", said) and any(re.search(r"(?i)\b" + re.escape(p) + r"\b", said) for p in parties):
         return None, "Is that money to get or to pay? Type it like: \"opening balance of Ramesh 5000 to get\" (or \"to pay\")."
-    if re.search(r"(?i)\b(?:returned|return|wapas)\b", said) and re.search(r"\d", said):
+    ours = call is not None and str(model or "").startswith("edge-lab")  # our own model was trained on goods that come back
+    if not ours and re.search(r"(?i)\b(?:returned|return|wapas)\b", said) and re.search(r"\d", said):
         return None, "For goods that come back, name the person, the item and the quantity: \"Ramesh returned 1 bag rice\", or " \
                      "\"return 2 bags rice to Kumar\"."
-    if _NOT_AN_ENTRY.search(said.lower()) and re.search(r"\d", said):
+    plain = _TO_PAY.sub(" ", _RETURNS.sub(" ", said) if ours else said).lower()
+    if _NOT_AN_ENTRY.search(plain) and re.search(r"\d", said):
         return None, "I can't enter discounts, advances or things that did not happen from a sentence. For a discount, type the lower rate. " \
                      "For an advance, type \"received 2000 from Ramesh\"."
     if call is None or not str(model or "").startswith("edge-lab"):  # not our own trained model (model/)
@@ -2817,10 +2821,10 @@ def understand(said, user, call=None, model=None):
 
 # words that settle who sold to whom; the first trained model read the goods right and this wrong
 _SIDE_WORDS = {
-    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|fr?o?m our shop|picked(?: up)?|fon karyo etle|vechan ?:|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
-                       r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા|ફોન કર્યો એટલે|વેચાણ ?:"),
-    "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|charged us|mangavel[aiou]|nakhi gay[ao]|daal gay[ae]|supplied us|bill aaya|bil aavyu|bill received|de gay[aie]|aapi gay[ao]|"
-                           r"lavya|le aaye|laye)\b|આપણને|મંગાવેલ|નાખી ગ|બિલ આવ્યું|બિલ મળ્યું|લાવ્યા|આપી ગયા")}
+    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|fr?o?m our shop|vechan ?:|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
+                       r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા|વેચાણ ?:|^(?!.*\bfrom (?!us\b|our\b)).*\bpicked\b|^(?!.*\b(?:aa?pa?ne|aa?pe?n|ame|me) fon).*\bfon karyo etle|^(?!.*(?:આપણે|અમે|મેં) ફોન).*ફોન કર્યો એટલે"),
+    "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|charged us|mangavel[aiou]|(?:aa?pa?ne|ame|me) fon karyo|nakhi gay[ao]|daal gay[ae]|supplied us|bill aaya|bil aavyu|bill received|(?<!cash )(?<!paise )(?<!paisa )(?<!nakad )(?<!nagad )(?<!rokda )(?:de gay[aie]|aapi gay[ao])|"
+                           r"lavya|le aaye|laye)\b|આપણને|(?:આપણે|અમે|મેં) ફોન કર્યો|મંગાવેલ|નાખી ગ|બિલ આવ્યું|બિલ મળ્યું|(?<![\u0a80-\u0aff])લાવ્યા|(?<!રોકડા )(?<!પૈસા )આપી ગયા")}
 
 
 _CAME_BACK = re.compile(r"(?i)\b(?:returned|(?:gave|brought|sent|took|came) back|wapas|wapis|vapas|lauta[a-z]*|pacc?h?h?[au]|pac?h?hi (?:aapi?|apy|muk|mokl|kar)[a-z]*|parat)\b|પાછ[ાીુો]|પરત")
@@ -2837,22 +2841,28 @@ _CAME_HERE = re.compile(  # to our shop, or out of theirs: bought
 _BACK_FROM = re.compile(r"(?i)\b(?:tarafa?th?i|pase ?thi|ki taraf se|aavine)\b.*\b(?:pacc?h?ha|wapas)\b|(?:તરફથી|પાસેથી|આવીને).*પાછ|\bcame back from\b")  # they sent it back to us: a sale that came back
 
 
-_BACK_TO = re.compile(r"(?i)\b(?:aapne|aapane|humne)\b.*\b(?:pacc?h?ha|wapas)\b.*\b(?:aap|di[dy]|kar|kiy|mokl|mokal|bhej)|આપણે(?! ત્યાં).*ને.*પાછ")  # we sent it back
+_BACK_TO = re.compile(r"(?i)\b(?:aapne|aapane|humne)\b.*\b(?:pacc?h?ha|wapas)\b.*\b(?:aap|di[dy]|kar|kiy|mokl|mokal|bhej)|આપણે(?! ત્યાં).*ને.*પાછ|"
+                      r"^(?!.*\bh[ua]m ?ko\b).*(?<!shaam )(?<!tarikh )\bko\b.*\b(?:lauta|wapas)")  # we sent it back
 _PRICE = re.compile(r"(?:\b(?:price|rate|bhav|at)|@|ભાવ)\s*(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)")
 
 
 def _paid_way(said):
     """Who paid, by the small words of the sentence: "received", "paid", or None when they do not settle it."""
     low = said.lower()
+    if re.search(r"\bpaisa le[vw]a aavy|\baapni pase ?thi\b.*\b(?:lai gay|lidh)|પૈસા લેવા આવ|ઉઘરાણીએ આવ|આપણી પાસેથી.*(?:લઈ ગ|લીધ)|"
+                 r"\bfrom our side\b.*\b(?:gave|paid|sent|cleared)\b|\bwe owed\b|\b(?:baaki|baki|udhaar|udhar) (?:tha|the|hai) hum ?(?:pe|par)\b|\bhum ?(?:pe|par) (?:baaki|baki|udhaar|udhar)\b|\budhaar tha humpe\b", low):
+        return "paid"  # they came for their money, or we owed it
+    if re.search(r"\b(?:aapi|bhari|chukavi) gay[aou]\b|(?:આપી|ભરી|ચૂકવી) ગય", low):
+        return "received"  # gave it and left: only they can leave our shop
     if gujarati.SCRIPT.search(said):
         if gujarati._TO_US.search(said):
             return "received"  # મીનાબેને આપણને: "ને" is no "to" there
         us = re.search(r"મને(?=[\s,.]|$)", said) or re.search(r"પાસેથી", said)
-        them = [w for w in re.findall(r"[^\s,.:!?]+ને(?=[\s,.]|$)", said) if w not in ("આપણને", "અમને", "મને", "અને") and not re.search(r"(?:ઈ|ી|વી)ને$", w)]
+        them = [w for w in re.findall(r"[^\s,.:!?]+ને(?=[\s,.]|$)", said) if w not in ("આપણને", "અમને", "મને", "અને", "દુકાને") and not re.search(r"(?:ઈ|ી|વી)ને$|બેને$|^(?:મોહ|ચેત|ઇમરા|ઈમરા|પવ|સુમ|રોશ|અર્જુ|જીવ|કિશ|મદ|રંજ|સજ્જ|નૂત|કિર)ને$", w)]  # મોહને: by Mohan, not "to Moh"
     elif gujarati.is_it(said):
         us, them = re.search(r"\b(?:aapa?n(?:an|n)e|amne|mane|pase ?thi)\b", low), None  # "ne" is "to" here and "by" in Hindi: not used
     else:
-        low = re.sub(r"\d+\s*(?:st|nd|rd|th)?\s*[a-z]+ ko\b", " ", low)  # "4 tarikh ko" is a day, not a person
+        low = re.sub(r"\d+\s*(?:st|nd|rd|th)?\s*[a-z]+ ko\b|\b(?:shaam|sham|subah|raat|dopahar) ko\b", " ", low)  # "4 tarikh ko" is a day, not a person
         low = low if re.search(r"\b(?:diy[ae]|di|bhej[ae]|bhijwaye|chuk[a-z]*|bhar[ae]?|daale|jama|lauta[a-z]*|mile?|mil gay[ae]|aaye|gay[aei]|saaf|pahunch[a-z]*)\b", low) else re.sub(r"\bne\b", " ", low)
         us = re.search(r"\bne\b|\b(?:humko|hame|hamein|mujhe|received|collected)\b|\bfrom\b(?! (?:us|me|the bank|bank|cash)\b)", low)
         them = re.search(r"\bko\b|\bhumne\b|\b(?:came|asking) for (?:the |his |her |their )?(?:payment|money)\b|\bmaal ke\b.*\ble gay|\bpaid to\b", low)
@@ -2921,6 +2931,11 @@ def _by_model(said, perms, items, parties, call, model):
             return None, f"Which item is it? Please type its name as it is in your items."
         low = said.lower()
         cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) or _CAME_HERE.search(said) else set())
+        if d["party"] and not d.get("back") and not re.search(r"(?i)\baa?pa?n[aeiou]", said):  # "kumar traders pasethi 200 kg … lidha": out of their shop
+            words = "|".join(re.escape(x) for x in {str(d["party"]).lower(), low.split(" ")[0]} if len(x) > 2)
+            if re.search(r"(?:" + words + r")\s*(?:se|thi|mathi|pase ?thi|tarafa?thi|પાસેથી|તરફથી|માંથી|થી)(?=[\s,.]|$)", low) and \
+                    not re.search(r"\bhumse\b|\bhamse\b", low):
+                cue |= {"purchase"}
         cue = set() if told else cue
         if len(cue) == 1 and d["action"] not in cue and not d.get("back"):  # "humse kharida" is a sale whatever the model made of it
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
