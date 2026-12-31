@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""The exam that counts: sentences go through the app itself (rules + model + safety checks), in an empty test shop.
+
+    python3 model/eval/app_exam.py --model edge-lab-0.6b-lean                  # held-out wordings the rules cannot read
+    python3 model/eval/app_exam.py --model edge-lab-0.6b-lean --set hand       # app_exam.jsonl: written by hand
+    python3 model/eval/app_exam.py --model edge-lab-0.6b-lean --seed 7         # other sentences: use a new seed after each fix
+
+right = every field said is the same (item and rate too); asked = nothing would be saved; WRONG = a wrong entry on the card.
+Look at the mistakes of one seed, fix, then score on ANOTHER seed: the same sentences again only show that they were fixed.
+Never touches the real books: every sentence gets its own temporary folder. Dates are not scored.
+"""
+import argparse, collections, json, os, random, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path[:0] = [os.path.join(ROOT, "pi-server"), os.path.join(ROOT, "model", "data"), os.path.join(ROOT, "model")]
+OWNER = {"name": "owner", "admin": True}
+FIELDS = ("action", "party", "item", "name", "qty", "rate", "amount", "direction", "back", "category", "src", "dst", "kind", "stock", "id", "table")
+
+
+def same(want, got):
+    """The fields that differ, of those the right answer has (and "back", which may not appear by itself)."""
+    def norm(v):
+        if isinstance(v, bool) or v is None:
+            return bool(v)
+        if isinstance(v, (int, float)):
+            return round(float(v), 2)
+        return str(v).strip().lower()
+    return [k for k in FIELDS if (k in want or k == "back") and norm(want.get(k)) != norm(got.get(k))]
+
+
+def held_out(seed, per_lang):
+    import books, talk
+    by, seen = collections.defaultdict(list), set()
+    rows = talk.generate(random.Random(seed), 1200, True)
+    random.Random(seed).shuffle(rows)
+    for said, want, items, parties, _, meta in rows:
+        if said not in seen and len(by[meta["lang"]]) < per_lang and not books.quick(said, items, parties):
+            seen.add(said)
+            by[meta["lang"]].append((meta["lang"], said, want, items, parties))
+    return [x for lang in sorted(by) for x in by[lang]]
+
+
+def by_hand(name):
+    with open(os.path.join(HERE, name), encoding="utf8") as f:
+        rows = [json.loads(line) for line in f if line.strip()]
+    shop = (["Rice", "Sugar", "Cement", "Soap"], ["Ramesh", "Sita", "Kumar Traders", "Gupta Store"])
+    return [(r["lang"], r["said"], r["want"]) + shop for r in rows]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--set", choices=("held", "hand", "hand2"), default="held")
+    ap.add_argument("--seed", type=int, default=2)
+    ap.add_argument("--n", type=int, default=20, help="held-out sentences per language")
+    ap.add_argument("--out", default="", help="write every answer here (jsonl)")
+    a = ap.parse_args()
+    os.environ["ACCOUNTS_DIR"] = tempfile.mkdtemp()
+    import books, llm
+    rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
+    count, secs, log = collections.Counter(), [], []
+    for lang, said, want, items, parties in rows:
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["ACCOUNTS_DIR"] = tmp
+            for n in items:
+                books.do({"action": "add_item", "name": n, "unit": "bag", "stock": 100, "sell_price": 10, "buy_price": 5}, OWNER)
+            for n in parties:
+                books.do({"action": "add_party", "name": n, "kind": "both"}, OWNER)
+            used, answers = [], []
+
+            def call(*x, **k):
+                used.append(1)
+                answers.append(llm.json_call(*x, **k))
+                return answers[-1]
+            t0 = time.time()
+            got, question = books.understand(said, OWNER, call=call, model=a.model)
+            took = time.time() - t0
+        if used and question and answers[-1] is None:
+            sys.exit("\nThe model gave no answer: is Ollama running, with %s in it?" % a.model)
+        if used:
+            secs.append(took)
+        ask, diff = want.get("action") == "unclear", []
+        if not got:
+            how = "asked, right to ask" if ask else "asked"
+        else:
+            diff = same(want, got)
+            how = "WRONG" if diff else "right"
+        count[lang, how] += 1
+        count["all", how] += 1
+        log.append({"lang": lang, "said": said, "how": how, "differs": diff, "want": want, "got": got, "question": question,
+                    "model": bool(used), "seconds": round(took, 1)})
+        print("\r  %d/%d" % (len(log), len(rows)), end="", file=sys.stderr, flush=True)
+    print("\n%s, %s: %d sentences, %d read by the model" % (a.model, a.set if a.set != "held" else "held seed %d" % a.seed, len(rows), len(secs)))
+    hows = ("right", "asked", "asked, right to ask", "WRONG")
+    print("%-10s" % "" + "".join("%21s" % h for h in hows))
+    for lang in ["all"] + sorted({r[0] for r in rows}):
+        print("%-10s" % lang + "".join("%21d" % count[lang, h] for h in hows))
+    if secs:
+        secs.sort()
+        print("model seconds: median %.1f, slowest %.1f" % (secs[len(secs) // 2], secs[-1]))
+    for r in log:
+        if r["how"] == "WRONG":
+            print("  WRONG %s | %s | %s" % (r["lang"], r["said"], ", ".join("%s: %r, not %r" % (k, r["got"].get(k), r["want"].get(k)) for k in r["differs"])))
+    if a.out:
+        with open(a.out, "w", encoding="utf8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in log)
+
+
+if __name__ == "__main__":
+    main()

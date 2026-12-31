@@ -15,7 +15,7 @@ _WORDS = {
     "SOLD": "વેચ્યા વેચ્યું વેચ્યો વેચી | vechya vechyu vechyo vechi vechyaa sold",
     "BOUGHT": "ખરીદ્યા ખરીદ્યું ખરીદ્યો | kharidya kharidyu kharidyo bought",
     "TOOK": "લીધા લીધું લીધો લીધી લઈ_ગયા લઈ_ગયો લઈ_ગઈ લઇ_ગયા | lidha lidhu lidho lidhi lai_gaya lai_gayo lai_gai",
-    "GAVE": "આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા આપી_દીધો દીધો ચૂકવી_દીધા | "
+    "GAVE": "મોકલાવ્યા મોકલાવ્યું મોકલાવી મોકલાવ્યો આપ્યા આપ્યું આપ્યો આપી દીધા દીધું દીધી ચૂકવ્યા ચૂકવ્યું ચૂકવ્યો ચૂકવી મોકલ્યા મોકલ્યું મોકલ્યો મોકલી આપી_દીધા આપી_દીધો દીધો ચૂકવી_દીધા | moklavya moklavyu moklavi moklavyo "
             "aapya aapyu aapyo aapi apya apyu apyo didha didhu didhi chukavya chukavyu chukavyo chukavi chukvya mokalya mokalyu mokali aapi_didha api_didha aapi_didho didho",
     "CAME": "મળ્યા મળ્યું મળ્યો મળી આવ્યા આવ્યું આવ્યો આવી આવી_ગયા મળી_ગયા | malya malyu malyo mali aavya aavyu aavyo aavi avya avyu avyo aavi_gaya mali_gaya",
     "FILLED": "ભર્યા ભર્યું ભર્યો ભરી ભરી_દીધું ભરાવ્યું ભરાવ્યા | bharavyu bharavya bharya bharyu bharyo bhari bhari_didhu",
@@ -34,10 +34,10 @@ _WORDS = {
     "OF": "નો ની નું ના નાં | no ni nu na", "IN": "માં | ma maa", "OUTOF": "માંથી | mathi maathi ma_thi", "AND": "અને તથા + & | ane tatha and",
     "RATE": "ભાવે ભાવ ભાવથી લેખે દરે દર કિંમત રેટ એકના @ | ekna bhave bhav bhaave bhaav lekhe dare kimat rate price at",
     "TOTAL": "કુલ ટોટલ બધા_મળીને | kul total", "CASH": "રોકડા રોકડ રોકડેથી રોકડું રોકડી કેશ | rokda rokad roka cash",
-    "CREDIT": "ઉધાર ઉધારે ઉધારી બાકી પૈસા_પછી પૈસા_બાકી | paisa_pachhi paisa_pachi paisa_baki udhar udhaar udhare udhari baki baaki credit",
+    "CREDIT": "પૈસા_પછી_આપશે પૈસા_પછી_આપીશ પછી_આપશે પૈસા_બાકી_છે ઉધાર ઉધારે ઉધારી બાકી પૈસા_પછી પૈસા_બાકી | paisa_pachhi_aapshe paisa_pachi_aapshe pachhi_aapshe pachi_aapshe paisa_baki_che paisa_pachhi paisa_pachi paisa_baki udhar udhaar udhare udhari baki baaki credit",
     "BANK": "બેંક બેન્ક ઓનલાઇન ઓનલાઈન યુપીઆઈ યુ.પી.આઈ ચેક ચેકથી ગૂગલપે ગૂગલ_પે ફોનપે ફોન_પે પેટીએમ એટીએમ | bank online upi cheque gpay phonepe paytm atm",
-    "FILL": "મેં અમે છે છું મને અમને આપણે રૂપિયા રૂપિયાના રૂ રૂ. રોકાણ ભાઈ બેન સાથે જરા મહેરબાની_કરીને પ્લીઝ મારો મારી મારું મારા અમારો અમારી અમારું અમારા આપણો આપણી આપણું "
-            "પૈસા દરેક બરાબર હોં આપણી_પાસેથી આપણી_પાસે_થી | aapni_pasethi aapni_pase_thi barabar aapni aapne aapnu me ame chhe che chhu amne apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
+    "FILL": "બગડેલા_હતા બગડેલું_હતું બગડેલી_હતી ખરાબ_હતા ખરાબ_હતું ખરાબ_હતી જૂના મેં અમે છે છું મને અમને આપણે રૂપિયા રૂપિયાના રૂ રૂ. રોકાણ ભાઈ બેન સાથે જરા મહેરબાની_કરીને પ્લીઝ મારો મારી મારું મારા અમારો અમારી અમારું અમારા આપણો આપણી આપણું "
+            "પૈસા દરેક બરાબર હોં આપણી_પાસેથી આપણી_પાસે_થી | bagdela_hata bagadela_hata kharab_hata kharab_hatu kharab_hati juna aapni_pasethi aapni_pase_thi barabar aapni aapne aapnu me ame chhe che chhu amne apne rupiya rupiyana rs mara maro mari maru amaro amari amaru please paisa darek sathe bhai ben",
     "TODAY": "આજે આજ આજનું આજનો આજની આજના આજે_સવારે આજે_સાંજે | aaje_savare aaje_sanje aaje aaj aajnu aajno aajni aajna today", "PCT": "% ટકા | taka",
     "GST": "gst જીએસટી જી.એસ.ટી | gst",
     # lists, changes
@@ -84,12 +84,16 @@ _SPEND = {"rent": "ભાડું ભાડા ભાડુ દુકાન_ભ
           "phone": "ફોન ફોન_બિલ ફોનનું_બિલ મોબાઇલ_બિલ મોબાઇલ મોબાઈલ | phone phone_bill mobile mobile_bill", "water": "પાણી પાણીનું_બિલ | pani paani", "cleaning": "સફાઈ | safai",
           "packing": "પેકિંગ | packing"}
 # goods: what the shop may have written in English → how it is said
-_GOODS = {"rice|chawal|chokha": "ચોખા રાઇસ રાઈસ | chokha chawal", "sugar|khand|cheeni": "ખાંડ સુગર | khand", "tea|chai|cha": "ચા ચાની ચાય_પત્તી ચા_પત્તી | cha chaa",
-          "soap|sabu": "સાબુ સોપ | sabu", "biscuits|biscuit": "બિસ્કિટ બિસ્કીટ બિસ્કુટ | biscuit biskit", "wheat flour|atta|flour": "ઘઉંનો_લોટ ઘઉંનાં_લોટ લોટ આટો | ghau_no_lot ghauno_lot lot",
-          "wheat|ghau": "ઘઉં | ghau ghaun", "cooking oil|oil|tel": "તેલ ખાદ્ય_તેલ ખાવાનું_તેલ રસોઈનું_તેલ | tel khavanu_tel", "toor dal|tuver dal|dal": "તુવેર_દાળ તુવેરદાળ તુવેરની_દાળ દાળ | tuver_dal tuverdal",
-          "salt|mithu|namak": "મીઠું | mithu", "milk|dudh": "દૂધ | dudh", "ghee|ghi": "ઘી | ghee", "jaggery|gol|gud": "ગોળ | gol", "potato|potatoes|bataka": "બટાકા બટેટા | bataka bateta",
-          "onion|onions|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks": "નોટબુક | notebook",
-          "pen|pens": "પેન | pen"}
+_GOODS = {"rice|chawal|chokha": "ચોખા રાઇસ રાઈસ | chokha chawal", "sugar|khand|cheeni": "ખાંડ સુગર | khand", "tea|chai patti|chai|cha": "ચા ચાની ચાય_પત્તી ચા_પત્તી | cha chaa",
+          "soap|sabun|sabu": "સાબુ સોપ | sabu", "biscuits|biscuit": "બિસ્કિટ બિસ્કીટ બિસ્કુટ | biscuit biskit", "wheat flour|atta|flour": "ઘઉંનો_લોટ ઘઉંનાં_લોટ લોટ આટો | ghau_no_lot ghauno_lot lot",
+          "wheat|gehu|gehun|ghau": "ઘઉં | ghau ghaun", "cooking oil|oil|tel": "તેલ ખાદ્ય_તેલ ખાવાનું_તેલ રસોઈનું_તેલ | tel khavanu_tel", "toor dal|tuver dal|dal": "તુવેર_દાળ તુવેરદાળ તુવેરની_દાળ દાળ | tuver_dal tuverdal",
+          "salt|namak|mithu": "મીઠું | mithu", "milk|doodh|dudh": "દૂધ | dudh", "ghee|ghi": "ઘી | ghee", "jaggery|gol|gud": "ગોળ | gol", "potato|potatoes|aloo|bataka": "બટાકા બટેટા | bataka bateta",
+          "onion|onions|pyaz|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|moongfali tel|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks": "નોટબુક | notebook",
+          "pen|pens": "પેન | pen",
+          "cement": "સિમેન્ટ | siment", "paint|rang": "પેઇન્ટ પેઈન્ટ | peint", "wire|wires": "વાયર | vayar", "led bulb|led bulbs|bulb": "એલઇડી_બલ્બ એલઈડી_બલ્બ બલ્બ | elaidi_balb balb",
+          "moong|mung": "મગ | mag", "chilli powder|mirchi powder|lal mirch": "મરચું_પાવડર મરચું લાલ_મરચું | marchu_pavadar marchu", "turmeric|haldi": "હળદર | haldar haladar",
+          "cumin|jeera": "જીરું જીરુ | jiru", "cotton cloth|cloth|kapda": "કાપડ | kapad", "candle|candles|mombatti": "મીણબત્તી | minbatti minabatti", "broom|brooms|jhadu": "સાવરણી ઝાડુ | savarni savarani zadu"}
+_GOODS["gram flour|besan"] += " chanano_lot chana_no_lot"
 _NUMBERS = dict(zip("શૂન્ય એક બે ત્રણ ચાર પાંચ છ સાત આઠ નવ દસ અગિયાર બાર તેર ચૌદ પંદર સોળ સત્તર અઢાર ઓગણીસ વીસ".split(), range(21)))
 _NUMBERS.update(zip("ek be tran char panch chha sat aath nav das agiyar bar ter chaud pandar sol sattar adhar ognis vis".split(), range(1, 21)))
 _NUMBERS.update({"પચીસ": 25, "પચ્ચીસ": 25, "ત્રીસ": 30, "ચાલીસ": 40, "પચાસ": 50, "સાઠ": 60, "સિત્તેર": 70, "એંસી": 80, "નેવું": 90, "દોઢ": 1.5, "અઢી": 2.5,
@@ -104,7 +108,7 @@ _ENGLISH_DAYS = {"monday": "સોમવારે સોમવાર સોમ�
 _ROLE_WORDS = {"accountant": "એકાઉન્ટન્ટ હિસાબનીશ", "sales staff": "સેલ્સ_સ્ટાફ સેલ્સસ્ટાફ સેલ્સમેન", "store keeper": "સ્ટોર_કીપર સ્ટોરકીપર", "cashier": "કેશિયર"}
 # only words that Hindi and English do not have: one of these says that English letters are Gujarati
 _ONLY_GUJARATI = re.compile(
-    r"\b(?:vechy[auo]+|vechi|vechan|kharidy[auo]|aapy[auo]|apy[auo]|aapi didha|didh[aui]|lidh[auoi]|maly[auo]|\d\s+(?:rupiya\s+|rs\s+)?a?avy[auo]|jama kary[auo]|bhary[auo]|chukav\w+|chukvya|mokaly[auo]|"
+    r"\b(?:moklavy[aou]|moklavi|lekhe|aapshe|aapisho?|chukvi|patavy[aou]|upady[aou]|bharavy[aou]|utary[aou]|tyathi|tyanthi|vechy[auo]+|vechi|vechan|kharidy[auo]|aapy[auo]|apy[auo]|aapi didha|didh[aui]|lidh[auoi]|maly[auo]|\d\s+(?:rupiya\s+|rs\s+)?a?avy[auo]|jama kary[auo]|bhary[auo]|chukav\w+|chukvya|mokaly[auo]|"
     r"pase ?thi|paase thi|taraf ?thi|nafo|chhe|chhell[auio]|chell[auio]|gai ?kale?|ketl[auio]|chokha ?n[oaiu]|upady[ao]|umero|badlo|batavo|kadhi nakho|"
     r"aapvan[aui]|apvan[aui]|levana|lai gay[auoi]|aapi|bharavy[auo]|n[aiou] \d[\d,]* aavy[auo]|mahin[ao] ?n[oaiu]|aa mahin[aeo]|aajn[oaiu]|sarvaiyu|rojmel|ugharani|athvadiy[aeu]|kone paisa|tarike|kharchya|nathi|madad karo)\b", re.I)
 
@@ -835,6 +839,23 @@ def names_in(text, names):
             more |= {found[1]} if found else set()
     sums = [float(a.replace(",", "")) * _SCALE[norm(w)] for a, w in zip(words, words[1:]) if re.fullmatch(r"\d[\d,]*(?:\.\d+)?", a) and norm(w) in _SCALE]
     return " ".join([text.translate(_DIGITS)] + sorted(more) + ["%d" % x for x in sums])
+
+
+_GOODS_SAID = []  # (pattern, which goods), the longest names first: "wheat flour" before "wheat"
+
+
+def goods_in(text):
+    """Which common goods a sentence names, in any of the languages → a set of keys of _GOODS. For names, not for grammar: whole words only."""
+    if not _GOODS_SAID:
+        rows = [(w.replace("_", " "), k) for k, said in _GOODS.items() for w in k.split("|") + said.replace("|", " ").split()]
+        _GOODS_SAID.extend((re.compile(r"(?<![\w\u0a80-\u0aff])" + re.escape(w.lower()) + r"(?:s|es|ni|na|nu|no)?(?![\w\u0a80-\u0aff])"), k)
+                           for w, k in sorted(rows, key=lambda r: -len(r[0])))
+    found, low = set(), re.sub(r"(\d)([^\d\s.,])", r"\1 \2", text.lower())
+    for rx, k in _GOODS_SAID:
+        low, n = rx.subn(" ", low)
+        if n:
+            found.add(k)
+    return found
 
 
 def about_books(text, items, parties):

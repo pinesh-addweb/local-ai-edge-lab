@@ -1,0 +1,40 @@
+{"lang": "en", "said": "Ramesh came by and picked up 4 bags of rice, 1150 each", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 4, "rate": 1150}}
+{"lang": "en", "said": "sent 12 soap over to Gupta Store, charging 30 apiece", "want": {"action": "sale", "party": "Gupta Store", "item": "Soap", "qty": 12, "rate": 30}}
+{"lang": "en", "said": "Sita is having 3 bags sugar @ 900, will settle later", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 3, "rate": 900}}
+{"lang": "en", "said": "truck from Kumar Traders unloaded 40 bags cement, 380 a bag", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 40, "rate": 380}}
+{"lang": "en", "said": "we picked 15 bags rice up from Kumar Traders, 990 per bag", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Rice", "qty": 15, "rate": 990}}
+{"lang": "en", "said": "Gupta Store gave us our 25 bags sugar at 870", "want": {"action": "purchase", "party": "Gupta Store", "item": "Sugar", "qty": 25, "rate": 870}}
+{"lang": "en", "said": "Sita cleared 1500 of her dues", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 1500}}
+{"lang": "en", "said": "settled 7000 with Kumar Traders", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 7000}}
+{"lang": "en", "said": "electricity bill came to 2300, paid it", "want": {"action": "expense", "category": "electricity", "amount": 2300}}
+{"lang": "en", "said": "Ramesh brought back 2 bags rice, they were wet", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 2, "back": true}}
+{"lang": "en", "said": "some rice went to Ramesh", "want": {"action": "unclear"}}
+{"lang": "en", "said": "Ramesh wants 5 bags rice", "want": {"action": "unclear"}}
+{"lang": "hi", "said": "ramesh aaya tha, 4 bori rice le gaya 1150 ke bhav se", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 4, "rate": 1150}}
+{"lang": "hi", "said": "gupta store wale 12 soap utha ke le gaye 30 wala", "want": {"action": "sale", "party": "Gupta Store", "item": "Soap", "qty": 12, "rate": 30}}
+{"lang": "hi", "said": "sita ko sugar 3 bori bhej di 900 ke hisaab se paisa baad me", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 3, "rate": 900}}
+{"lang": "hi", "said": "kumar traders ki gaadi aayi 40 bori cement utra 380 ka", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 40, "rate": 380}}
+{"lang": "hi", "said": "kumar traders ke yahan se 15 bori rice uthaya 990 me", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Rice", "qty": 15, "rate": 990}}
+{"lang": "hi", "said": "gupta store ne sugar bheji 25 bori 870 ke rate pe", "want": {"action": "purchase", "party": "Gupta Store", "item": "Sugar", "qty": 25, "rate": 870}}
+{"lang": "hi", "said": "sita ne apna purana 1500 chuka diya", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 1500}}
+{"lang": "hi", "said": "kumar traders ka 7000 chukta kar diya", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 7000}}
+{"lang": "hi", "said": "bijli wale ko 2300 bhar diye", "want": {"action": "expense", "category": "electricity", "amount": 2300}}
+{"lang": "hi", "said": "ramesh 2 bori rice wapas de gaya kharab tha", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 2, "back": true}}
+{"lang": "hi", "said": "ramesh ko thoda rice diya", "want": {"action": "unclear"}}
+{"lang": "hi", "said": "ramesh ko 5 bori rice chahiye", "want": {"action": "unclear"}}
+{"lang": "gu", "said": "રમેશ આવ્યો હતો, 4 બોરી ચોખા લઈ ગયો 1150 ના ભાવે", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 4, "rate": 1150}}
+{"lang": "gu", "said": "સીતાને 3 બોરી ખાંડ મોકલાવી 900 લેખે, પૈસા પછી આપશે", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 3, "rate": 900}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સની ગાડી આવી, 40 બોરી સિમેન્ટ ઉતાર્યો 380 ના ભાવે", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 40, "rate": 380}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સને ત્યાંથી 15 બોરી ચોખા ઉપાડ્યા 990 લેખે", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Rice", "qty": 15, "rate": 990}}
+{"lang": "gu", "said": "સીતાએ જૂના 1500 ચૂકવી દીધા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 1500}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સના 7000 ચૂકતે કર્યા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 7000}}
+{"lang": "gu", "said": "લાઈટ બિલના 2300 ભર્યા", "want": {"action": "expense", "category": "electricity", "amount": 2300}}
+{"lang": "gu", "said": "રમેશ 2 બોરી ચોખા પાછા આપી ગયો, બગડેલા હતા", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 2, "back": true}}
+{"lang": "gu", "said": "રમેશને 5 બોરી ચોખા જોઈએ છે", "want": {"action": "unclear"}}
+{"lang": "gu_latin", "said": "ramesh aavyo hato 4 bori chokha lai gayo 1150 na bhave", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 4, "rate": 1150}}
+{"lang": "gu_latin", "said": "sita ne 3 bori khand moklavi 900 lekhe paisa pachi aapshe", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 3, "rate": 900}}
+{"lang": "gu_latin", "said": "kumar traders ni gaadi aavi 40 bori cement utaryo 380 na bhave", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 40, "rate": 380}}
+{"lang": "gu_latin", "said": "kumar traders ne tyathi 15 bori chokha upadya 990 lekhe", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Rice", "qty": 15, "rate": 990}}
+{"lang": "gu_latin", "said": "sita e juna 1500 chukvi didha", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 1500}}
+{"lang": "gu_latin", "said": "kumar traders na 7000 chukte karya", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 7000}}
+{"lang": "gu_latin", "said": "ramesh 2 bori chokha pacha aapi gayo bagdela hata", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 2, "back": true}}

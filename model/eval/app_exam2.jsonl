@@ -1,0 +1,34 @@
+{"lang": "en", "said": "Gupta Store lifted 9 bags cement this morning at 410", "want": {"action": "sale", "party": "Gupta Store", "item": "Cement", "qty": 9, "rate": 410}}
+{"lang": "en", "said": "I let Sita have 6 soap for 28 each, she pays next month", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 6, "rate": 28, "paid": "credit"}}
+{"lang": "en", "said": "stocked up on 20 bags sugar through Kumar Traders, 860 a bag", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Sugar", "qty": 20, "rate": 860}}
+{"lang": "en", "said": "Gupta Store's van left 14 bags rice with us at 1010", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 14, "rate": 1010}}
+{"lang": "en", "said": "Ramesh finally gave the 3200 he owed", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 3200}}
+{"lang": "en", "said": "handed Kumar Traders 4500 against their old bill", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 4500}}
+{"lang": "en", "said": "Sita was not happy with 1 bag sugar and gave it back", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 1, "back": true}}
+{"lang": "en", "said": "tempo driver took 650 for the delivery", "want": {"action": "expense", "category": "transport", "amount": 650}}
+{"lang": "en", "said": "Ramesh is asking for 10 bags cement", "want": {"action": "unclear"}}
+{"lang": "hi", "said": "gupta store ka aadmi 9 bori cement bharke le gaya 410 ka", "want": {"action": "sale", "party": "Gupta Store", "item": "Cement", "qty": 9, "rate": 410}}
+{"lang": "hi", "said": "sita behen ko 6 soap de diye 28 wale, agle mahine paisa degi", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 6, "rate": 28}}
+{"lang": "hi", "said": "kumar traders wale 20 bori sugar daal gaye 860 ke bhav", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Sugar", "qty": 20, "rate": 860}}
+{"lang": "hi", "said": "gupta store se 14 bori rice bharwaya 1010 me", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 14, "rate": 1010}}
+{"lang": "hi", "said": "ramesh aaj apna 3200 ka udhaar utaar gaya", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 3200}}
+{"lang": "hi", "said": "kumar traders ka purana 4500 nipta diya humne", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 4500}}
+{"lang": "hi", "said": "sita 1 bori sugar lauta ke gayi", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 1, "back": true}}
+{"lang": "hi", "said": "tempo wale ne 650 liye", "want": {"action": "expense", "category": "transport", "amount": 650}}
+{"lang": "hi", "said": "ramesh 10 bori cement maang raha hai", "want": {"action": "unclear"}}
+{"lang": "gu", "said": "ગુપ્તા સ્ટોરનો માણસ 9 બોરી સિમેન્ટ ભરી ગયો 410 ના ભાવે", "want": {"action": "sale", "party": "Gupta Store", "item": "Cement", "qty": 9, "rate": 410}}
+{"lang": "gu", "said": "સીતાબેનને 6 સાબુ કાઢી આપ્યા 28 લેખે ઉધાર", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 6, "rate": 28}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સવાળા 20 બોરી ખાંડ નાખી ગયા 860 ના ભાવે", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Sugar", "qty": 20, "rate": 860}}
+{"lang": "gu", "said": "ગુપ્તા સ્ટોરમાંથી 14 બોરી ચોખા ભરાવ્યા 1010 ના ભાવે", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 14, "rate": 1010}}
+{"lang": "gu", "said": "રમેશ આજે ઉધારના 3200 આપી ગયો", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 3200}}
+{"lang": "gu", "said": "કુમાર ટ્રેડર્સનું જૂનું બિલ પતાવ્યું, 4500 આપ્યા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 4500}}
+{"lang": "gu", "said": "સીતા 1 બોરી ખાંડ પાછી મૂકી ગઈ", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 1, "back": true}}
+{"lang": "gu", "said": "રમેશ 10 બોરી સિમેન્ટ માંગે છે", "want": {"action": "unclear"}}
+{"lang": "gu_latin", "said": "gupta store no manas 9 bori cement bhari gayo 410 na bhave", "want": {"action": "sale", "party": "Gupta Store", "item": "Cement", "qty": 9, "rate": 410}}
+{"lang": "gu_latin", "said": "sitaben ne 6 sabu kadhi aapya 28 lekhe udhar", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 6, "rate": 28}}
+{"lang": "gu_latin", "said": "kumar traders vala 20 bori khand nakhi gaya 860 na bhave", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Sugar", "qty": 20, "rate": 860}}
+{"lang": "gu_latin", "said": "gupta store mathi 14 bori chokha bharavya 1010 na bhave", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 14, "rate": 1010}}
+{"lang": "gu_latin", "said": "ramesh aaje udhar na 3200 aapi gayo", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 3200}}
+{"lang": "gu_latin", "said": "kumar traders nu junu bill patavyu 4500 aapya", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 4500}}
+{"lang": "gu_latin", "said": "sita 1 bori khand pachi muki gai", "want": {"action": "sale", "party": "Sita", "item": "Sugar", "qty": 1, "back": true}}
+{"lang": "gu_latin", "said": "ramesh 10 bori cement mange che", "want": {"action": "unclear"}}

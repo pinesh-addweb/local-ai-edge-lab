@@ -228,6 +228,34 @@ class Hinglish(unittest.TestCase):
             self.assertIsNone(books.quick(said, ["Rice"], ["Ramesh"], roles), said)
         self.assertEqual(books.quick("sales this month", ["Rice"], ["Ramesh"], roles)["kind"], "sales")
 
+    def test_the_sentence_wins_over_our_model(self):
+        """Found by model/eval/app_exam.py: the small model copies the numbers right and mixes up who paid, which goods, and returns."""
+        def ask(said, **reply):
+            return books._by_model(said, books.perms_of(OWNER), ["Rice", "Sugar", "Soap"], ["Ramesh", "Sita"], lambda *a, **k: dict(reply), "edge-lab-0.6b-lean")
+        pay = dict(action="payment", party="Ramesh", amount=2000)
+        for said, way in (("રમેશે આપણને 2000 મોકલ્યા", "received"), ("ramesh ne baaki ke 2000 bhar diye", "received"), ("ramesh came for the payment, gave 2000", "paid")):
+            self.assertEqual(ask(said, direction=way, **pay)[0]["direction"], way, said)
+            a, question = ask(said, direction="paid" if way == "received" else "received", **pay)
+            self.assertIsNone(a, said)
+            self.assertIn("did you pay", question)
+        sale = dict(action="sale", party="Sita", qty=6)
+        self.assertEqual(ask("sita 6 khand lai gai", item="Soap", **sale)[0]["item"], "Sugar")
+        self.assertEqual(ask("sita 6 soap", item="Soap", **sale)[0]["item"], "Soap")
+        self.assertIsNone(ask("sita 6 sabu pacha aapi gai", item="Soap", **sale)[0])
+        self.assertTrue(ask("sita 6 sabu pacha aapi gai", item="Soap", back=True, **sale)[0]["back"])
+
+    def test_goods_are_not_money(self):
+        """"Sita gave us 13 onion at 1300" was read as: received 13 rupees."""
+        for said in ("sita gave us 13 onion at 1300", "sita gave us 13 chairs at 1300", "sita gave 13 chairs 40 each"):
+            self.assertNotEqual((books.quick(said, ["Rice"], ["Sita"]) or {}).get("action"), "payment", said)
+        self.assertEqual(books.quick("sita came and paid 2000", ["Rice"], ["Sita"])["party"], "Sita")
+        self.assertEqual(books.quick("sita gave us 2000 by upi", ["Rice"], ["Sita"])["amount"], 2000)
+
+    def test_gujarati_in_english_letters_is_noticed(self):
+        a = books.quick("sita ne 3 bori rice moklavi 900 lekhe paisa pachi aapshe", ["Rice"], ["Sita"])
+        self.assertEqual((a["action"], a["party"], a["qty"], a["rate"], a["paid"]), ("sale", "Sita", 3, 900, "credit"))
+        self.assertIsNone(books.quick("sita ne 3 bori rice aapshe", ["Rice"], ["Sita"]))  # not yet
+
     def test_bill(self):
         for said, kind in (("ramesh ne 5 bag rice aur 2 kg tea liya", "sale"), ("ramesh ko 5 bag rice aur 2 kg tea diya", "sale"),
                            ("kumar traders se 5 bag rice 1000 aur 2 kg tea 300 liya udhar", "purchase")):

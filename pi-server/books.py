@@ -2033,12 +2033,13 @@ def _quick_money(s, parties):
             name, amount = (m[2], m[1]) if direction.endswith("*") else (m[1], m[2])
             name = name.strip(" .")
             name = re.sub(r"\s+(in|by|via)$", "", re.sub(r"\s+(?:against|for|towards|of|last|old|his|her|their|today|yesterday)\b.*$", "", name.strip()))
-            name = re.sub(r"\s+paid$", "", name)
+            name = re.sub(r"^ko\s+|\s+(?:paid|came(?:\s+and)?)$", "", name)  # "9 january ko bhavesh", "suresh came and paid"
             inside = _find_name(name, parties)[0]
             if inside and inside.lower() != name and name.endswith(inside.lower()):
                 return None  # "note Ramesh": something stands before a name we know
             if name in ("i", "we", "maine", "humne") or cat or re.search(r"\b(?:supplier|customer|note|please|write|so|ok|hi|boss|yesterday|today|morning|now|ki|ka|ke|me|mein|pe|par|se|gpay|phonepe|paytm|on|udhaa?r|baaki)\b", name) \
-                    or re.search(_N + r"\s*(?:" + "|".join(_UNITS) + r")\b", s):
+                    or re.search(_N + r"\s*(?:" + "|".join(_UNITS) + r")\b", s) or gujarati.goods_in(s) \
+                    or re.search(r"(?:\b(?:at|rate|price|bhav)\b|@)\s*(?:of\s+)?" + _N + r"|" + _N + r"\s*(?:each|apiece|per)\b", s):
                 return None  # no name, or goods and not money
             return {"action": "payment", "party": _who(name, parties), "direction": direction.rstrip("*"),
                     "amount": num(amount), "mode": mode}
@@ -2818,6 +2819,37 @@ _SIDE_WORDS = {
                            r"lavya|le aaye|laye)\b|આપણને|બિલ આવ્યું|બિલ મળ્યું|લાવ્યા|આપી ગયા")}
 
 
+_CAME_BACK = re.compile(r"(?i)\b(?:returned|(?:gave|brought|sent|took|came) back|wapas|wapis|vapas|lauta[a-z]*|pacc?h?h?[au]|pac?h?hi (?:aapi?|apy|muk|mokl|kar)[a-z]*|parat)\b|પાછ[ાીુો]|પરત")
+_UNLOADED = re.compile(r"\b(?:unloaded|unloading|utaara|utaar gay[aie]|utra|utaryo|utarya|utari gai)\b|ઉતાર્|ઉતારી ગ")  # goods come off a truck here: bought
+
+
+def _paid_way(said):
+    """Who paid, by the small words of the sentence: "received", "paid", or None when they do not settle it."""
+    low = said.lower()
+    if gujarati.SCRIPT.search(said):
+        us = re.search(r"(?:આપણને|અમને|મને)(?=[\s,.]|$)", said) or re.search(r"પાસેથી", said)
+        them = [w for w in re.findall(r"[^\s,.:!?]+ને(?=[\s,.]|$)", said) if w not in ("આપણને", "અમને", "મને", "અને") and not re.search(r"(?:ઈ|ી|વી)ને$", w)]
+    elif gujarati.is_it(said):
+        us, them = re.search(r"\b(?:aapa?nne|amne|mane|pase ?thi)\b", low), None  # "ne" is "to" here and "by" in Hindi: not used
+    else:
+        low = re.sub(r"\d+\s*(?:st|nd|rd|th)?\s*[a-z]+ ko\b", " ", low)  # "4 tarikh ko" is a day, not a person
+        low = low if re.search(r"\b(?:diy[ae]|di|bhej[ae]|bhijwaye|chuk[a-z]*|bhar[ae]?|daale|jama|lauta[a-z]*|mile?|mil gay[ae]|aaye|gay[aei]|saaf|pahunch[a-z]*)\b", low) else re.sub(r"\bne\b", " ", low)
+        us = re.search(r"\bne\b|\b(?:humko|hame|hamein|mujhe|received|collected)\b|\bfrom\b(?! (?:us|me|the bank|bank|cash)\b)", low)
+        them = re.search(r"\bko\b|\bhumne\b|\b(?:came|asking) for (?:the |his |her |their )?(?:payment|money)\b|\bmaal ke\b.*\ble gay|\bpaid to\b", low)
+        if them and re.search(r"\bhum ?ko\b", low):
+            us, them = True, None
+    return "received" if us and not them else "paid" if them and not us else None
+
+
+def _other_item(item, said, items):
+    """The shop's item that the sentence names, when the model wrote another one ("khand" → Soap); None when there is no doubt."""
+    mine, told = gujarati.goods_in(str(item or "")), gujarati.goods_in(said)
+    if len(mine) != 1 or len(told) != 1 or mine == told:
+        return None
+    named = [i for i in items if gujarati.goods_in(i) == told]
+    return named[0] if len(named) == 1 else ""
+
+
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
@@ -2842,15 +2874,27 @@ def _by_model(said, perms, items, parties, call, model):
         if str(d.get("party") or "").lower() in {str(d["item"]).lower()} | {i.lower() for i in items} - {p.lower() for p in parties}:
             d["party"] = ""  # "from Biscuits": that is the item, so ask who it was
         d["party"] = d.get("party") or who or ""
+        other = _other_item(d["item"], said, items)
+        if other:
+            d["item"] = other
+        elif other == "":
+            return None, f"Which item is it? Please type its name as it is in your items."
         low = said.lower()
-        cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)}
+        cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) else set())
         if len(cue) == 1 and d["action"] not in cue and not d.get("back"):  # "humse kharida" is a sale whatever the model made of it
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
+        if not d.get("back") and _CAME_BACK.search(said):
+            return None, f"Did goods come back? Then type: \"{d['party'] or 'Ramesh'} returned {fmt_plain(d.get('qty') or 1)} {d['item'] or 'rice'}\"."
         side = _side(d["party"]) if d["party"] else None
         if side and side != d["action"] and not d.get("back"):  # this person only ever bought here, and now sells to us? The model mixes these up
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}? {d['party']} was always a {'customer' if side == 'sale' else 'supplier'} so far.".replace("  ", " ")
         if not what and re.search(r"\d", str(d["item"])):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
+    if d.get("action") == "payment" and d.get("direction") in ("received", "paid"):
+        way = _paid_way(said)
+        if way and way != d["direction"]:
+            who = d.get("party") or "they"
+            return None, f"Did {who} pay you {fmt_plain(d.get('amount') or 0)}, or did you pay {who if d.get('party') else 'them'}?"
     if d.get("action") in ("sale", "purchase", "payment", "expense"):
         day, rest = _said_date(said.lower())
         used = {float(d[k]) for k in ("qty", "rate", "amount", "gst") if isinstance(d.get(k), (int, float))}
