@@ -2773,9 +2773,13 @@ def understand(said, user, call=None, model=None):
         parties = [r["name"] for r in con.execute("SELECT name FROM parties")]
         roles = [r["name"] for r in con.execute("SELECT name FROM roles")]
     if gujarati.is_it(said):  # never on to the guesses below: they do not know who gave and who got in Gujarati
-        a, question = _gujarati(said, items, parties, roles)
+        a, question = _gujarati(_SETTLED.sub("", said), items, parties, roles)
         if not a and question in gujarati.TEXT["unread"] and call and str(model or "").startswith("edge-lab"):
-            a, _ = _by_model(said, perms, items, parties, call, model)  # our own model was trained on Gujarati; a card still comes first
+            a, asked = _by_model(said, perms, items, parties, call, model)  # our own model was trained on Gujarati; a card still comes first
+            if not a and re.match(r"Did you buy or sell ", asked or ""):  # a real question helps more than "not understood"
+                question = gujarati.say("side", said, asked[len("Did you buy or sell "):].split("?")[0])
+            elif not a and " or did you pay " in (asked or ""):
+                question = gujarati.say("paid", said)
         if not a and not question:
             question = "આમ લખી શકો: " + "; ".join(f"\"{x}\"" for x in examples(perms).get("ગુજરાતી", [])) + "."
         return a, question
@@ -2828,7 +2832,8 @@ _SENT_THERE = re.compile(r"(?i)(?<!hamare )(?<!apne )(?<!aapna )(?<!aapne )\bgha
 
 _CAME_HERE = re.compile(  # to our shop, or out of theirs: bought
     r"(?i)\bg[ai]*ve us\b(?! back)|\bleft\b.*\bwith us\b|\bh[au]mar[ei] (?:yahan|yaha|godown|dukaan|dukan|shop)\b(?! se\b)|"
-    r"^(?!.*\b(?:aa?pa?n[aeiou]+|amar[aeiou])\b).*\b(?:tyath?i|tyanthi|ke yaha[n]? se)\b|^(?!.*(?:આપણ|અમાર)).*ત્યાંથી")
+    r"^(?!.*\b(?:aa?pa?n[aeiou]+|amar[aeiou])\b).*\b(?:tyath?i|tyanthi|ke yaha[n]? se)\b|^(?!.*(?:આપણ|અમાર)).*ત્યાંથી|"
+    r"\bne\b(?!.*\bko\b).*\bbhej[aie]\b|^(?!.*\baa?pa?n[aeiou]).*\bmathi\b.*\b(?:bharavy[aou]|lavy[aou]|lidh[aeiou])\b")
 _BACK_FROM = re.compile(r"(?i)\b(?:tarafa?th?i|pase ?thi|ki taraf se|aavine)\b.*\b(?:pacc?h?ha|wapas)\b|(?:તરફથી|પાસેથી|આવીને).*પાછ|\bcame back from\b")  # they sent it back to us: a sale that came back
 
 
@@ -2871,10 +2876,18 @@ def _other_item(item, said, items):
     return named[0] if len(named) == 1 else ""
 
 
+_ABOUT_STAFF = re.compile(r"(?i)\binvite\b|\b(?:role|permissions?)\b|\b(?:staff|accountant|keeper|cashier|manager)s?\b.*\b(?:can|can'?t|cannot|may|should|allow\w*)\b|"
+                          r"\b(?:allow|let)\b.*\b(?:staff|accountant|keeper|cashier|manager)s?\b")
+
+
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
+    if _ABOUT_STAFF.search(said) and not re.search(r"\d", said) and not set(allowed_actions(perms)) & ADMIN_ACTIONS:
+        return None, "Only the owner can add people and change what they may do."  # else the model makes a customer of them
     # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
     lean = "lean" in str(model)
+    told = _SETTLED.search(said)
+    told, said = told and told[1], _SETTLED.sub("", said)
     d = call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=1024 if lean else 3072)
     if isinstance(d, dict):
         d = {k: v for k, v in d.items() if k in PARSE_SCHEMA["properties"]}
@@ -2884,6 +2897,12 @@ def _by_model(said, perms, items, parties, call, model):
         return None, str(d.get("question") or "Could you say that again with the item, quantity and rate?")[:300]
     if _invented(d, gujarati.names_in(said, items + parties) if gujarati.is_it(said) or gujarati.SCRIPT.search(str(d.get("party") or "")) else said):
         return None, "I'm not sure I read that right. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
+    if told in ("bought", "sold", "they returned", "we returned") and d["action"] in ("sale", "purchase"):
+        d["action"] = "sale" if told in ("sold", "they returned") else "purchase"
+        d.pop("back", None)
+        d.update({"back": True} if "returned" in told else {})
+    elif told in ("received", "paid") and d["action"] == "payment":
+        d["direction"] = told
     known = next((i for i in items if i.lower() == str(d.get("name") or d.get("item") or "").strip().lower()), None)
     if d.get("action") == "add_item" and known and d.get("stock"):  # more of a known item is a purchase
         d = {"action": "purchase", "item": known, "qty": d["stock"], "rate": d.get("buy_price") or None, "party": d.get("party") or ""}
@@ -2902,28 +2921,29 @@ def _by_model(said, perms, items, parties, call, model):
             return None, f"Which item is it? Please type its name as it is in your items."
         low = said.lower()
         cue = {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) or _CAME_HERE.search(said) else set())
+        cue = set() if told else cue
         if len(cue) == 1 and d["action"] not in cue and not d.get("back"):  # "humse kharida" is a sale whatever the model made of it
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
-        if len(_SENT_THERE.findall(said)) and d["action"] == "purchase" and not d.get("back"):
+        if not told and _SENT_THERE.search(said) and d["action"] == "purchase" and not d.get("back"):
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
-        if d.get("back") and d["action"] == "purchase" and _BACK_FROM.search(said):
+        if not told and d.get("back") and d["action"] == "purchase" and _BACK_FROM.search(said):
             return None, f"Did {d['party'] or 'they'} send {d['item'] or 'the goods'} back to you, or did you send it back?"
-        if d.get("back") and d["action"] == "sale" and _BACK_TO.search(said):
+        if not told and d.get("back") and d["action"] == "sale" and _BACK_TO.search(said):
             return None, f"Did you send {d['item'] or 'the goods'} back to {d['party'] or 'them'}, or did they send it back?"
         m = _PRICE.search(low)
         if m and d.get("rate") and float(m[1].replace(",", "")) == d.get("qty") != d["rate"]:
             return None, f"Is {fmt_plain(d['qty'])} the price? Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
-        if d.get("back") and not _CAME_BACK.search(said):
+        if not told and d.get("back") and not _CAME_BACK.search(said):
             return None, f"Did goods come back, or did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
-        if not d.get("back") and _CAME_BACK.search(said):
+        if not told and not d.get("back") and _CAME_BACK.search(said):
             return None, f"Did goods come back? Then type: \"{d['party'] or 'Ramesh'} returned {fmt_plain(d.get('qty') or 1)} {d['item'] or 'rice'}\"."
         side = _side(d["party"]) if d["party"] else None
-        if side and side != d["action"] and not d.get("back"):  # this person only ever bought here, and now sells to us? The model mixes these up
+        if not told and side and side != d["action"] and not d.get("back"):  # this person only ever bought here, and now sells to us? The model mixes these up
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}? {d['party']} was always a {'customer' if side == 'sale' else 'supplier'} so far.".replace("  ", " ")
         if not what and re.search(r"\d", str(d["item"])):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
     if d.get("action") == "payment" and d.get("direction") in ("received", "paid"):
-        way = _paid_way(said)
+        way = None if told else _paid_way(said)
         if way and way != d["direction"]:
             who = d.get("party") or "they"
             return None, f"Did {who} pay you {fmt_plain(d.get('amount') or 0)}, or did you pay {who if d.get('party') else 'them'}?"
@@ -3014,8 +3034,36 @@ def from_chat(said, earlier, user, call=None, model=None):
         return {"text": ASK + str(e)}
 
 
+_SETTLED = re.compile(r"\s*\((bought|sold|received|paid|they returned|we returned)\)\s*$")  # what the person answered: the model has no say in it
+
+
+def _answered(question, answer):
+    """The answer to "bought or sold?", "who paid?" or "who sent it back?" as one of the words of _SETTLED, or None."""
+    low = " " + answer.lower().strip(" .!") + " "
+    we = re.search(r"\b(?:i|we|maine|humne|me|ame|aapne)\b(?=.*\b(?:paid|gave|sent|pay|diy[ae]|aapy[ao]|chukavy[ao]|mokaly[ao]|return\w*|moklavy[ao])\b)|મેં|અમે|આપણે", low)
+    if re.search(r"buy or sell|ખરીદ્યું કે વેચ્યું|Kharidyu ke vechyu", question):
+        if re.search(r"\b(?:sold|sell|sale|out|gave|becha|bech\w*|vech\w*)\b|વેચ", low):
+            return "sold"
+        return "bought" if re.search(r"\b(?:bought|buy|purchased?|in|liya|kharid\w*|lidh\w*)\b|ખરીદ|લીધ", low) else None
+    if re.search(r"back to you, or did|or did they send it back", question):
+        them = re.search(r"\b(?:they|he|she|to me|to us|unhone|usne|temne|yes)\b|તેમણે|એમણે", low)
+        return "we returned" if we else "they returned" if them else None
+    if re.search(r"or did you pay |તમને આપ્યા કે તમે|tamne aapya ke tame", question):
+        if we:
+            return "paid"
+        if re.search(r"\b(?:received|got|mil[aei]|mal[ye]\w*|aav\w*|aay[ae]|me|us|they|he|she|mane|mujhe|humko)\b|મળ|આવ્યા|મને|અમને", low):
+            return "received"
+        return "paid" if re.search(r"\b(?:paid|gave|diy[ae]|aapya|chukavya)\b|આપ્યા|ચૂકવ", low) else None
+    return None
+
+
 def joined(before, question, answer):
     """The first sentence and the answer to our question, as one sentence: "sold 2 litres oil to Ramesh" + "140"."""
+    if re.search(r'like: "|આ રીતે લખો|Aa rite lakho', question) and len(answer.split()) >= 4:
+        return answer.strip()  # we asked for the whole sentence again, and got it
+    side = _answered(question, answer)
+    if side:
+        return f"{_SETTLED.sub('', before.strip(' .'))} ({side})"
     before, answer = before.strip(" ."), answer.strip(" .")
     if gujarati.is_it(before):
         return gujarati.joined(before, question, answer)

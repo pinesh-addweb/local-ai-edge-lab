@@ -269,6 +269,34 @@ class Hinglish(unittest.TestCase):
             self.assertFalse(books._invented({"action": "sale", "party": name, "qty": 5}, name + "ને 5 ચોખા"), name)
         self.assertTrue(books._invented({"action": "sale", "party": "મોહન"}, "ગીતાને 5 ચોખા"))
 
+    def test_only_the_owner_manages_staff(self):
+        """The model made "New customer: New Guy" of an accountant's "invite newguy as sales staff"."""
+        def ask(said, perms):
+            return books._by_model(said, perms, ["Rice"], [], lambda *a, **k: {"action": "add_party", "name": "newguy"}, "edge-lab-0.6b-lean")
+        for said in ("invite newguy as sales staff", "sales staff can add expenses", "let the store keeper see sales"):
+            a, question = ask(said, set(books.DEFAULT_ROLES["accountant"]))
+            self.assertIsNone(a, said)
+            self.assertIn("Only the owner", question)
+        self.assertTrue(ask("add newguy to the customers", set(books.DEFAULT_ROLES["accountant"]))[0])
+
+    def test_an_answer_settles_the_question(self):
+        """"bought" as the answer to "Did you buy or sell?" was followed by the same question, for ever."""
+        books.do({"action": "add_party", "name": "Zubin"}, OWNER)
+        goods, money = dict(party="Zubin", item="Rice", qty=20, rate=860), dict(action="payment", party="Zubin", amount=500)
+        for said, wrong, answer, want in (
+                ("zubin wale 20 bori rice daal gaye 860 ke bhav", dict(goods, action="sale"), "bought", {"action": "purchase"}),
+                ("zubin wale 20 bori rice daal gaye 860 ke bhav", dict(goods, action="sale"), "becha", {"action": "sale"}),
+                ("zubin vala 20 rice nakhi gaya 860 na bhave", dict(goods, action="sale"), "kharidyu", {"action": "purchase"}),
+                ("zubin came for the payment, gave 500", dict(money, direction="received"), "i paid them", {"direction": "paid"}),
+                ("zubin came for the payment, gave 500", dict(money, direction="received"), "he paid me", {"direction": "received"})):
+            call = lambda *a, **k: dict(wrong)  # noqa: E731
+            a, question = books.understand(said, OWNER, call=call, model="edge-lab-0.6b-lean")
+            self.assertIsNone(a, said)
+            a, again = books.understand(books.joined(said, question, answer), OWNER, call=call, model="edge-lab-0.6b-lean")
+            self.assertTrue(a, (said, question, answer, again))
+            for k, v in want.items():
+                self.assertEqual(a[k], v, (said, answer))
+
     def test_quantity_and_price_the_wrong_way_round(self):
         d = dict(action="purchase", party="Ramesh", item="Rice", qty=52, rate=398)
         for (q, r), ok in (((52, 398), False), ((398, 52), True)):

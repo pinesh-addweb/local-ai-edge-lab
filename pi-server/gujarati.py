@@ -140,6 +140,8 @@ _EN_ENDS = [("pasethi", "FROM"), ("mathi", "OUTOF"), ("ne", "TO"), ("e", "BY"), 
 _N_NAMES = set("મોહ રત નવી નવિ ચેત જતિ જતી નીતિ નિતિ કિશ કેત રોહ પવ કિર મદ અમ હસ સલમા ઇમરા ઇરફા વિપિ બિપિ સચિ સચી અશ્વિ અશ્વિની પ્રવી ગગ અર્જુ હર્ષદ".split())
 
 TEXT = {  # what we answer: (ગુજરાતી, in English letters)
+    "side": ("{0}: ખરીદ્યું કે વેચ્યું?", "{0}: Kharidyu ke vechyu?"),
+    "paid": ("પૈસા તેમણે તમને આપ્યા કે તમે તેમને?", "Paisa temne tamne aapya ke tame temne?"),
     "unread": ("આ સમજાયું નહીં, કંઈ સેવ થયું નથી. આ રીતે લખો: \"રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા\".",
                "Aa samjayu nahi, kai save thayu nathi. Aa rite lakho: \"ramesh ne 5 bori chokha 1200 na bhave vechya\"."),
     "way": ("પૈસા કોણે આપ્યા એ સ્પષ્ટ નથી. આ રીતે લખો: \"રમેશ પાસેથી 2000 મળ્યા\" અથવા \"રમેશને 2000 આપ્યા\".",
