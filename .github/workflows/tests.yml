@@ -32,7 +32,7 @@ jobs:
       - name: Install, update, back up, restore
         run: |
           echo "only-for-this-test" | ./books install --address localhost --owner ravi --password-stdin
-          curl -fsSk https://localhost:8453/health
+          curl -fsSk --retry 10 --retry-delay 2 --retry-all-errors https://localhost:8453/health  # the certificate can take a few seconds
           ./books backup
           ./books update --no-pull
           ./books restore "$(./books backups | grep manual | cut -d' ' -f1)" --yes
