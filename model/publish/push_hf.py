@@ -53,7 +53,7 @@ def write_card(out, name, repo, cfg, r):
     lean = "-lean" in name or "-mini" in name
     with open(CARD_LEAN if lean else CARD, encoding="utf8") as f:
         text = f.read()
-    counts = ", ".join("%s %d" % kv for kv in info.get("skills", {}).items() if kv[1]) or "see train_info.json"
+    counts = ", ".join("%s %d" % kv for kv in info.get("skills", {}).items() if kv[1]) or "the recipe is in the project"
     for k, v in {"NAME": name, "HF_REPO": repo or "your-user/" + name, "BASE_MODEL": info.get("base_model", "Qwen/Qwen3-0.6B" if lean else cfg["base_model"]),
                  "BASE_OLLAMA": "qwen3:0.6b" if lean else cfg["base_ollama"], "QUANT": cfg["quant"], "SCORES_TABLE": scores_table(r),
                  "TRAIN_COUNTS": counts, "OLLAMA_REPO": cfg.get("ollama_repo") or "your-user/" + name}.items():

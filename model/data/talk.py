@@ -95,11 +95,11 @@ FRAMES = {
     ("ask", "gu"): ["{w}", "{w} બતાવો", "{w} જણાવો", "મને {w} જોઈએ છે", "{w} કેટલું છે?"], ("ask", "hi"): ["{w}", "{w} dikhao", "{w} batao", "mujhe {w} chahiye", "{w} kitna hai?"],
     ("ask", "en"): ["{w}", "show {w}", "tell me {w}", "I want to see {w}", "{w} please", "give me {w}"],
     ("as_is", "gu"): ["{w}"], ("as_is", "hi"): ["{w}"], ("as_is", "en"): ["{w}"]}
-EXPENSES = [("rent", ["shop rent", "godown rent", "rent"], ["dukaan ka kiraya", "godown ka bhada", "kiraya"], ["દુકાન ભાડું", "ગોડાઉન ભાડું", "ભાડું"]), ("electricity", ["electricity bill", "light bill"], ["bijli bill", "light bill"], ["લાઇટ બિલ", "વીજળી બિલ"]),
-            ("salary", ["staff salary", "helper wages"], ["staff ki pagaar", "ladke ki tankhwah"], ["સ્ટાફનો પગાર", "માણસનો પગાર"]), ("transport", ["tempo fare", "delivery van"], ["tempo ka bhada", "gaadi bhada"], ["ટેમ્પો ભાડું", "રિક્ષા ભાડું"]),
-            ("tea", ["tea and snacks", "tea for staff"], ["chai nashta", "chai paani"], ["ચા નાસ્તો", "ચા પાણી"]), ("repairs", ["fridge repair", "shutter repair"], ["shutter repair", "pankha theek karane"], ["ફ્રિજ રિપેરિંગ", "શટર રિપેરિંગ"]),
+EXPENSES = [("rent", ["shop rent", "godown rent", "rent", "rent of the store room"], ["dukaan ka kiraya", "godown ka bhada", "kiraya"], ["દુકાન ભાડું", "ગોડાઉન ભાડું", "ભાડું"]), ("electricity", ["electricity bill", "light bill"], ["bijli bill", "light bill"], ["લાઇટ બિલ", "વીજળી બિલ"]),
+            ("salary", ["staff salary", "helper wages", "salary of the boy"], ["staff ki pagaar", "ladke ki tankhwah", "mazdoori", "naukar ki salary"], ["સ્ટાફનો પગાર", "માણસનો પગાર"]), ("transport", ["tempo fare", "delivery van", "truck freight", "courier"], ["tempo ka bhada", "gaadi bhada", "rickshaw ka kiraya", "truck ka bhada"], ["ટેમ્પો ભાડું", "રિક્ષા ભાડું"]),
+            ("tea", ["tea and snacks", "tea for staff"], ["chai nashta", "chai paani"], ["ચા નાસ્તો", "ચા પાણી"]), ("repairs", ["fridge repair", "shutter repair", "fixing the fan", "AC service", "plumber", "electrician for the wiring"], ["shutter repair", "pankha theek karane", "fridge theek karwane", "nal ki marammat", "AC ki service", "mistri", "bike theek karwayi"], ["ફ્રિજ રિપેરિંગ", "શટર રિપેરિંગ", "પંખો રિપેર", "નળ રિપેર", "એસી સર્વિસ", "ઇલેક્ટ્રિશિયન", "ગાડી રિપેરિંગ"]),
             ("phone", ["mobile recharge", "phone bill"], ["mobile recharge"], ["મોબાઇલ રિચાર્જ", "ફોન બિલ"]), ("packing", ["packing bags", "packing tape"], ["thaili", "packing ka saman"], ["પેકિંગ થેલી", "પેકિંગનો સામાન"]),
-            ("fuel", ["petrol", "diesel for the van"], ["petrol", "gaadi ka diesel"], ["પેટ્રોલ", "ગાડીનું ડીઝલ"]), ("cleaning", ["shop cleaning"], ["dukaan ki safai"], ["દુકાનની સફાઈ"])]
+            ("fuel", ["petrol", "diesel for the van"], ["petrol", "gaadi ka diesel"], ["પેટ્રોલ", "ગાડીનું ડીઝલ"]), ("cleaning", ["shop cleaning", "sweeper"], ["dukaan ki safai", "safai wale ko"], ["દુકાનની સફાઈ", "ઝાડુવાળાને"])]
 TRANSFERS = [("cash", "bank", ["deposited {A} in the bank", "put {A} of cash into our account", "took the cash to the bank, {A}"], ["bank me {A} jama kiye", "galle ka {A} bank me daala"], ["બેંકમાં {A} જમા કર્યા", "રોકડા {A} બેંકમાં ભર્યા", "ગલ્લામાંથી {A} બેંકમાં મૂક્યા"]),
              ("bank", "cash", ["withdrew {A} from the bank", "took {A} out of the ATM"], ["bank se {A} nikale", "ATM se {A} nikala"], ["બેંકમાંથી {A} ઉપાડ્યા", "એટીએમમાંથી {A} કાઢ્યા"]),
              ("owner", "cash", ["I put {A} of my own money in the shop", "added {A} from my pocket to the cash box"], ["apni jeb se {A} dukaan me daale"], ["મારા પોતાના {A} દુકાનમાં નાખ્યા", "ઘરેથી {A} લાવીને ગલ્લામાં મૂક્યા"]),
@@ -236,6 +236,27 @@ for _i, _more in enumerate((["should I buy {G} from {P}?", "need to get {G} from
     UNCLEAR["plan"][_i].extend(_more)
 
 
+# Round 4. Two entries in one sentence were written as one.
+for _i, _more in enumerate([["{P} took {G} and {o} paid {A}", "bought {G} from {P} and paid {A} to {o}", "gave {A} to {o} and sold {G} to {P}", "{P} paid {A} and {o} took {G}"],
+                            ["{by} {G} liya aur {o} ne {A} diye", "{from} {G} kharida aur {o} ko {A} diye", "{o} se {A} mile aur {to} {G} becha", "{to} {G} diya, {o} ko {A} bhi diye"],
+                            ["{by} {G} લીધા અને {o} પાસેથી {A} આવ્યા", "{from} {G} ખરીદ્યા અને {o} ને {A} આપ્યા", "{o} પાસેથી {A} મળ્યા અને {to} {G} વેચ્યા", "{to} {G} મોકલ્યા, {o} ને {A} પણ આપ્યા"]]):
+    UNCLEAR["two"][_i].extend(f for f in _more if zlib.crc32(f.encode("utf8")) % 7)  # the test keeps the ways it had
+
+# Twins: the same sentence with only the ending of the name changed means the opposite (રમેશે 500 આપ્યા / રમેશને 500 આપ્યા). Next to each
+# other they teach what the ending does; apart, a small model learned the usual answer of the other words.
+_GIVING = re.compile(r"(?:આપ્યા|આપી દીધા|મોકલ્યા|મોકલી આપ્યા|ચૂકવ્યા|ચૂકવી દીધા|પહોંચાડ્યા|\{gave\}|\{sent\}|\{delivered\}|આપી \{did\}|diye|diya|de diye|de diya|bheje|bheja)$")
+_ONE_WAY = re.compile(r"\{(?:P|of|from|o)\}|આપણ|અમ[ેને]|મને|મેં|દુકાન|ઘરે|ત્યાં|ગ્રાહક|સપ્લાયર|ફોન|ખાતા|પોતા|મંગાવ|mangway|mangay|\b(?:hum\w*|ham\w*|main\w*|mujh\w*|dukaan|dukan|apn\w*|ghar|phone|khate|customer|supplier|party)\b")
+TURNED = {"received": "paid", "paid": "received", "sale": "purchase", "purchase": "sale"}
+
+
+def twin(frame):
+    """The frame with "by" and "to" changed round, or None when the other words already say who gave."""
+    if _ONE_WAY.search(frame) or not _GIVING.search(frame.replace("|", " ").strip()) or ("{by}" in frame) == ("{to}" in frame):
+        return None
+    other = frame.replace("{by}", "{to}") if "{by}" in frame else frame.replace("{to}", "{by}")
+    return None if held_out(other) else other
+
+
 def held_out(frame):
     """Every 7th way of saying something is only for the test. By its text, so the same ones every time."""
     return zlib.crc32(frame.encode("utf8")) % 7 == 0
@@ -245,7 +266,7 @@ class Talk:
     """One sentence with its answer."""
     def __init__(self, rng, held):
         r = self.rng = rng
-        self.held, self.frame = held, ""
+        self.held, self.frame, self.turn, self.paired = held, "", False, False
         self.lang = r.choices(["gu", "gu_latin", "hi", "en", "mix"], [32, 32, 14, 13, 9])[0]
         self.base = {"gu_latin": "gu", "mix": "gu"}.get(self.lang, self.lang)
         self.digits = self.lang == "gu" and r.random() < .35
@@ -309,9 +330,13 @@ class Talk:
         """A way of saying it: one that is trained on, or one that is only tested."""
         all_ = FRAMES[(key, self.base)]
         own = [f for f in all_ if held_out(f) == self.held] or ([] if self.held else all_)
+        if self.paired:
+            own = [f for f in own if twin(f)]
         if not own:
             return None
         self.frame = self.rng.choice(own)
+        if self.turn:
+            self.frame = twin(self.frame)
         return self.frame
 
     def slots(self):
@@ -416,6 +441,7 @@ class Talk:
             frame = self.frames(kind)
             if not frame:
                 return None
+            kind = TURNED[kind] if self.turn else kind
             reply = {"action": {"back": "sale", "sent_back": "purchase"}.get(kind, kind), "party": self.answer_party(), "item": self.answer_item()}
             s["G"] = self.goods()
             reply["qty"] = self.qty
@@ -447,7 +473,7 @@ class Talk:
                 s["w"] = self.pick(words)
                 reply = {"action": "expense", "category": cat, "amount": amount}
             else:
-                reply = {"action": "payment", "party": self.answer_party(), "direction": kind, "amount": amount}
+                reply = {"action": "payment", "party": self.answer_party(), "direction": TURNED[kind] if self.turn else kind, "amount": amount}
             if mode:
                 reply["mode"], s["M"] = mode, r.choice(w[mode])
             return self.finish(self.put(frame, s), self.day(reply, w)), reply, [] if kind == "expense" else [self.person], []
@@ -554,11 +580,24 @@ def generate(rng, n, held):
     out, tries = [], 0
     while len(out) < n and tries < n * 60:
         tries += 1
-        t = Talk(rng, held)
-        made = t.make(rng.choice(kinds))
-        if not made or held_out(t.frame) != held:
-            continue
-        said, reply, people, goods = made
-        items, parties = t.known(people, goods)
-        out.append((said, reply, items, parties, t.today.isoformat(), {"lang": t.lang, "frame": t.frame}))
+        paired = not held and rng.random() < .2  # one in five: a sentence that has a twin
+        start = rng.getstate()
+        for turn in (False, True):
+            if turn:  # the same choices again, with the other ending
+                if held or kind not in TURNED or not twin(t.frame):
+                    break
+                after = rng.getstate()
+                rng.setstate(start)
+            t = Talk(rng, held)
+            t.turn, t.paired = turn, paired
+            kind = rng.choice(sorted(TURNED) if paired else kinds)
+            made = t.make(kind)
+            if made and held_out(t.frame) == held:
+                said, reply, people, goods = made
+                items, parties = t.known(people, goods)
+                out.append((said, reply, items, parties, t.today.isoformat(), {"lang": t.lang, "frame": t.frame, **({"twin": True} if turn else {})}))
+            elif not turn:
+                break
+            if turn:
+                rng.setstate(after)
     return out

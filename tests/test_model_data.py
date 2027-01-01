@@ -306,6 +306,26 @@ class NothingLearnedTest(unittest.TestCase):
         self.assertTrue(train_lora.half_fits("Qwen/Qwen3-0.6B"))
 
 
+class TwinTest(unittest.TestCase):
+    def test_twins_mean_the_opposite(self):
+        """રમેશે 500 આપ્યા / રમેશને 500 આપ્યા: same words, other ending, other answer, and the app's own grammar agrees."""
+        import sides
+        import talk
+        rows = talk.generate(random.Random(5), 1500, False)
+        pairs = [(rows[i - 1], r) for i, r in enumerate(rows) if r[5].get("twin")]
+        self.assertGreater(len(pairs), 100)
+        for (_, one, *_), (said, other, *_) in pairs:
+            side = "direction" if one["action"] == "payment" else "action"
+            self.assertEqual(talk.TURNED[one[side]], other[side], said)
+            self.assertEqual({k: v for k, v in one.items() if k != side}, {k: v for k, v in other.items() if k != side}, said)
+            self.assertIn(sides.said(said, other["party"], "money" if side == "direction" else "goods"), (None, other[side]), said)
+
+    def test_the_test_has_none_and_no_twin_is_from_the_test(self):
+        import talk
+        self.assertFalse([r for r in talk.generate(random.Random(5), 200, True) if r[5].get("twin")])
+        self.assertFalse([r[5]["frame"] for r in talk.generate(random.Random(5), 1500, False) if talk.held_out(r[5]["frame"])])
+
+
 class LayerTypesTest(unittest.TestCase):
     def test_layers_keep_the_names_of_the_base(self):
         """2027-01-01: the Granite GGUF did not load, "ssm_in.weight not found"."""

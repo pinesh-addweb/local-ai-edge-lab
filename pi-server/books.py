@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, functools, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, dialects, gujarati, ledger, lots, places, quotes, whatsapp
+import accounts, banks, dialects, gujarati, sides, ledger, lots, places, quotes, whatsapp
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -2291,7 +2291,9 @@ def quick(text, known_items=(), known_parties=(), roles=DEFAULT_ROLES):
         return None  # books hold what happened: "… to ramesh tomorrow" is asked, and "Tomorrow" is no part of a name
     if gujarati.is_it(text):
         return _gujarati(text, known_items, known_parties, roles)[0]
-    raw = " " + re.sub(r"\s+", " ", re.sub(r"(?i)₹|\brs\.?(?=\s|\d)|\binr\b", " ", text)) + " "
+    if len(re.findall(_N, text)) > 1:  # "100 soap …, 18 rs pc": with "rs" gone it would look like 18 pcs
+        text = _PRICE_EACH.sub(lambda m: m[1] if re.search(r"(?i)(?:\bat|@|\brate|\bprice|\bbhav)\s*$", text[:m.start()]) else " at " + m[1], text)
+    raw = " " + re.sub(r"\s+", " ", re.sub(r"(?i)₹|\brs\.?(?=\s|\d|$)|\binr\b", " ", text)) + " "
     raw = _SCALED.sub(lambda m: fmt_plain(float(m[1].replace(",", "")) * _SCALE.get(m[2][:2].lower(), _SCALE[m[2][0].lower()])), raw)  # "4 thousand" is 4000, not 4
     raw = re.sub(r"(?i)(\d)(" + "|".join(sorted(_UNITS, key=len, reverse=True)) + r")\b", r"\1 \2", raw)  # "10box" → "10 box"
     s = raw.lower()
@@ -3630,6 +3632,8 @@ def _understand(said, user, call=None, model=None):
                 question = gujarati.say("side", said, asked[len("Did you buy or sell "):].split("?")[0])
             elif not a and " or did you pay " in (asked or ""):
                 question = gujarati.say("paid", said)
+            elif not a and (asked or "").startswith("That is more than one thing."):
+                question = gujarati.say("one", said)
         if not a and not question:
             question = "આમ લખી શકો: " + "; ".join(f"\"{x}\"" for x in examples(perms).get("ગુજરાતી", [])) + "."
         return a, question
@@ -3675,7 +3679,7 @@ _SIDE_WORDS = {
                            r"lavya|le aaye|laye)\b|આપણને|(?:આપણે|અમે|મેં) ફોન કર્યો|મંગાવેલ|નાખી ગ|બિલ આવ્યું|બિલ મળ્યું|(?<![\u0a80-\u0aff])લાવ્યા|(?<!રોકડા )(?<!પૈસા )આપી ગયા")}
 
 
-_CAME_BACK = re.compile(r"(?i)\b(?:returned|(?:gave|brought|sent|took|came) back|wapas|wapis|vapas|lauta[a-z]*|pacc?h?h?[au]|pac?h?hi (?:aapi?|apy|muk|mokl|kar)[a-z]*|parat)\b|પાછ[ાીુો]|પરત")
+_CAME_BACK = re.compile(r"(?i)\b(?:returned|(?:gave|brought|sent|took|came) back|wapas|wapis|vapas|lauta[a-z]*|pacc?h?h?[au]|(?<!paisa )(?<!paise )pac?h?hi (?!aa?pi?sh|aa?pe?sh)(?:aapi?|apy|muk|mokl|kar)[a-z]*|parat)\b|પાછ[ાીુો]|પરત")
 _UNLOADED = re.compile(r"\b(?:unloaded|unloading|utaara|utaar gay[aie]|utra|utaryo|utarya|utari gai)\b|ઉતાર્|ઉતારી ગ")  # goods come off a truck here: bought
 
 
@@ -3686,12 +3690,14 @@ _CAME_HERE = re.compile(  # to our shop, or out of theirs: bought
     r"(?i)\bg[ai]*ve us\b(?! back)|\bleft\b.*\bwith us\b|\bh[au]mar[ei] (?:yahan|yaha|godown|dukaan|dukan|shop)\b(?! se\b)|"
     r"^(?!.*\b(?:aa?pa?n[aeiou]+|amar[aeiou])\b).*\b(?:tyath?i|tyanthi|ke yaha[n]? se)\b|^(?!.*(?:આપણ|અમાર)).*ત્યાંથી|"
     r"\bne\b(?!.*\bko\b).*\bbhej[aie]\b|^(?!.*\baa?pa?n[aeiou]).*\bmathi\b.*\b(?:bharavy[aou]|lavy[aou]|lidh[aeiou])\b")
-_BACK_FROM = re.compile(r"(?i)\b(?:tarafa?th?i|pase ?thi|ki taraf se|aavine)\b.*\b(?:pacc?h?ha|wapas)\b|(?:તરફથી|પાસેથી|આવીને).*પાછ|\bcame back from\b")  # they sent it back to us: a sale that came back
+_BACK_FROM = re.compile(r"(?i)^(?!.*(?:\b(?:aavel|lidhel)|આવેલ|લીધેલ)).*?(?:\b(?:tarafa?th?i|pase ?thi|ki taraf se|aavine)\b.*\b(?:pacc?h?ha|wapas)\b|(?:તરફથી|પાસેથી|આવીને).*પાછ|\bcame back from\b)")  # they sent it back to us: a sale that came back
 
 
 _BACK_TO = re.compile(r"(?i)\b(?:aapne|aapane|humne)\b.*\b(?:pacc?h?ha|wapas)\b.*\b(?:aap|di[dy]|kar|kiy|mokl|mokal|bhej)|આપણે(?! ત્યાં).*ને.*પાછ|"
                       r"^(?!.*\bh[ua]m ?ko\b).*(?<!shaam )(?<!tarikh )\bko\b.*\b(?:lauta|wapas)")  # we sent it back
 _PRICE = re.compile(r"(?:\b(?:price|rate|bhav|at)|@|ભાવ)\s*(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)")
+
+_PRICE_EACH = re.compile(r"(?i)(?<![\d.,])(\d[\d,]*(?:\.\d+)?)\s*(?:rs\.?|rupees?|rupaye|rupiya|₹)\s*(?:per\s+|an?\s+|/\s*)?(?:pcs?|pieces?|kgs?|kilo|bags?|bori|box|each|unit|nang|litre|dozen)\b")
 
 
 def _paid_way(said):
@@ -3749,10 +3755,27 @@ def _no_side(said, names):
     return not _ONLY_MONEY.sub("", said).strip()
 
 
+_JOINED = re.compile(r"(?i)\s(?:and|aur|ane|tatha|અને|તથા|તેમજ)\s|[,;]\s")
+
+
+def _two_people(said, parties):
+    """"dinesh ne 145 roll aapya ane suresh pasethi 306 malya": two entries in one sentence, each with its person and its number."""
+    at = [m for m in _JOINED.finditer(said)]
+    for m in at:
+        a, b = said[:m.start()], said[m.end():]
+        if re.search(r"\d", a) and re.search(r"\d", b):
+            one, two = ({p for p in parties if p.lower() in gujarati.names_in(x, [p]).lower()} for x in (a, b))
+            if one and two and not one & two:
+                return True
+    return False
+
+
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     if _ABOUT_STAFF.search(said) and not re.search(r"\d", said) and not set(allowed_actions(perms)) & ADMIN_ACTIONS:
         return None, "Only the owner can add people and change what they may do."  # else the model makes a customer of them
+    if _two_people(said, parties):
+        return None, "That is more than one thing. Please enter one thing at a time, like: \"sold 5 bags rice to Ramesh at 1200\"."
     # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
     lean = "lean" in str(model)
     told = _SETTLED.search(said)
@@ -3777,6 +3800,9 @@ def _by_model(said, perms, items, parties, call, model):
         d.update({"back": True} if "returned" in told else {})
     elif told in ("received", "paid") and d["action"] == "payment":
         d["direction"] = told
+    if d.get("party") and gujarati.SCRIPT.search(str(d["party"])):  # કિરણ or કિરણભાઈ, and the shop has a Kiran
+        hit = gujarati.known_party(str(d["party"]), parties)
+        d["party"] = hit or d["party"]
     if d["action"] == "payment" and not told and d.get("party") and _no_side(said, parties + [str(d["party"])]):
         return None, f"Did you receive money from {d['party']}, or pay money to them?"  # nobody said it: the model would only guess
     known = next((i for i in items if i.lower() == str(d.get("name") or d.get("item") or "").strip().lower()), None)
@@ -3811,6 +3837,14 @@ def _by_model(said, perms, items, parties, call, model):
             return None, f"Did {d['party'] or 'they'} send {d['item'] or 'the goods'} back to you, or did you send it back?"
         if not told and d.get("back") and d["action"] == "sale" and _BACK_TO.search(said):
             return None, f"Did you send {d['item'] or 'the goods'} back to {d['party'] or 'them'}, or did they send it back?"
+        way = None if told else sides.said(said, d["party"], "back" if d.get("back") else "goods")
+        if way in sides.GOODS and way != d["action"]:
+            return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}?".replace("  ", " ")
+        if way in sides.BACK and (way == "they returned") != (d["action"] == "sale"):
+            return None, f"Did {d['party']} send {d['item'] or 'the goods'} back to you, or did you send it back?"
+        m = _PRICE_EACH.search(low)  # "18 rs pc": said to be the price, whatever the model made of it
+        if m and d.get("rate") and float(m[1].replace(",", "")) == d.get("qty") != d["rate"]:
+            d["qty"], d["rate"] = d["rate"], d["qty"]
         m = _PRICE.search(low)
         if m and d.get("rate") and float(m[1].replace(",", "")) == d.get("qty") != d["rate"]:
             return None, f"Is {fmt_plain(d['qty'])} the price? Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
@@ -3824,7 +3858,7 @@ def _by_model(said, perms, items, parties, call, model):
         if not what and re.search(r"\d", str(d["item"])):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
     if d.get("action") == "payment":
-        way = None if told else _paid_way(said)
+        way = None if told else _paid_way(said) or sides.said(said, d.get("party"), "money")
         if d.get("direction") not in ("received", "paid"):  # "we owed Hetal, cleared 500": the model wrote "owed"
             d["direction"] = way
         if way and way != d["direction"]:

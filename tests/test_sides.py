@@ -1,0 +1,95 @@
+"""Who gave and who got, by the grammar of the sentence. python3 -m unittest tests.test_sides"""
+import os, sys, tempfile, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "pi-server"))
+import books  # noqa: E402
+import sides  # noqa: E402
+
+SAID = [
+    ("પૂજાએ બિલ પેટે રોકડા 27,500 આપી દીધા", "Pooja", "money", "received"),
+    ("નોંધ કરો ચેતને માલના પૈસા ૩૫,૫૦૦ બેંકથી મોકલી આપ્યા", "Chetan", "money", "received"),
+    ("ચેતનને બિલ પેટે 500 આપ્યા", "Chetan", "money", "paid"),
+    ("તુષારના જૂના 4,375 ભર્યા", "Tushar", "money", "paid"),
+    ("વસૂલી: જયેશ, 5500 રોકડા", "Jayesh", "money", "received"),
+    ("rameshe 850 aapya juna khata na", "Ramesh", "money", "received"),
+    ("ramesh ne 850 aapya juna khata na", "Ramesh", "money", "paid"),
+    ("farida ke bill ka 17048 bhar diya", "Farida", "money", "paid"),
+    ("Kanti gave 26500 gpay for the old balance", "Kanti", "money", "received"),
+    ("transferred 611 to mohan gpay", "Mohan", "money", "paid"),
+    ("મેં સીતાને 51 કિગ્રા તુવેર દાળ @232.5 આપ્યા", "Sita", "goods", "sale"),
+    ("આપણે અનિતાના દુકાનેથી ૧૪૧ લિટર સીંગતેલ ખરીદ્યા", "Anita", "goods", "purchase"),
+    ("શાહ ટ્રેડર્સના દુકાને 11.5 કિલો બટાકા પહોંચાડ્યા", "Shah Traders", "goods", "sale"),
+    ("suno aaj Patel Brothers ne aaj saman liya, 40 kilo mirchi powder", "Patel Brothers", "goods", "sale"),
+    ("purchase sugar 50kg kumar traders 38/kg", "Kumar Traders", "goods", "purchase"),
+    ("ali purchased 16 sacks cement from our shop", "Ali", "goods", "sale"),
+    ("જિગ્નેશના માણસ સાબુ ૫૬ બોક્સ પાછા આપી ગયો", "Jignesh", "back", "they returned"),
+    ("કિરણના ત્યાંથી ઘઉં ૧૨ ગુણી પાછા આવ્યા", "Kiran", "back", "they returned"),
+    ("ઇમરાન તરફથી આવેલા 171 લિટર સીંગતેલ પાછા મોકલ્યા", "Imran", "back", "we returned"),
+    ("7.5kgs toor dal was spoiled, returned to Tushar.", "Tushar", "back", "we returned"),
+    # nothing settles these: no opinion
+    ("મહેશે ફોન કર્યો એટલે ઘઉં 196 બોરી મોકલ્યા", "Mahesh", "goods", None),
+    ("ramesh 500", "Ramesh", "money", None),
+    ("sold 5 bags rice", "", "goods", "none"),
+]
+
+
+class SidesTest(unittest.TestCase):
+    def test_the_words_settle_it(self):
+        for text, who, kind, want in SAID:
+            with self.subTest(text):
+                self.assertEqual(sides.said(text, who, kind), None if want == "none" else want)
+
+
+class AskTest(unittest.TestCase):
+    """The model says the opposite of the words: the app asks. It says the same: the entry goes through."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        old = os.environ.get("ACCOUNTS_DIR")
+        os.environ["ACCOUNTS_DIR"] = self.tmp.name
+        self.addCleanup(lambda: os.environ.pop("ACCOUNTS_DIR") if old is None else os.environ.__setitem__("ACCOUNTS_DIR", old))
+        self.o = {"name": "o", "admin": True}
+        for i in ("Rice", "Soap"):
+            books.do({"action": "add_item", "name": i, "unit": "bag", "stock": 900}, self.o)
+        for p in ("Pooja", "Gupta Store"):
+            books.do({"action": "add_party", "name": p, "kind": "both"}, self.o)
+
+    def read(self, text, **answer):
+        return books.understand(text, self.o, call=lambda *a, **k: dict(answer), model="edge-lab-test-lean")
+
+    def test_payment(self):
+        text = "પૂજાએ જૂના બિલ પેટે રોકડા 27,500 આપી દીધા"
+        a, q = self.read(text, action="payment", party="Pooja", direction="paid", amount=27500)
+        self.assertTrue(a is None and q, (a, q))
+        a, q = self.read(text, action="payment", party="Pooja", direction="received", amount=27500)
+        self.assertEqual(a and a["direction"], "received", q)
+
+    def test_quantity_and_price_are_not_swapped(self):
+        a, q = self.read("got 100 soap from gupta store yesterday, 18 rs pc", action="purchase", party="Gupta Store", item="Soap", qty=18, rate=100)
+        self.assertEqual((a["qty"], a["rate"]), (100, 18), q)
+
+    def test_paying_later_is_not_goods_coming_back(self):
+        a, q = self.read("gupta store na tyanthi 20 bori chokha aavya, paisa pachhi aapishu", action="purchase", party="Gupta Store", item="Rice", qty=20, paid="credit")
+        self.assertEqual(a and a["action"], "purchase", q)
+
+    def test_two_entries_in_one_sentence_are_asked(self):
+        for text in ("pooja ne 145 bori chokha aapya ane gupta store pasethi 306 malya", "પૂજાને 5 ચોખા આપ્યા અને ગુપ્તા સ્ટોર પાસેથી 300 મળ્યા"):
+            a, q = self.read(text, action="sale", party="Pooja", item="Rice", qty=5)
+            self.assertTrue(a is None and q in books.gujarati.TEXT["one"], (text, a, q))
+
+    def test_names_become_the_shops_own(self):
+        books.do({"action": "add_party", "name": "Kiran", "kind": "both"}, self.o)
+        books.do({"action": "add_item", "name": "copy", "unit": "dozen", "stock": 90}, self.o)
+        a, q = self.read("ખરીદી નોંધો: કિરણભાઈના ટ્રકમાં 4 બોરી ચોખા 2750 ના ભાવે ઉતારી ગયા", action="purchase", party="કિરણ", item="Rice", qty=4, rate=2750)
+        self.assertEqual(a and a["party"], "Kiran", q)
+        a, q = self.read("વેચાણ છે: પૂજા, 24 dozen નોટબુક, 376.5 રૂપિયાના ભાવે", action="sale", party="Pooja", item="નોટબુક", qty=24, rate=376.5)
+        self.assertEqual(a and a["item"], "copy", q)
+
+    def test_rs_at_the_end(self):
+        self.assertEqual(books.quick("sold 5 rice to Pooja at 1200 rs", ["Rice"], ["Pooja"])["rate"], 1200)
+
+
+if __name__ == "__main__":
+    unittest.main()

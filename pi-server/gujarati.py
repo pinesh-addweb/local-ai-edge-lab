@@ -88,7 +88,7 @@ _GOODS = {"rice|chawal|chokha": "ચોખા રાઇસ રાઈસ | chokha
           "soap|sabun|sabu": "સાબુ સોપ | sabu", "biscuits|biscuit": "બિસ્કિટ બિસ્કીટ બિસ્કુટ | biscuit biskit", "wheat flour|atta|flour": "ઘઉંનો_લોટ ઘઉંનાં_લોટ લોટ આટો | ghau_no_lot ghauno_lot lot",
           "wheat|gehu|gehun|ghau": "ઘઉં | ghau ghaun", "cooking oil|oil|tel": "તેલ ખાદ્ય_તેલ ખાવાનું_તેલ રસોઈનું_તેલ | tel khavanu_tel", "toor dal|tuver dal|dal": "તુવેર_દાળ તુવેરદાળ તુવેરની_દાળ દાળ | tuver_dal tuverdal",
           "salt|namak|mithu": "મીઠું | mithu", "milk|doodh|dudh": "દૂધ | dudh", "ghee|ghi": "ઘી | ghee", "jaggery|gol|gud": "ગોળ | gol", "potato|potatoes|aloo|bataka": "બટાકા બટેટા | bataka bateta",
-          "onion|onions|pyaz|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|moongfali tel|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks": "નોટબુક | notebook",
+          "onion|onions|pyaz|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|moongfali tel|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks|copy": "નોટબુક | notebook copies",
           "pen|pens": "પેન | pen",
           "cement": "સિમેન્ટ | siment", "paint|rang": "પેઇન્ટ પેઈન્ટ | peint", "wire|wires": "વાયર | vayar", "led bulb|led bulbs|bulb": "એલઇડી_બલ્બ એલઈડી_બલ્બ બલ્બ | elaidi_balb balb",
           "moong|mung": "મગ | mag", "chilli powder|mirchi powder|lal mirch": "મરચું_પાવડર મરચું લાલ_મરચું | marchu_pavadar marchu", "turmeric|haldi": "હળદર | haldar haladar",
@@ -155,6 +155,8 @@ TEXT = {  # what we answer: (ગુજરાતી, in English letters)
     "gone": ("તૂટેલા, બગડેલા કે ખોવાયેલા માલ માટે સ્ટોક સુધારો: \"ચોખાનો સ્ટોક 25 કરો\".",
              "Tutela, bagdela ke khovayela maal mate stock sudharo: \"chokha no stock 25 karo\"."),
     "which": ("કઈ વસ્તુ: {}? આખું નામ લખો.", "Kai vastu: {}? Aakhu naam lakho."),
+    "one": ("એક સાથે એક જ એન્ટ્રી લખો, બીજી તેના પછી. જેમ કે: \"રમેશને 5 બોરી ચોખા 1200 ના ભાવે વેચ્યા\".",
+            "Ek sathe ek j entry lakho, biji tena pachhi. Jem ke: \"ramesh ne 5 bori chokha 1200 na bhave vechya\"."),
     "undo": ("છેલ્લી એન્ટ્રી રદ કરવા લખો: \"છેલ્લું વેચાણ રદ કરો\".", "Chhelli entry radd karva lakho: \"chhellu vechan radd karo\".")}
 EXAMPLES = [  # (permission, sentences): each one works as it is. The books put the shop's own names in
     ("sale.add", ["રમેશને 5 બોરી ચોખા 1200 ના ભાવે રોકડા વેચ્યા", "ramesh ne 2 bori chokha 1200 ma udhar vechya"]), ("purchase.add", ["કુમાર પાસેથી 10 બોરી ચોખા 1000 ના ભાવે ઉધાર ખરીદ્યા"]),
@@ -290,6 +292,16 @@ def _known(chunk, items, parties):
     exact = next((f for f in found if f[2] is None), None)
     cut = next((f for f in found if f[2] == "BY"), None)
     return cut if cut and chunk[-1].endswith(("ે", "એ")) and (not exact or exact[1] == cut[1]) else exact or found[0]
+
+
+def known_party(name, parties):
+    """The shop's own spelling of a person's name (કિરણભાઈ → Kiran), or None."""
+    words = [norm(w) for w in name.split()]
+    try:
+        found = words and _known(words, (), parties)
+    except Ask:
+        return None
+    return found[1] if found else None
 
 
 def _good(words, items):

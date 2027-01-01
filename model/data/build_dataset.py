@@ -26,7 +26,7 @@ SOURCES = os.path.join(HERE, "sources")
 LOG_FILE = os.path.join(common.ROOT, ".data", "understand.jsonl")  # real examples logged by the app (private)
 NOT_FOUND = "I don't find that in your documents."
 BASE_COUNTS = {"understand": 400, "formula": 800, "books": 1500}
-TALK_COUNTS = (10500, 700)
+TALK_COUNTS = (20000, 700)
 REPEAT = {"honest": 4}  # books: freely worded sentences (talk.py) for training, and for the test: ways of saying it never trained on  # generated examples per skill at --scale 1
 
 
