@@ -868,7 +868,7 @@ def goods_in(text, whole=False):
     whole: the text must be that name and nothing else ("chana dal" is not "dal")."""
     if not _GOODS_SAID:
         rows = [(w.replace("_", " "), k) for k, said in _GOODS.items() for w in k.split("|") + said.replace("|", " ").split()]
-        _GOODS_SAID.extend((re.compile(r"(?<![\w\u0a80-\u0aff])" + re.escape(w.lower()) + r"(?:s|es|ni|na|nu|no)?(?![\w\u0a80-\u0aff])"), k)
+        _GOODS_SAID.extend((re.compile(r"(?<![\w\u0a80-\u0aff])" + re.escape(w.lower()) + r"(?:s|es|ni|na|nu|no|નો|ની|ના|નું)?(?![\w\u0a80-\u0aff])"), k)
                            for w, k in sorted(rows, key=lambda r: -len(r[0])))
     found, low = set(), re.sub(r"(\d)([^\d\s.,])", r"\1 \2", text.lower())
     for rx, k in _GOODS_SAID:

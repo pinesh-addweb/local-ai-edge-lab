@@ -87,6 +87,17 @@ class AskTest(unittest.TestCase):
         a, q = self.read("વેચાણ છે: પૂજા, 24 dozen નોટબુક, 376.5 રૂપિયાના ભાવે", action="sale", party="Pooja", item="નોટબુક", qty=24, rate=376.5)
         self.assertEqual(a and a["item"], "copy", q)
 
+    def test_a_unit_is_not_an_item(self):
+        a, q = self.read("સાબુનો માલ આવ્યો ગુપ્તા સ્ટોર તરફથી, 72 નંગ, પૈસા આપવાના બાકી છે", action="purchase", party="Gupta Store", item="નંગ", qty=72, paid="credit")
+        self.assertEqual(a and a["item"], "Soap", q)
+
+    def test_may_i_is_a_question(self):
+        a, q = self.read("pooja se 20 kilo chawal le lu kya 50 me?", action="purchase", party="Pooja", item="Rice", qty=20, rate=50)
+        self.assertIsNone(a)
+
+    def test_into_our_account_is_received(self):
+        self.assertEqual(sides.said("kumar traders e 6500 online nakhya aapna khata ma", "Kumar Traders", "money"), "received")
+
     def test_rs_at_the_end(self):
         self.assertEqual(books.quick("sold 5 rice to Pooja at 1200 rs", ["Rice"], ["Pooja"])["rate"], 1200)
 

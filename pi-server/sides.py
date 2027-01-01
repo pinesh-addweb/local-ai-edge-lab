@@ -17,7 +17,7 @@ _THEY_LEFT = re.compile(r"(?i)\b(?:aapi|kari|muki|lai|bhari|utari) ga(?:y[aoie]|
 _FROM_PLACE = re.compile(r"(?i)^(?:dukanethi|dukanthi|tyanthi|tyathi|godaunmanthi|godaunthi|દુકાનેથી|દુકાનથી|દુકાનમાંથી|ત્યાંથી|ગોડાઉનમાંથી|ગોડાઉનથી)$")
 _TO_PLACE = re.compile(r"(?i)^(?:dukane|tya|tyan|ghare|દુકાને|ત્યાં|ઘરે|ઘેર)$")
 _PHONED = re.compile(r"(?i)\b(?:fon|phone|order|ordar)\b|ફોન|ઓર્ડર")  # "Harshad phoned, so …": the ending belongs to the phoning
-_TITLE = {"money": [("received", re.compile(r"(?i)\bvas(?:oo|u)li\b|વસૂલી|\bjama tha(?:ya|yu|i)\b|જમા થ|ખાતામાં આવ|પૈસા આવ્યા")), ("paid", re.compile(r"(?i)\bchukavani\b|ચૂકવણી"))],
+_TITLE = {"money": [("received", re.compile(r"(?i)\bvas(?:oo|u)li\b|વસૂલી|\bjama tha(?:ya|yu|i)\b|જમા થ|ખાતામાં આવ|પૈસા આવ્યા|\b(?:nakhya|nakhyu|bharya|mokalya|aapya) aa?pa?na (?:khata|ekaunt|account)|આપણા ખાતામાં")), ("paid", re.compile(r"(?i)\bchukavani\b|ચૂકવણી"))],
           "goods": [("sale", re.compile(r"(?i)\b(?:vechan|bikri)\s*:|વેચાણ\s*:|નામે બિલ|\bna(?:me| naam ka) bil|ને બિલ આપ્યું|\bne bil aapyu")), ("purchase", re.compile(r"(?i)\bkharidi\s*:|ખરીદી\s*:"))]}
 _THEIR_MAN = re.compile(r"(?i)\bmanas\b(?!ne)|માણસ(?!ને)")
 
@@ -70,7 +70,7 @@ def _gujarati(text, party, kind):
 _P = "§"  # stands for the person's name
 _ENGLISH = {
     "money": [("paid", r"\b(?:paid|transferred|sent|gave|cheque|check|handed|out)\b[^§]*\bto §|\b(?:we|i) (?:settled|cleared)\b[^§]*\bwith §|\b(?:we|i) (?:paid|gave|sent) §|^(?:paid|gave|sent) §|§ came for (?:the |his |her |their )?(?:payment|money)|\bwe owed §"),
-              ("received", r"§ came and (?:cleared|paid|settled|gave)|§ put\b.*\bour account|§ (?:gave|sent|paid|settled|cleared|transferred|returned)\b(?! by us)|\b(?:received|got|collected)\b[^§]*\bfrom §")],
+              ("received", r"§ came and (?:cleared|paid|settled|gave)|§ put\b.*\bour account|§ e\b.*\b(?:nakhya|nakhyu|bharya|mokalya|aapya)\b.*\baa?pa?na (?:khata|account)|§ (?:gave|sent|paid|settled|cleared|transferred|returned)\b(?! by us)|\b(?:received|got|collected)\b[^§]*\bfrom §")],
     "goods": [("purchase", r"\b(?:bought|got|purchased?|collected|received|came|arrived)\b[^§]*\bfrom §|(?<!needed )\b(?:i|we) took\b[^§]*\bfrom §|\btruck of § came|§ (?:brought|dropped off|supplied|delivered|filled our)\b|^[^\w§]*(?:purchased?|bought)\b(?! by\b)"),
               ("sale", r"\b(?:sold|gave|delivered|sent|loaded)\b[^§]*\b(?:to|for) §|\bat the shop of §|\bto the (?:house|shop) of §|\bwent to §|\bbill for §|§ (?:his|her) (?:boy|man|driver) (?:took|picked)|§ (?:needed stock|took|bought|purchased|picked|collected)\b|^[^\w§]*sold\b(?! (?:by|us)\b)")],
     "back": [("we returned", r"\b(?:returned|sent back|gave back|took back)\b[^§]*\bto §"),

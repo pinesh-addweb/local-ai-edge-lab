@@ -3725,9 +3725,16 @@ def _paid_way(said):
     return "received" if us and not them else "paid" if them and not us else None
 
 
+_ONLY_UNIT = re.compile(r"(?i)nang|nag|pcs?|pieces?|kilo|kgs?|bori|guni|bags?|box|peti|dozen|darjan|litre|નંગ|પીસ|કિલો|કિગ્રા|બોરી|ગુણી|પેટી|બોક્સ|ડઝન|લિટર|લીટર")
+_MAY_I = re.compile(r"(?i)\b(?:lu|loo|lun|du|dun|doon|karu|karun|kharid[uo]n?|bech(?:u|un|oon)) kya\b|^\s*(?:should|shall|can|may) (?:i|we)\b|\bkya (?:main|mai|hum)\b.*\b(?:lu|du|le|de)\b|(?:લઉં|લઉ|આપું|વેચું|ખરીદું)(?: કે| ને)?\s*\?|\b(?:lau|aapu|vechu|kharidu)(?: ke| ne)?\s*\?")
+
+
 def _other_item(item, said, items):
     """The shop's item that the sentence names, when the model wrote another one ("khand" → Soap); None when there is no doubt."""
     mine, told = gujarati.goods_in(str(item or "")), gujarati.goods_in(said)
+    if _ONLY_UNIT.fullmatch(str(item or "").strip()):  # "72 નંગ": that is how many, not what
+        named = [i for i in items if gujarati.goods_in(i) == told] if told else []
+        return named[0] if len(named) == 1 else ""
     if len(told) == 1 and not any(i.lower() == str(item or "").strip().lower() for i in items):  # not one of the shop's names
         if mine == told and gujarati.goods_in(str(item), whole=True):  # "Wheat Flour" is the shop's "atta"; "chana dal" stays itself
             same = [i for i in items if gujarati.goods_in(i, whole=True) == told]
@@ -3774,6 +3781,8 @@ def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     if _ABOUT_STAFF.search(said) and not re.search(r"\d", said) and not set(allowed_actions(perms)) & ADMIN_ACTIONS:
         return None, "Only the owner can add people and change what they may do."  # else the model makes a customer of them
+    if _MAY_I.search(said):  # "… le lu kya 50 me?"
+        return None, "Is that a question, or has it happened? Only what has happened is written in the books."
     if _two_people(said, parties):
         return None, "That is more than one thing. Please enter one thing at a time, like: \"sold 5 bags rice to Ramesh at 1200\"."
     # plain JSON, as it was trained: a forced schema makes it write its keys in another order, and then it writes nonsense
