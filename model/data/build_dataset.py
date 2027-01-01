@@ -881,6 +881,17 @@ def dedupe(rows):
     return out
 
 
+def _asked(row):
+    """What was said, without the names and the date around it: the same sentence with another shop list is still the same sentence."""
+    return row["skill"], re.sub(r"\s+", " ", row["messages"][1]["content"].split("\nSaid: ")[-1]).strip().lower()
+
+
+def unseen(val, train):
+    """Held-out examples whose sentence is not in the training data. Otherwise the score says how well it remembers."""
+    known = {_asked(r) for r in train}
+    return [r for r in val if _asked(r) not in known]
+
+
 def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1, prompts=None, use_logs=True,
           private_evals=False, evals_in_train=False, log=print, lean=False):
     """Write train.jsonl + val.jsonl; returns {skill: (train, val)}. prompts overrides the app's (tests only)."""
@@ -921,7 +932,8 @@ def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1
             else:
                 extra_val = ev
         tr, va = split(rng, dedupe(rows), val_frac)
-        tr, va = dedupe(tr + extra_train), dedupe(va + extra_val)
+        tr = dedupe(tr + extra_train)
+        va = unseen(dedupe(va + extra_val), tr)
         if lean:
             for r in tr + va:
                 r["messages"][2]["content"] = json.dumps(json.loads(r["messages"][2]["content"]), ensure_ascii=False, separators=(",", ":"))

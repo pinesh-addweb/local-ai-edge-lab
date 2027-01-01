@@ -7,7 +7,7 @@
 - json_call(): one short JSON reply (understand step, word problems, books): no thinking, temperature 0
 - GEN_LOCK: one generation at a time on small hardware
 """
-import json, os, queue, threading, time, urllib.error, urllib.request
+import json, math, os, queue, threading, time, urllib.error, urllib.request
 
 from ram import MIN_FREE_MB, ram_need_mb
 
@@ -164,6 +164,17 @@ def generate(body, keepalive_s=10.0):
         stop.set()
 
 
+class Reply(dict):
+    """A JSON answer that knows how sure the model was: the probability of its least certain word, 0 to 1 (None: Ollama did not say)."""
+    sure = None
+
+
+def _sure(tokens):
+    """The least certain step of an answer. One doubtful word (sold or bought, 15 or 50) is enough to make an entry wrong."""
+    found = [t["logprob"] for t in tokens or [] if isinstance(t, dict) and isinstance(t.get("logprob"), (int, float))]
+    return math.exp(min(found)) if found else None
+
+
 def json_call(model, system, user, num_predict=160, timeout=120, num_ctx=None, schema=None):
     """One short JSON answer (no thinking, temperature 0) → dict, or None on any failure (callers fall back to rules).
     schema: a JSON schema Ollama enforces while generating: always valid JSON, only allowed values (small models
@@ -176,13 +187,17 @@ def json_call(model, system, user, num_predict=160, timeout=120, num_ctx=None, s
     opts = {"temperature": 0, "num_predict": num_predict}
     if num_ctx:
         opts["num_ctx"] = num_ctx
-    req = {"model": model, "stream": False, "think": False, "keep_alive": KEEP_ALIVE, "format": schema or "json",
+    req = {"model": model, "stream": False, "think": False, "keep_alive": KEEP_ALIVE, "format": schema or "json", "logprobs": True,
            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "options": opts}
     try:
         with GEN_LOCK:
             with with_think_fallback(req) as r:
-                reply = json.loads(r.read()).get("message", {}).get("content", "")
-        d = json.loads(reply)
-        return d if isinstance(d, dict) else None
+                got = json.loads(r.read())
+        d = json.loads(got.get("message", {}).get("content", ""))
+        if not isinstance(d, dict):
+            return None
+        d = Reply(d)
+        d.sure = _sure(got.get("logprobs"))
+        return d
     except Exception:
         return None

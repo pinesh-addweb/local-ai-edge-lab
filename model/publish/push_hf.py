@@ -9,7 +9,7 @@ The token is read from the HF_TOKEN environment variable only and never written 
 Refuses when model/eval/results.json is missing or did not pass (eval/compare.py), unless --force.
 Needs: pip install huggingface_hub (not for --dry-run).
 """
-import argparse, json, os, sys
+import argparse, json, os, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common  # noqa: E402
@@ -60,6 +60,7 @@ def write_card(out, name, repo, cfg, r):
         text = text.replace("{{%s}}" % k, str(v))
     with open(os.path.join(out, "README.md"), "w", encoding="utf8") as f:
         f.write(text)
+    shutil.copyfile(os.path.join(common.MODEL_DIR, "LICENSE"), os.path.join(out, "LICENSE"))  # Apache-2.0, as the base model asks
     if r:
         with open(os.path.join(out, "results.json"), "w") as f:
             json.dump(r, f, indent=1)

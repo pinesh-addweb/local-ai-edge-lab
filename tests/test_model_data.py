@@ -44,6 +44,13 @@ class BuildTest(unittest.TestCase):
             self.assertGreater(tr, 0, skill)
             self.assertGreater(va, 0, skill)
 
+    def test_nothing_held_out_was_trained_on(self):
+        known = {bd._asked(r) for r in self.train}
+        self.assertEqual([r["id"] for r in self.val if bd._asked(r) in known], [])
+        for name in ("app_exam.jsonl", "app_exam2.jsonl", "app_exam3.jsonl"):  # the exams written by hand
+            for r in read(os.path.join(ROOT, "model", "eval", name)):
+                self.assertNotIn(("books", re.sub(r"\s+", " ", r["said"]).strip().lower()), known)
+
     def test_chat_format(self):
         for r in self.rows:
             roles = [m["role"] for m in r["messages"]]
@@ -277,6 +284,32 @@ class NotebookTest(unittest.TestCase):
             for path in re.findall(r"(?:python3|bash) (model/\S+)", "\n".join(cells)):
                 self.assertTrue(os.path.exists(os.path.join(ROOT, path)), path)
 
+
+
+class PublishTest(unittest.TestCase):
+    def test_the_model_page(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "publish"))
+        import push_hf
+        scores = {"tuned": "edge-lab-0.6b-lean", "base": "qwen3:0.6b", "passed": True, "date": "2026-12-31T00:00:00",
+                  "skills": {"books": {"n": 300, "base": {"score": 0.0}, "tuned": {"score": 73.3}}}, "overall": {"qwen3:0.6b": 0.0, "edge-lab-0.6b-lean": 73.3}}
+        with tempfile.TemporaryDirectory() as tmp:
+            push_hf.write_card(tmp, "edge-lab-0.6b-lean-r3", "", push_hf.common.read_config(), scores)
+            with open(os.path.join(tmp, "README.md"), encoding="utf8") as f:
+                card = f.read()
+            self.assertNotIn("{{", card)
+            self.assertIn("base_model: Qwen/Qwen3-0.6B", card)
+            self.assertIn("73.3%", card)
+            with open(os.path.join(tmp, "LICENSE"), encoding="utf8") as f:
+                self.assertIn("Apache License", f.read())
+
+
+class SureTest(unittest.TestCase):
+    def test_the_least_certain_word_counts(self):
+        import llm
+        self.assertAlmostEqual(llm._sure([{"logprob": 0.0}, {"logprob": -0.6931}, {"logprob": -0.1}]), 0.5, 3)
+        for nothing in (None, [], ["x"], [{}], [{"logprob": None}]):
+            self.assertIsNone(llm._sure(nothing))
+        self.assertEqual(llm.Reply({"action": "sale"}), {"action": "sale"})
 
 if __name__ == "__main__":
     unittest.main()
