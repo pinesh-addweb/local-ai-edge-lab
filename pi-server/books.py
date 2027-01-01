@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, gujarati, ledger, places
+import accounts, banks, gujarati, ledger, places, quotes
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -43,7 +43,7 @@ ACTIONS = ["purchase", "sale", "add_item", "payment", "expense", "stock", "repor
            "invite_user", "set_role", "add_column", "cancel", "set_field", "edit", "edit_item", "add_party", "edit_party",
            "delete", "export", "set_perms", "reset_password", "bill", "transfer", "lock_books", "shop_details", "export_report",
            "add_place", "edit_place", "delete_place", "move_stock", "count_stock",
-           "add_bank", "edit_bank", "delete_bank"]
+           "add_bank", "edit_bank", "delete_bank", "quote", "edit_quote", "close_quote", "quote_sale"]
 ADMIN_ACTIONS = {"create_role", "grant", "revoke", "invite_user", "set_role", "add_column", "set_perms", "reset_password",
                  "lock_books", "shop_details"}
 NEEDS = {"purchase": "purchase.add", "sale": "sale.add", "add_item": "items.edit", "payment": "payment.add",
@@ -51,7 +51,8 @@ NEEDS = {"purchase": "purchase.add", "sale": "sale.add", "add_item": "items.edit
          "edit_item": "items.edit", "add_party": "parties.edit", "edit_party": "parties.edit", "export": "data.export",
          "transfer": "transfer.add", "bill": "sale.add", "export_report": "data.export",
          "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit",
-         "add_bank": "transfer.edit", "edit_bank": "transfer.edit", "delete_bank": "transfer.edit"}
+         "add_bank": "transfer.edit", "edit_bank": "transfer.edit", "delete_bank": "transfer.edit",
+         "quote": "sale.add", "edit_quote": "sale.add", "close_quote": "sale.add", "quote_sale": "sale.add"}
 BY_TABLE = ("cancel", "set_field", "edit", "delete")  # these need the .edit permission of their list
 READ_ONLY = {"stock", "report", "export", "export_report"}
 ENTRY_TABLES = ("sales", "purchases", "payments", "expenses", "transfers")
@@ -169,6 +170,8 @@ def _make(path):
         _to_v5(con)
     if version < 6:
         _to_v6(con)
+    if version < 7:
+        _to_v7(con)
     con.close()
 
 
@@ -246,6 +249,16 @@ def _to_v6(con):
         for table in ("sales", "purchases", "payments", "expenses"):
             con.execute(f"ALTER TABLE {table} ADD COLUMN bank INTEGER DEFAULT 0")
         con.execute("PRAGMA user_version = 6")
+    con.commit()
+
+
+def _to_v7(con):
+    """Version 7: quotations, beside the books."""
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("PRAGMA user_version").fetchone()[0] < 7:
+        con.execute("CREATE TABLE quotes (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, valid TEXT, party TEXT, lines TEXT, total REAL, note TEXT DEFAULT '', "
+                    "closed INTEGER DEFAULT 0, bill INTEGER, by_user TEXT, created INTEGER)")
+        con.execute("PRAGMA user_version = 7")
     con.commit()
 
 
@@ -537,6 +550,16 @@ def _clean(action):
         a.update(amount=_num(action.get("amount"), "Amount"), date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
         if action.get("group") in ledger.GROUPS:
             a["group"] = action["group"]  # what a new account is
+    elif kind in ("quote", "edit_quote", "close_quote", "quote_sale"):
+        if kind != "quote":
+            a["id"] = int(_num(action.get("id"), "Quotation number"))
+        if kind in ("quote", "edit_quote"):
+            quotes.clean(a, action)
+        elif kind == "close_quote":
+            a["reopen"] = bool(action.get("reopen"))
+        else:
+            a.update(paid=action.get("paid") if action.get("paid") in ("cash", "bank", "credit") else "credit", date=_when_entered(action.get("date")),
+                     **{f: _name(action[f], f, 40) for f in ("bank", "place") if action.get(f)})
     elif kind in ("add_bank", "edit_bank", "delete_bank"):
         a["name"] = _name(action.get("name"), "bank account", 40)
         if kind == "edit_bank":
@@ -787,7 +810,8 @@ def _resolve(a, user):
     k = a["action"]
     if k not in ("sale", "cancel", "edit", "edit_item", "add_party", "edit_party", "delete", "export", "purchase", "add_item", "bill",
                  "payment", "expense", "transfer", "report", "export_report", "lock_books",
-                 "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank"):
+                 "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank",
+                 "quote", "edit_quote", "quote_sale", "close_quote"):
         return
     with db() as con:
         if a.get("date") and k != "lock_books":
@@ -798,9 +822,21 @@ def _resolve(a, user):
                 if not i and k != "count_stock":
                     del x["place"]  # the shop itself is where goods are when nothing is said
             banks.tidy(con, x)
+        if k in ("edit_quote", "quote_sale"):
+            quotes.must_be_open(con, a["id"])
+        elif k == "close_quote":
+            quotes.get(con, a["id"])
+        if k == "quote_sale":  # from here on it is an ordinary bill, checked like one
+            a["sale"] = _clean(quotes.as_bill(quotes.get(con, a["id"]), a))
+            for x in [a["sale"]] + a["sale"]["lines"]:
+                if x.get("place"):
+                    i, x["place"] = places.find(con, x["place"])
+                    if not i:
+                        del x["place"]
+                banks.tidy(con, x)
         if k in ("sale", "purchase"):
             _rate(con, a)
-        elif k == "bill":
+        elif k in ("bill", "quote", "edit_quote"):
             for x in a["lines"]:
                 _rate(con, x)
         elif k in ("add_place", "edit_place", "delete_place"):
@@ -1050,7 +1086,7 @@ def _line(con, a):
 def card(a, user=None):
     """Plain-words lines for the confirm card (before it is saved), the owner's own columns last."""
     more = ["Date: " + day_s(a["date"])] if a["action"] in ("payment", "expense", "transfer", "bill") and a["date"] != today() else []
-    if a.get("note") and a["action"] in ("sale", "purchase", "payment", "expense", "transfer", "bill"):
+    if a.get("note") and a["action"] in ("sale", "purchase", "payment", "expense", "transfer", "bill", "quote", "edit_quote"):
         more.append("Note: " + a["note"])
     if a["action"] in ("sale", "purchase", "payment", "expense", "bill"):
         with db() as con:
@@ -1085,6 +1121,13 @@ def _short(con, a, need=None):
 
 def _card(a, see=False):
     k = a["action"]
+    if k == "quote_sale":
+        return [f"📝 Quotation {quotes.no(a['id'])} becomes a sale"] + card(a["sale"])
+    if k == "close_quote":
+        return [f"📝 {'Open' if a['reopen'] else 'Close'} quotation {quotes.no(a['id'])}"] + ([] if a["reopen"] else ["It stays in the list, marked as closed."])
+    if k in ("quote", "edit_quote"):
+        with db() as con:
+            return quotes.card(con, a)
     with db() as con:
         if k in ("add_bank", "edit_bank", "delete_bank"):
             return [{"add_bank": f"🏦 New bank account: {a['name']}", "edit_bank": f"✏ {a['name']} is now called {a.get('new_name')}", "delete_bank": f"🗑 Delete {a['name']}"}[k]] + \
@@ -1262,7 +1305,8 @@ def _stock_moved(con, item_id, qty, rate, kind, user, now, place=0):
 
 
 ENTERS = {"purchase", "sale", "add_item", "payment", "expense", "edit", "edit_item", "add_party", "edit_party", "delete", "bill", "transfer",
-          "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank"}
+          "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank",
+          "quote", "edit_quote", "close_quote", "quote_sale"}
 
 
 def _set_bank(con, table, rid, a):
@@ -1276,6 +1320,14 @@ def _save(con, a, user, now, bill=None):
     k = a["action"]
     if a.get("date"):
         _open(con, a["date"])
+    if k in ("quote", "edit_quote", "close_quote"):
+        return quotes.save(con, a, user, now)
+    if k == "quote_sale":
+        quotes.must_be_open(con, a["id"])  # again, inside the lock: two people may press it together
+        out = _save(con, a["sale"], user, now)
+        con.execute("UPDATE quotes SET bill = ? WHERE id = ?", (out["bill"], a["id"]))
+        _audit(con, user, k, {"id": a["id"], "bill": out["bill"]})
+        return out
     if k == "bill":
         outs, at = [], None
         for x in a["lines"]:
@@ -1957,6 +2009,8 @@ def _audit_words(action, d):
             "set_role": lambda: f"Set {g('username')} to {g('role') or 'no access'}",
             "add_column": lambda: f"Added the column {g('column')} to {g('table')}",
             "import": lambda: f"Imported {g('rows')} rows into {g('table')} from {g('file')}",
+            "quote": lambda: f"Quotation {quotes.no(g('id'))} for {g('party')}, {money(g('total') or 0)}", "edit_quote": lambda: f"Changed quotation {quotes.no(g('id'))}",
+            "close_quote": lambda: f"{'Opened' if g('reopen') else 'Closed'} quotation {quotes.no(g('id'))}", "quote_sale": lambda: f"Quotation {quotes.no(g('id'))} became sale #{g('bill')}",
             "add_bank": lambda: f"Added the bank account {g('name')}", "edit_bank": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_bank": lambda: f"Deleted the bank account {g('name')}",
             "add_place": lambda: f"Added the godown {g('name')}", "edit_place": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_place": lambda: f"Deleted the godown {g('name')}",
             "move_stock": lambda: f"Moved {qty_s(g('qty') or 0)} {g('item')} from {g('src')} to {g('dst')}",
@@ -2021,6 +2075,9 @@ def view(name, user, ask=None):
             if costs:
                 out["worth"] = round(sum(i["value"] for i in out["stock"]), 2)
             out["stock"], out["pager"] = _slice([i for i in out["stock"] if low in i["name"].lower() and (kind != "low" or i["low"])], page)
+        if name == "quotes" and perms & {"sale.view", "reports.view"}:
+            out["quotes"], n = quotes.listed(con, find, page, PAGE)
+            out["pager"] = _pages(n, page)
         if name == "places" and "items.view" in perms:
             known, have = places.names(con), places.stock(con)
             rows = con.execute("SELECT id, name, unit FROM items ORDER BY name").fetchall()
@@ -3171,6 +3228,9 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 
 def understand(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). A bank account it names is read as plain "bank" first, then put back."""
+    quote = quotes.said(said, lambda s: _with_place(s, user)) if perms_of(user) else None
+    if quote:
+        return quote
     if perms_of(user):
         with db() as con:
             known = [n for _, n in banks.names(con)]

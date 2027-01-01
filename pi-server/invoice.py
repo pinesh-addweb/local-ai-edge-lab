@@ -45,7 +45,7 @@ def missing(v):
     shop, to, out = v["shop"], v["party"], []
     if v["gst"] > 0 and not shop["gstin"]:
         out.append("There is GST on this bill, but your shop has no GSTIN yet. Only a shop with a GSTIN may charge GST. Add it under Team, Shop details.")
-    if shop["gstin"]:
+    if shop["gstin"] and not v.get("quote"):
         if not shop["address"]:
             out.append("Your shop's address is missing. Add it under Team, Shop details.")
         no = list(dict.fromkeys(x["item"] for x in v["lines"] if not x["hsn"]))
@@ -61,7 +61,8 @@ def missing(v):
 def page(v):
     """books.invoice() → HTML."""
     m, tax = books.money, v["gst"] > 0
-    title = "Credit note" if v["back"] else ("Tax invoice" if tax else "Bill of supply") if v["shop"]["gstin"] else "Invoice"
+    quote = v.get("quote")
+    title = "Quotation" if quote else "Credit note" if v["back"] else ("Tax invoice" if tax else "Bill of supply") if v["shop"]["gstin"] else "Invoice"
     less = any(x["disc"] for x in v["lines"])
     shop, to = v["shop"], v["party"]
     lines = "".join(f"<tr><td>{n}</td><td>{e(x['item'])}{'<small>HSN ' + e(x['hsn']) + '</small>' if x['hsn'] else ''}</td><td class=n>{books.qty_s(x['qty'])} {e(x['unit'])}</td>"
@@ -72,8 +73,10 @@ def page(v):
     paid = {"cash": "Paid in cash", "bank": "Paid by bank / UPI", "credit": "To be paid"}[v["paid"]]
     if v["back"]:
         paid = {"cash": "Given back in cash", "bank": "Given back by bank / UPI", "credit": "Taken off your balance"}[v["paid"]]
+    if quote:
+        paid = f"Valid until {books.day_s(v['valid'])}. This is a quotation, not a bill"
     place = lambda code: f"{books.STATES[code]} ({code})" if code in books.STATES else ""  # noqa: E731
-    pay = shop["upi"] and v["paid"] == "credit" and not v["back"] and v["total"] > 0
+    pay = not quote and shop["upi"] and v["paid"] == "credit" and not v["back"] and v["total"] > 0
     todo = missing(v)
     br = lambda *x: "<br>".join(e(t) for t in x if t)  # noqa: E731
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -91,11 +94,11 @@ table{{width:100%;border-collapse:collapse}}th{{text-align:left;font-weight:550;
 .bar button{{font:inherit;font-weight:550;padding:7px 14px;border:0;border-radius:7px;background:#0067d8;color:#fff;cursor:pointer}}
 @media print{{body{{background:#fff;padding:0}}main{{padding:0;max-width:none}}.bar{{display:none}}}}
 @media(max-width:560px){{main{{padding:18px}}th,td{{padding:7px 3px}}}}
-</style></head><body><div class="bar">{'<div class="todo"><b>Before you give this bill</b>' + "".join(f"<p>{e(t)}</p>" for t in todo) + "</div>" if todo else ""}<select aria-label="Which copy" onchange="document.getElementById('copy').textContent=this.value"><option>Original for recipient</option><option>Duplicate for transporter</option><option>Triplicate for supplier</option></select><button onclick="print()">Print or save as PDF</button></div><main>
+</style></head><body><div class="bar">{'<div class="todo"><b>Before you give this bill</b>' + "".join(f"<p>{e(t)}</p>" for t in todo) + "</div>" if todo else ""}{'' if quote else '<select aria-label="Which copy" onchange="document.getElementById(&quot;copy&quot;).textContent=this.value"><option>Original for recipient</option><option>Duplicate for transporter</option><option>Triplicate for supplier</option></select>'}<button onclick="print()">Print or save as PDF</button></div><main>
 <div class="row"><div><h1>{e(shop['name']) or 'Your shop'}</h1>{br(*shop['address'].splitlines(), shop['phone'], 'GSTIN ' + shop['gstin'] if shop['gstin'] else '', 'State: ' + place(v['state']) if place(v['state']) else '')}</div>
-<div class="r"><h1>{title}</h1><span id="copy">Original for recipient</span><br>{br('No. ' + v['no'], books.day_s(v['date']), 'Against bill ' + v['against'] if v['against'] else '')}</div></div>
-<div class="row"><div><h2>{'From' if v['back'] else 'Bill to'}</h2><b>{e(to['name'])}</b><br>{br(*to['address'].splitlines(), to['phone'], 'GSTIN ' + to['gstin'] if to['gstin'] else '', 'State: ' + place(books.state_of(to)) if place(books.state_of(to)) else '')}</div>
-{'<div class="r"><h2>Place of supply</h2>' + e(place(v['supply'])) + '<br>Reverse charge: No</div>' if shop['gstin'] and place(v['supply']) else ''}</div>
+<div class="r"><h1>{title}</h1>{'' if quote else '<span id="copy">Original for recipient</span><br>'}{br('No. ' + v['no'], books.day_s(v['date']), 'Against bill ' + v['against'] if v['against'] else '')}</div></div>
+<div class="row"><div><h2>{'From' if v['back'] else 'For' if quote else 'Bill to'}</h2><b>{e(to['name'])}</b><br>{br(*to['address'].splitlines(), to['phone'], 'GSTIN ' + to['gstin'] if to['gstin'] else '', 'State: ' + place(books.state_of(to)) if place(books.state_of(to)) else '')}</div>
+{'<div class="r"><h2>Place of supply</h2>' + e(place(v['supply'])) + '<br>Reverse charge: No</div>' if shop['gstin'] and place(v['supply']) and not quote else ''}</div>
 <table><thead><tr><th>#</th><th>Item</th><th class=n>Quantity</th><th class=n>Rate</th>{'<th class=n>Discount</th>' if less else ''}{'<th class=n>Amount</th><th class=n>GST</th>' if tax else ''}<th class=n>Total</th></tr></thead><tbody>{lines}</tbody></table>
 <table class="sum">{''.join(f'<tr><td>{k}</td><td class=n>{m(x)}</td></tr>' for k, x in sums)}<tr class="t"><td>Total</td><td class=n>{m(v['total'])}</td></tr></table>
 <p>{in_words(v['total'])}</p><p class="foot">{paid}.{' ' + e(v['note']) if v['note'] else ''}</p>

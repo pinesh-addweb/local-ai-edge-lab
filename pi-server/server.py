@@ -399,9 +399,9 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(accounts.chats(self.user)).encode())
         if self.path.split("?")[0] == "/api/books/export":
             return self.books_export()
-        m = re.fullmatch(r"/books/invoice/(\d{1,9})", self.path)
+        m = re.fullmatch(r"/books/(invoice|quote)/(\d{1,9})", self.path)
         if m:
-            return self.books_invoice(int(m[1]))
+            return self.books_invoice(int(m[2]), m[1])
         if self.path.split("?")[0] == "/books":
             with open(BOOKS_HTML, "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -524,13 +524,13 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def books_invoice(self, bill):
-        """GET /books/invoice/12 → the bill as a page to print."""
+    def books_invoice(self, bill, kind="invoice"):
+        """GET /books/invoice/12 → the bill as a page to print. /books/quote/3 → a quotation."""
         if not self.user:
             return self._err(401, "Please log in first.")
         try:
             with books.db() as con:
-                html = invoice.page(books.invoice(con, bill, self.user))
+                html = invoice.page(books.invoice(con, bill, self.user) if kind == "invoice" else books.quotes.sheet(con, bill, self.user))
         except PermissionError as e:
             return self._err(403, str(e))
         except ValueError as e:
