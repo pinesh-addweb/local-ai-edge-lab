@@ -3596,6 +3596,17 @@ _ABOUT_STAFF = re.compile(r"(?i)\binvite\b|\b(?:role|permissions?)\b|\b(?:staff|
                           r"\b(?:allow|let)\b.*\b(?:staff|accountant|keeper|cashier|manager)s?\b")
 
 
+_ONLY_MONEY = re.compile(r"(?i)[\d.,:/=\-+₹\s]+|\b(?:rs|inr|rupees?|rupaye|rupiya|cash|rokda|rokad[aoi]?|nakad|online|upi|gpay|google pay|phonepe|paytm|neft|bank|cheque|chek|payment|paisa|paise|amount|"
+                         r"done|complete|ok|okay|today|aaj|aaje|yesterday|kal|gaikale|entry|please|note|write|likho|lakho|and|by|in|the)\b|રૂપિયા|રોકડા?|ઓનલાઇન|ઓનલાઈન|પેમેન્ટ|ચેક|આજે|ગઈકાલે|રૂ")
+
+
+def _no_side(said, names):
+    """"sita 400 rokda": a name and money, and not a word about who paid whom."""
+    for n in sorted(names, key=len, reverse=True):
+        said = re.sub(r"(?i)(?<!\w)" + re.escape(n) + r"(?!\w)", " ", said) if n.lower() in said.lower() else said
+    return not _ONLY_MONEY.sub("", said).strip()
+
+
 def _by_model(said, perms, items, parties, call, model):
     """A sentence no rule can read → (action, None) or (None, a question), by our own trained model. Nothing it invents gets through."""
     if _ABOUT_STAFF.search(said) and not re.search(r"\d", said) and not set(allowed_actions(perms)) & ADMIN_ACTIONS:
@@ -3619,6 +3630,8 @@ def _by_model(said, perms, items, parties, call, model):
         d.update({"back": True} if "returned" in told else {})
     elif told in ("received", "paid") and d["action"] == "payment":
         d["direction"] = told
+    if d["action"] == "payment" and not told and d.get("party") and _no_side(said, parties + [str(d["party"])]):
+        return None, f"Did you receive money from {d['party']}, or pay money to them?"  # nobody said it: the model would only guess
     known = next((i for i in items if i.lower() == str(d.get("name") or d.get("item") or "").strip().lower()), None)
     if d.get("action") == "add_item" and known and d.get("stock"):  # more of a known item is a purchase
         d = {"action": "purchase", "item": known, "qty": d["stock"], "rate": d.get("buy_price") or None, "party": d.get("party") or ""}
@@ -3769,9 +3782,13 @@ def _answered(question, answer):
     if re.search(r"back to you, or did|or did they send it back", question):
         them = re.search(r"\b(?:they|he|she|to me|to us|unhone|usne|temne|yes)\b|તેમણે|એમણે", low)
         return "we returned" if we else "they returned" if them else None
-    if re.search(r"or did you pay |તમને આપ્યા કે તમે|tamne aapya ke tame", question):
+    if re.search(r"or did you pay |or pay money to them|તમને આપ્યા કે તમે|tamne aapya ke tame", question):
         if we:
             return "paid"
+        who = re.search(r"receive money from (.+?), or pay|Did (.+?) pay you", question)
+        who = who and re.escape((who[1] or who[2]).lower())
+        if who and re.search(r"(?<!\w)" + who + r" (?:(?:has |have )?(?:paid|gave|pays)\b|ne diy[ae]\b)", low):
+            return "received"  # "Sita paid": Sita did, not we
         if re.search(r"\b(?:received|got|mil[aei]|mal[ye]\w*|aav\w*|aay[ae]|me|us|they|he|she|mane|mujhe|humko)\b|મળ|આવ્યા|મને|અમને", low):
             return "received"
         return "paid" if re.search(r"\b(?:paid|gave|diy[ae]|aapya|chukavya)\b|આપ્યા|ચૂકવ", low) else None

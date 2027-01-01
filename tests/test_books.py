@@ -287,5 +287,24 @@ class BooksTest(unittest.TestCase):
         self.assertIn("no access", q)
 
 
+
+class WhoPaidTest(unittest.TestCase):
+    def test_a_name_and_money_alone_say_nothing(self):
+        for said in ("sita 400 rokda", "Ramesh 500 payment done", "sita: Rs 1,200/- gpay", "sita 400 રોકડા"):
+            self.assertTrue(books._no_side(said, ["Sita", "Ramesh"]), said)
+        for said in ("sita gave 400 cash", "sita ne 400 aapya", "sita ko 400 diye", "paid sita 400", "received 400 sita", "સીતાએ 400 આપ્યા", "sita se 400 aaye"):
+            self.assertFalse(books._no_side(said, ["Sita", "Ramesh"]), said)
+
+    def test_the_answer_beats_the_model(self):
+        ask = "Did you receive money from Sita, or pay money to them?"
+        for answer, side in (("paid", "paid"), ("we paid", "paid"), ("I paid Sita", "paid"), ("paid sita", "paid"), ("received", "received"),
+                             ("Sita paid", "received"), ("sita ne diye", "received"), ("they paid me", "received"), ("sita ko diye", "paid")):
+            self.assertEqual(books.joined("sita 400 rokda", ask, answer), "sita 400 rokda (%s)" % side, answer)
+        self.assertEqual(books.joined("sita 400 rokda", "Did Sita pay you 400, or did you pay Sita?", "Sita paid"), "sita 400 rokda (received)")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, ACCOUNTS_DIR=tmp):
+            wrong = lambda *a, **k: {"action": "payment", "party": "Sita", "direction": "received", "amount": 400, "mode": "cash"}
+            got, _ = books.understand("sita 400 rokda (paid)", {"name": "o", "admin": True}, call=wrong, model="edge-lab-0.6b-lean-r3")
+            self.assertEqual((got or {}).get("direction"), "paid")
+
 if __name__ == "__main__":
     unittest.main()
