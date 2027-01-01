@@ -1,0 +1,21 @@
+# Ollama model file for the fine-tuned model (to_gguf.sh copies it next to the GGUF and fills in FROM).
+#   ollama create edge-lab-1.7b -f Modelfile
+FROM ./edge-lab-1.7b.Q4_K_M.gguf
+
+# IBM Granite 4 chat format.
+TEMPLATE """{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 -}}
+<|start_of_role|>{{ .Role }}<|end_of_role|>{{ .Content }}{{ if not (and $last (eq .Role "assistant")) }}<|end_of_text|>
+{{ end }}
+{{- if and (ne .Role "assistant") $last }}<|start_of_role|>assistant<|end_of_role|>{{ end }}
+{{- end }}"""
+
+# Low temperature: it mostly writes JSON and short answers from documents
+PARAMETER temperature 0.2
+PARAMETER top_p 0.8
+PARAMETER top_k 20
+PARAMETER num_ctx 4096
+PARAMETER stop <|end_of_text|>
+PARAMETER stop <|start_of_role|>
+
+LICENSE """Apache License 2.0. Fine-tuned (LoRA) from IBM Granite 4.0 by the AI Edge Lab project; base model Copyright IBM, Apache-2.0. Full text: https://www.apache.org/licenses/LICENSE-2.0"""

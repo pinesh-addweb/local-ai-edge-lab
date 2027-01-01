@@ -4,6 +4,7 @@
 # Base model on Hugging Face. Both are Apache-2.0 (fine-tuning and sharing allowed, keep the license + notices).
 #   Qwen/Qwen3-1.7B  better, ~3 h on a free T4
 #   Qwen/Qwen3-0.6B  faster on a Pi, weaker
+#   ibm-granite/granite-4.0-350m  Apache-2.0 too, from IBM: half the size (not trained or scored by us yet)
 base_model: Qwen/Qwen3-1.7B
 base_ollama: qwen3:1.7b          # the same base in Ollama: eval/compare.py scores it against ours
 output_name: edge-lab-1.7b       # model name: outputs/<name>/, <name>.Q4_K_M.gguf, Ollama model name
@@ -12,7 +13,7 @@ output_name: edge-lab-1.7b       # model name: outputs/<name>/, <name>.Q4_K_M.gg
 lora_r: 16
 lora_alpha: 32
 lora_dropout: 0.05
-lora_targets: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+lora_targets: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj, input_linear, output_linear]  # the last two: IBM Granite 4
 load_in_4bit: false              # true = QLoRA (less GPU memory, a bit slower); not needed for 1.7B on a T4
 
 # Training

@@ -32,7 +32,8 @@ python3 llama.cpp/convert_hf_to_gguf.py "$OUT/merged" --outtype f16 --outfile "$
 echo "== 4/4 quantize to $QUANT"
 llama.cpp/build/bin/llama-quantize "$OUT/$NAME.f16.gguf" "$OUT/$NAME.$QUANT.gguf" "$QUANT"
 [ "${KEEP_F16:-0}" = 1 ] || rm -f "$OUT/$NAME.f16.gguf"
-sed "s|^FROM .*|FROM ./$NAME.$QUANT.gguf|" export/Modelfile > "$OUT/Modelfile"
+MF=export/Modelfile; grep -qi granite "$OUT/train_info.json" 2>/dev/null && MF=export/Modelfile.granite   # each base has its own chat format
+sed "s|^FROM .*|FROM ./$NAME.$QUANT.gguf|" "$MF" > "$OUT/Modelfile"
 
 ls -lh "$OUT/$NAME.$QUANT.gguf"
 echo "Done. Try it:  cd model/$OUT && ollama create $NAME -f Modelfile && ollama run $NAME"

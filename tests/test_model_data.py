@@ -1,5 +1,6 @@
 """Fine-tune dataset builder (model/data/build_dataset.py): offline, no Ollama, no packages."""
 import json, os, random, re, shutil, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "model", "data"))
@@ -279,6 +280,19 @@ class MiniTest(unittest.TestCase):
                 self.assertIn(a.get("date"), (None, "?"), user)
             elif any(re.match(r"\d{4}-\d\d-\d\d", str(v)) for v in a.values()):
                 self.assertIn("Today: ", user)  # else it would learn to make up a day
+
+
+class OtherBaseTest(unittest.TestCase):
+    def test_the_turn_ends_as_the_base_model_ends_it(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "train"))
+        import train_lora
+        for end, path in (("<|im_end|>", "Modelfile"), ("<|end_of_text|>", "Modelfile.granite")):
+            tok = mock.Mock(apply_chat_template=lambda *a, end=end, **k: "user x" + end + "\n")
+            self.assertEqual(train_lora.turn_end(tok), end + "\n")
+            with open(os.path.join(ROOT, "model", "export", path), encoding="utf-8") as f:
+                self.assertIn("PARAMETER stop " + end, f.read())
+        with self.assertRaises(SystemExit):
+            train_lora.turn_end(mock.Mock(apply_chat_template=lambda *a, **k: "x"))
 
 
 class ResumeTest(unittest.TestCase):

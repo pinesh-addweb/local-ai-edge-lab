@@ -16,7 +16,16 @@ import argparse, json, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common  # noqa: E402
 
-END = "<|im_end|>\n"  # Qwen chat turn end; Ollama stops on <|im_end|>
+TURN_ENDS = ("<|im_end|>", "<end_of_turn>", "<|end_of_text|>")  # Qwen, Gemma, IBM Granite: what closes a turn; Ollama stops on it
+
+
+def turn_end(tok):
+    """How this base model ends a turn, from its own chat template."""
+    text = tok.apply_chat_template([{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=False, enable_thinking=False)
+    for end in TURN_ENDS:
+        if end in text:
+            return end + "\n"
+    raise SystemExit("Unknown chat format: add the turn end of this base model to TURN_ENDS, and a Modelfile for it")
 
 
 def args():
@@ -92,7 +101,7 @@ def encode(tok, row, max_len):
     msgs = row["messages"]
     prompt = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True, enable_thinking=False)
     p_ids = tok(prompt, add_special_tokens=False)["input_ids"]
-    a_ids = tok(msgs[-1]["content"] + END, add_special_tokens=False)["input_ids"]
+    a_ids = tok(msgs[-1]["content"] + turn_end(tok), add_special_tokens=False)["input_ids"]
     if len(p_ids) + len(a_ids) > max_len:
         return None
     return {"input_ids": p_ids + a_ids, "labels": [-100] * len(p_ids) + a_ids}
@@ -102,7 +111,7 @@ def check_template(tok, row):
     """Our prompt + reply must equal the template's own rendering of the whole chat (same tokens as inference)."""
     msgs = row["messages"]
     ours = tok.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True,
-                                   enable_thinking=False) + msgs[-1]["content"] + END
+                                   enable_thinking=False) + msgs[-1]["content"] + turn_end(tok)
     theirs = tok.apply_chat_template(msgs, tokenize=False, enable_thinking=False)
     if ours.strip() != theirs.strip():
         print("NOTE: chat template renders the reply differently from the generation prompt.\n--- ours\n%s\n--- template\n%s"

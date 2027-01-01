@@ -974,6 +974,10 @@ class Server(ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
+    import offline
+    if offline.ON:
+        offline.lock()
+        print("  OFFLINE=1: nothing in this program can connect to the internet.", flush=True)
     os.umask(0o077)  # files it writes (doc index, results, questions) hold your documents: only you read them
     lan = access.public_bind()
     print(f"Edge Lab server on http://{access.BIND}:{PORT}  (chat page: http://localhost:{PORT}/)  ESP32 model: {MODEL}  "
