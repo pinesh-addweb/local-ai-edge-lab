@@ -123,7 +123,7 @@ def sheet(con, i, user):
     rows, (amount, gst, total) = numbers(con, json.loads(r["lines"]))
     here, there = books.state_of(me), books.state_of(party)
     gross = books.r2(sum(books.times(x["qty"], x["rate"]) for x, *_ in rows))
-    return {"quote": True, "valid": r["valid"], "shop": me, "party": party, "against": "", "state": here, "supply": there or here, "away": bool(here and there and here != there),
+    return {"quote": True, "id": i, "valid": r["valid"], "shop": me, "party": party, "against": "", "state": here, "supply": there or here, "away": bool(here and there and here != there),
             "back": False, "no": no(i), "date": r["date"], "paid": "credit", "note": r["note"], "gross": gross, "off": books.r2(gross - amount), "amount": amount, "gst": gst, "total": total,
             "lines": [{"item": x["item"], "hsn": (item["hsn"] or "") if item else "", "qty": x["qty"], "unit": x["unit"], "rate": x["rate"], "disc": x.get("disc") or 0, "amount": am,
                        "gst_rate": rate, "gst": g, "total": t} for x, item, rate, am, g, t in rows]}

@@ -36,6 +36,7 @@ Open **http://localhost:8080/books** and write what happened, in simple English,
 - **Godowns:** keep goods in several places, move them, count each place, and say it in a sentence: `moved 30 bags rice from shop to godown`, `10 બોરી ચોખા દુકાનથી ગોડાઉનમાં મોકલ્યા`.
 - **Several bank accounts:** `received 5000 from Ramesh in SBI`, `moved 5000 from HDFC to SBI`, `SBI balance`.
 - **Quotations:** `quotation for Ramesh: 5 bags rice at 1200`. Print it, and make it a sale with one press when they agree.
+- **WhatsApp:** a bill, a quotation or a payment reminder, written in English, Gujarati or Hindi. WhatsApp opens with the message ready and you press send; no paid WhatsApp service.
 - **Screens in English, Gujarati and Hindi**, and a GST Excel file for the accountant.
 - **Real double-entry books:** ledgers, trial balance, profit and loss, balance sheet, GST by rate, overdue money, stock at average cost. Both sides always agree: the tests check it on random books.
 - **Code does all the maths.** Nothing is saved before you press Save. If a sentence is not clear, it asks instead of guessing.

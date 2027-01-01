@@ -25,6 +25,7 @@ a.pw.phone{display:none}
 .col{display:flex;flex-direction:column;height:100dvh}
 .top{border-bottom:1px solid var(--rule);padding:8px 24px}
 .bar{display:flex;align-items:center;gap:12px;max-width:980px;margin:0 auto}
+.f textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--bg);resize:vertical;line-height:1.5}
 .cnt{display:grid;grid-template-columns:1fr auto 110px;gap:12px;align-items:center}.cnt small{color:var(--mute)}
 td small.at{display:block}
 .rows li.q{flex-wrap:wrap}.rows li.q .t{flex:1 0 100%}
@@ -179,6 +180,7 @@ dialog::backdrop{background:rgba(0,0,0,.22)}
  .ans{overflow-x:auto}.ans td,.ans th{padding-right:8px}
  td.m{flex:1}td.a{width:auto}
  td small{display:block;text-decoration:none}
+ .people tbody tr{display:flex;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}.people tbody td{border:0}.people tbody td.m{flex:1}.people tbody td.d{display:none}.people tbody td.a{flex:0 0 100%;text-align:left;padding-top:0}.people tbody td.a .link{margin:0 18px 0 0}
  dialog{inset:auto 0 0 0;width:100vw;max-width:none;height:auto;max-height:92dvh;border:0;border-radius:14px 14px 0 0}
  dialog[open]{animation-name:up}
  #toast{bottom:68px}
@@ -292,7 +294,7 @@ function confirmCard(j, back, said) {
       catch (x) { if (my === seq) { fail(offline(x) + ' Look in Entries before saving it again.'); b.disabled = false; } return; }
       if (r.question) { if (my === seq) { fail(r.question); b.disabled = false; } return; }
       const a = j.action, sold = (a.action === 'sale' || a.action === 'quote_sale' || a.action === 'bill' && a.kind === 'sale') && can('sale.view', 'reports.view');
-      if (my === seq) { if (r.login) newLogin(r.login); else if (/^(edit_)?quote$/.test(a.action) && can('sale.view', 'reports.view')) show('Saved', '<p>' + esc(plain(r.answer)) + '</p>', [['Close', () => panel.close()], ['Open quotation', () => openPage('/books/quote/' + r.id), true]]); else if (sold) show('Saved', '<p>' + esc(plain(r.answer)) + '</p>', [['Close', () => panel.close()], ['Open invoice', () => { window.open('/books/invoice/' + (r.bill || r.id)); panel.close(); }, true]]); else panel.close(); }
+      if (my === seq) { if (r.login) newLogin(r.login); else if (/^(edit_)?quote$/.test(a.action) && can('sale.view', 'reports.view')) show('Saved', '<p>' + esc(plain(r.answer)) + '</p>', [['WhatsApp', () => whatsapp({kind: 'quote', id: r.id})], ['Open quotation', () => openPage('/books/quote/' + r.id), true]]); else if (sold) show('Saved', '<p>' + esc(plain(r.answer)) + '</p>', [['WhatsApp', () => whatsapp({kind: 'bill', id: r.bill || r.id})], ['Open invoice', () => { window.open('/books/invoice/' + (r.bill || r.id)); panel.close(); }, true]]); else panel.close(); }
       if (sold || /^(edit_)?quote$/.test(a.action)) { $('say').value = ''; return load(); }
       if (!r.login) toast(plain(r.answer).replace(/\*\*/g, ''));
       $('say').value = '';
@@ -570,9 +572,10 @@ const DRAW = {
       () => lister('people', d => [(d.people || []).length ? '<table>' + HEAD(['Name', 'm'], ['Phone', 'd'], ...(money ? [['Balance', 'n']] : []), ['', 'a']) + '<tbody>' + d.people.map((p, i) => { const b = p.balance, word = b > 0 ? 'You will get' : b < 0 ? 'You will give' : 'Settled';
         return `<tr><td class="m">${see ? `<button class="name" data-see="${i}" title="See all entries">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`}<small>${[esc(p.phone), money ? word : ''].filter(Boolean).join(' · ')}</small></td><td class="d num dim">${esc(p.phone)}</td>` +
         (money ? `<td class="n num"><span class="dim d">${b ? word : ''}</span> <span class="${b > 0 ? 'in' : b < 0 ? 'out' : 'dim'}">${b ? rs(Math.abs(b)) : 'Settled'}</span></td>` : '') +
-        `<td class="a">${b && can('payment.add') ? `<button class="link" data-pay="${i}">${b > 0 ? 'Receive' : 'Pay'}</button>` : ''}${money ? `<button class="link" data-ledger="${i}">Ledger</button>` : ''}${edit ? `<button class="link" data-person="${i}" aria-label="Change ${esc(p.name)}">Change</button>` : ''}</td></tr>`; }).join('') + '</tbody></table>'
+        `<td class="a">${b && can('payment.add') ? `<button class="link" data-pay="${i}">${b > 0 ? 'Receive' : 'Pay'}</button>` : ''}${money && b > 0 ? `<button class="link" data-remind="${i}">Remind</button>` : ''}${money ? `<button class="link" data-ledger="${i}">Ledger</button>` : ''}${edit ? `<button class="link" data-person="${i}" aria-label="Change ${esc(p.name)}">Change</button>` : ''}</td></tr>`; }).join('') + '</tbody></table>'
         : none('people') || empty('Nobody here yet', 'Customers and suppliers are added by themselves with their first entry.'),
         () => { on('[data-see]', b => jump('entries', {find: d.people[b.dataset.see].name})); on('[data-person]', b => FORMS.editperson(d.people[b.dataset.person]));
+          on('[data-remind]', b => whatsapp({kind: 'due', party: d.people[b.dataset.remind].name}));
           on('[data-ledger]', b => { Q.reports = {kind: 'ledger', per: 'year', acc: d.people[b.dataset.ledger].name}; location.hash = 'reports'; });
           on('[data-pay]', x => { const p = d.people[x.dataset.pay]; FORMS.payment({party: p.name, amount: Math.abs(p.balance), direction: p.balance > 0 ? 'received' : 'paid'}); }); }], d)];
   },
@@ -654,15 +657,30 @@ async function quotesPanel(page = 1, find = '') {
   let d; try { d = await post('view', {view: 'quotes', page, find}); } catch (x) { return toast(offline(x)); }
   const all = d.quotes || [], add = can('sale.add');
   show('Quotations', (all.length || find ? `<input class="find" id="qf" type="search" placeholder="Find a name, item or number" aria-label="Find a name, item or number" value="${esc(find)}">` : '') + (all.length ? '<ul class="rows">' + all.map((q, i) => { const late = q.status === 'open' && q.valid < iso(new Date());
-    return `<li class="q"><div class="t"><b>${esc(q.party)}</b><span>${esc(q.no)} · ${esc(dayS(q.date))} · ${rs(q.total)}</span><span>${WORDQ[late ? 'late' : q.status]}</span></div><button class="link" data-q="open:${i}">Print</button>` +
+    return `<li class="q"><div class="t"><b>${esc(q.party)}</b><span>${esc(q.no)} · ${esc(dayS(q.date))} · ${rs(q.total)}</span><span>${WORDQ[late ? 'late' : q.status]}</span></div><button class="link" data-q="open:${i}">Print</button><button class="link" data-q="wa:${i}">WhatsApp</button>` +
       (add && q.status === 'open' ? `<button class="link" data-q="sell:${i}">Make it a sale</button><button class="link" data-q="change:${i}">Change</button><button class="link" data-q="close:${i}">Close</button>` : add && q.status === 'closed' ? `<button class="link" data-q="reopen:${i}">Open again</button>` : '') + '</li>'; }).join('') + '</ul>' + pager(d.pager) : empty(find ? 'Nothing found' : 'No quotations yet', find ? 'Try another word.' : 'Give a customer a price first, and make it a sale with one press when they agree.')),
     add ? [['New quotation', () => FORMS.quote(), true]] : []);
-  const back = () => quotesPanel(page, find), DO = {open: q => window.open('/books/quote/' + q.id), sell: q => sellQuote(q), change: q => quoteForm(q), close: q => ask({action: 'close_quote', id: q.id}, back), reopen: q => ask({action: 'close_quote', id: q.id, reopen: true}, back)};
+  const back = () => quotesPanel(page, find), DO = {wa: q => whatsapp({kind: 'quote', id: q.id}), open: q => window.open('/books/quote/' + q.id), sell: q => sellQuote(q), change: q => quoteForm(q), close: q => ask({action: 'close_quote', id: q.id}, back), reopen: q => ask({action: 'close_quote', id: q.id, reopen: true}, back)};
   $('pbody').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const [k, i] = b.dataset.q.split(':'); DO[k](all[i]); });
   $('pbody').querySelectorAll('[data-page]').forEach(b => b.onclick = () => quotesPanel(+b.dataset.page, find));
   if ($('qf')) $('qf').onchange = e => quotesPanel(1, e.target.value.trim());
 }
 const sellQuote = q => form('Make it a sale', `<p class="said">${esc(q.no)} · ${esc(q.party)} · ${rs(q.total)}</p>` + payBy('Payment', 'paid', {credit: 'Credit'}, 'credit') + placeField('Goods from', 'place') + field('Date', 'date', {type: 'date', val: iso(new Date())}), o => ({action: 'quote_sale', id: q.id, ...o}));
+// ── WhatsApp: the message is shown first, WhatsApp opens with it, and the person presses send there ──
+async function whatsapp(about) {
+  let d; try { d = await post('view', {view: 'whatsapp', ...about}); } catch (x) { return toast(offline(x)); }
+  if (!d.message) return toast(d.question || 'Could not make the message.');
+  const m = d.message, lang = localStorage.getItem('books-lang') || 'en';
+  show('Send on WhatsApp', `<form class="f">${select('Language of the message', 'lang', [['en', 'English'], ['gu', 'ગુજરાતી'], ['hi', 'हिन्दी']], m.text[lang] ? lang : 'en')}${field('WhatsApp number', 'phone', {type: 'tel', val: m.phone ? '+' + m.phone : '', ph: '98765 43210'})}<label class="l"><span>Message</span><textarea name="text" rows="12"></textarea></label><p class="said">WhatsApp opens with this message. Press send there. Without a number, WhatsApp asks who to send it to.</p></form>`,
+    [['Close', () => panel.close()], ['Open WhatsApp', () => {
+      const v = f.elements.phone.value.trim(), n = v.replace(/\D/g, '').replace(/^(00|0(?=[6-9]\d{9}$))/, ''), to = n.length === 10 && !v.startsWith('+') ? '91' + n : n;
+      if (v && !/^[1-9]\d{7,14}$/.test(to)) { const e = $('pbody').querySelector('.err'); if (e) e.remove(); return fail('Please check the WhatsApp number.'); }
+      window.open('https://wa.me/' + to + '?text=' + encodeURIComponent(f.elements.text.value), '_blank', 'noopener,noreferrer');
+    }, true]]);
+  const f = $('pbody').querySelector('form');
+  f.onsubmit = e => e.preventDefault(); f.elements.lang.onchange = () => { f.elements.text.value = m.text[f.elements.lang.value]; };
+  f.elements.text.value = m.text[f.elements.lang.value];
+}
 // ── who did what (owner only) ──
 async function activity(page = 1) {
   let d; try { d = await post('view', {view: 'activity', page}); } catch (x) { return toast(offline(x)); }
@@ -794,7 +812,10 @@ setInterval(watch, 5000);
 addEventListener('visibilitychange', watch);
 load().then(async ok => {
   if (!ok) return;
+  const wa = location.hash.match(/^#whatsapp=(bill|quote):(\d+)$/);  // from the page of a bill
+  if (wa) history.replaceState(null, '', '/books#entries');
   await go();
+  if (wa) whatsapp({kind: wa[1], id: +wa[2]});
   // from the chat: /books?say=… shows what that sentence would do (nothing is saved until it is confirmed)
   const said = new URLSearchParams(location.search).get('say');
   if (said) { history.replaceState(null, '', '/books'); $('say').value = said; $('sayf').requestSubmit(); }

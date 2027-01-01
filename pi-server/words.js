@@ -259,6 +259,14 @@ No quotations yet|હજી કોઈ કોટેશન નથી|अभी क
 Give a customer a price first, and make it a sale with one press when they agree.|પહેલાં ગ્રાહકને ભાવ આપો, અને તે હા પાડે ત્યારે એક દબાવે વેચાણ બનાવો.|पहले ग्राहक को भाव दें, और हाँ कहने पर एक बार दबाकर बिक्री बनाएँ।
 Stock and accounts do not change until it becomes a sale.|વેચાણ ન બને ત્યાં સુધી સ્ટોક અને હિસાબ બદલાતા નથી.|बिक्री बनने तक स्टॉक और हिसाब नहीं बदलते।
 It stays in the list, marked as closed.|તે યાદીમાં બંધ તરીકે રહેશે.|यह सूची में बंद के रूप में रहेगा।
+Send on WhatsApp|WhatsApp પર મોકલો|WhatsApp पर भेजें
+Open WhatsApp|WhatsApp ખોલો|WhatsApp खोलें
+WhatsApp number|WhatsApp નંબર|WhatsApp नंबर
+Message|મેસેજ|संदेश
+Language of the message|મેસેજની ભાષા|संदेश की भाषा
+Remind|યાદ કરાવો|याद दिलाएँ
+WhatsApp opens with this message. Press send there. Without a number, WhatsApp asks who to send it to.|WhatsApp આ મેસેજ સાથે ખૂલશે. ત્યાં મોકલો દબાવો. નંબર ન હોય તો WhatsApp પૂછશે કે કોને મોકલવો.|WhatsApp इस संदेश के साथ खुलेगा। वहाँ भेजें दबाएँ। नंबर न हो तो WhatsApp पूछेगा कि किसे भेजना है।
+Please check the WhatsApp number.|WhatsApp નંબર તપાસો.|WhatsApp नंबर जाँचें।
 Entry|એન્ટ્રી|एंट्री
 Details|વિગત|विवरण
 Result|પરિણામ|नतीजा

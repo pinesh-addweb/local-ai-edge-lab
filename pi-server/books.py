@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, gujarati, ledger, places, quotes
+import accounts, banks, gujarati, ledger, places, quotes, whatsapp
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -309,7 +309,7 @@ def invoice(con, bill, user):
     s = lambda k: r2(sum(abs(x[k]) for x in rows))  # noqa: E731
     gross = r2(sum(times(abs(x["qty"]), x["rate"]) for x in rows))
     first = con.execute("SELECT * FROM sales WHERE id = ?", (r["against"],)).fetchone() if r["against"] else None
-    return {"shop": me, "against": f"{invoice_no(first)} of {day_s(first['date'])}" if first else "", "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
+    return {"id": r["bill"], "shop": me, "against": f"{invoice_no(first)} of {day_s(first['date'])}" if first else "", "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
             "party": {k: party[k] or "" for k in ("name", "phone", "gstin", "address", "state")}, "away": away, "amount": s("amount"), "gst": s("gst"), "total": s("total"),
             "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "disc": x["disc"] or 0, "amount": abs(x["amount"]),
                        "gst_rate": x["gst_rate"], "gst": abs(x["gst"]), "total": abs(x["total"])} for x in rows]}
@@ -2075,6 +2075,11 @@ def view(name, user, ask=None):
             if costs:
                 out["worth"] = round(sum(i["value"] for i in out["stock"]), 2)
             out["stock"], out["pager"] = _slice([i for i in out["stock"] if low in i["name"].lower() and (kind != "low" or i["low"])], page)
+        if name == "whatsapp":
+            try:
+                out["message"] = whatsapp.ready(con, ask, user)
+            except (ValueError, PermissionError) as e:
+                out["question"] = str(e)
         if name == "quotes" and perms & {"sale.view", "reports.view"}:
             out["quotes"], n = quotes.listed(con, find, page, PAGE)
             out["pager"] = _pages(n, page)
