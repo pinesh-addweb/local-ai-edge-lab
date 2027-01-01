@@ -187,6 +187,11 @@ All settings: [GUIDE.md → Configuration](GUIDE.md#3-configuration-env).
 
 More: [GUIDE.md](GUIDE.md) (every detail) · [home-server/README.md](home-server/README.md) (Docker).
 
+## Credits
+
+- **Developer:** Pinesh ([pinesh-addweb](https://github.com/pinesh-addweb))
+- **Supporting organization:** AddWeb Solution
+
 ## License
 
 [MIT](LICENSE): free to use, change and share.

@@ -79,6 +79,10 @@ The "honest" questions include the app's own test questions (`tests/eval/`), whi
 - **Scores** come from generated test sets plus a few dozen real questions; real-world accuracy will be lower.
 - No safety tuning beyond the base model. Not for medical, legal or financial decisions.
 
+## Credits
+
+Developed by Pinesh, with the support of AddWeb Solution.
+
 ## License
 
 Apache-2.0, like the base model. This is a modified version of {{BASE_MODEL}} (Copyright 2024 Alibaba Cloud):

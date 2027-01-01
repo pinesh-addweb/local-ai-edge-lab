@@ -86,6 +86,10 @@ On a laptop processor without a graphics card: about 2 to 6 seconds for a senten
 - LoRA on the reply only, Qwen3 chat format, thinking off, on one free cloud GPU (T4).
 - Data: made by a program (`model/data/` in the project), {{TRAIN_COUNTS}}. All names and shops are made up. No customer data.
 
+## Credits
+
+Developed by Pinesh, with the support of AddWeb Solution.
+
 ## License
 
 Apache-2.0. A modified version of {{BASE_MODEL}} (Copyright 2024 Alibaba Cloud, Apache-2.0); the change is the fine-tune described above.
