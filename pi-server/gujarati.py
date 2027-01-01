@@ -711,6 +711,9 @@ def _entries(toks, day, text):
     raise Ask("way" if who and len(numbers) == 1 and verbs else "unread")
 
 
+_HAPPENED = re.compile("થય[ોીાું]*|thay[oiau]|લાગ્ય[ોીાું]*|lagy[oiau]")  # "ચાનો ખરચો 150 થયો": no part of the name
+
+
 def _expense(rest, who, side, way, text):
     cats = [t for t in rest if t[0] == "X"]
     numbers = [t[1] for t in rest if t[0] == "N"]
@@ -718,7 +721,7 @@ def _expense(rest, who, side, way, text):
     if way == "credit" or len(numbers) != 1 or len(cats) > 1 or side in ("BY", "FROM") or "CAME" in kinds or not kinds & {"GAVE", "FILLED", "SPENT"} or \
             not kinds <= {"X", "N", "I", "OF", "IN", "FROM", "FOR", "CASH", "BANK", "GAVE", "FILLED", "SPENT", "DID", "?"}:
         raise Ask("unread")  # "લાઇટ બિલ 1340 આવ્યું" came, it is not paid yet
-    words = [t for t in rest if t[0] in "?I"]
+    words = [t for t in rest if t[0] in "?I" and not (t[0] == "?" and _HAPPENED.fullmatch(t[2]))]
     if cats and words or not cats and not words or len(words) > 3:
         raise Ask("unread")
     cat = cats[0][1] if cats else _raw(words)

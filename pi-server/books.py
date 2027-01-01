@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, functools, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, dialects, gujarati, sides, ledger, lots, places, quotes, whatsapp
+import accounts, asks, banks, dialects, gujarati, sides, ledger, lots, places, quotes, whatsapp
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -623,7 +623,7 @@ def _clean(action):
         if action.get("item"):
             a["item"] = _name(action["item"], "item")
     elif kind in ("report", "export_report"):
-        a["kind"] = action.get("kind") if action.get("kind") in REPORTS + ["expiry"] else "today"
+        a["kind"] = action.get("kind") if action.get("kind") in REPORTS + ["expiry", "payments"] else "today"
         everything = a["kind"] in ("balance_sheet", "trial_balance", "overdue", "money", "ledger")  # all there is, up to the day
         a["from"], a["to"] = _date(action.get("from") or ("0001-01-01" if everything else today() if a["kind"] in ("today", "daybook") else None)), \
             _date(action.get("to"))
@@ -633,6 +633,12 @@ def _clean(action):
             a["from"], a["to"] = a["to"], a["from"]
         if action.get("party"):
             a["party"] = _name(action["party"], "person")
+        if a["kind"] in ("sales", "purchases", "expenses", "payments"):  # a question about one item, one kind of expense, the best customers, two periods
+            a.update({k: _name(action[k], k) for k in ("item", "category") if action.get(k)}, **({"by": "party"} if action.get("by") == "party" else {}))
+            if action.get("vs_from"):
+                a["vs_from"], a["vs_to"] = sorted((_date(action["vs_from"]), _date(action.get("vs_to"))))
+            if str(action.get("top") or "").isdigit() and int(action["top"]):
+                a["top"] = int(action["top"])
         if a["kind"] == "ledger":
             a["account"] = _name(action.get("account") or action.get("party") or "cash", "account")
     elif kind in ("create_role", "grant", "revoke", "set_perms"):
@@ -1180,6 +1186,12 @@ def _new_person(con, name):
     return [f"⚠ \"{name}\" is new. Did you mean {like}?"] if like else []
 
 
+def _odd_price(sale, item, rate):
+    """A warning for 12 where it is always 1200: a zero was forgotten, or the quantity and the rate changed places."""
+    usual = item and item["sell_price" if sale else "buy_price"]
+    return [f"⚠ {item['name']} is usually {money(usual)}. Check the rate."] if usual and rate and not usual / 3 <= rate <= usual * 3 else []
+
+
 def _short(con, a, need=None):
     """A warning when the place the goods leave does not hold that much."""
     known = places.names(con)
@@ -1248,6 +1260,7 @@ def _card(a, see=False):
             lines.append(f"Total {money(total)} · " + PAID_HOW[a["paid"]])
             if item and a.get("unit") and a["unit"].lower() != item["unit"].lower():
                 lines.append(f"⚠ You said {a['unit']}, but {item['name']} is counted in {item['unit']}. Check the quantity and rate.")
+            lines += _odd_price(k == "sale", item, a["rate"])
             if a.get("place"):
                 lines.append(f"{'Goods from' if k == 'sale' else 'Goods into'} {a['place']}")
             if k == "sale" and item and item["stock"] < a["qty"]:
@@ -1274,6 +1287,7 @@ def _card(a, see=False):
                     warn.append(f"⚠ You said {x['unit']}, but {item['name']} is counted in {item['unit']}. Check the quantity and rate.")
                 if not item:
                     warn.append(f"⚠ \"{x['item']}\" is a new item: it will be added.")
+                warn += _odd_price(sale, item, x["rate"])
             for n, q in need.items():
                 item = _item_row(con, n)
                 if sale and item and item["stock"] < q:
@@ -1922,7 +1936,7 @@ def table_text(r, limit=200):
 
 def report(a, limit=200):
     kind, frm, to = a["kind"], a["from"], a["to"]
-    period = day_s(frm) if frm == to else f"{day_s(frm)} to {day_s(to)}"
+    period = day_s(frm) if frm == to else "all so far" if frm == "0001-01-01" else f"{day_s(frm)} to {day_s(to)}"
     with db() as con:
         if kind in ACCOUNT_REPORTS:
             return table_text(table_report(con, a), limit)
@@ -1942,6 +1956,8 @@ def report(a, limit=200):
             else:
                 lines.append(f"\nPeople owe you **{money(r2(sum(b for b in bal.values() if b > 0)))}** · you owe **{money(r2(-sum(b for b in bal.values() if b < 0)))}**")
             return "\n".join(lines)
+        if kind == "payments" or kind in ("sales", "purchases", "expenses") and any(a.get(k) for k in ("party", "item", "category", "by", "vs_from", "top")):
+            return asks.answer(con, a, money, qty_s, day_s, _same_cost) + ("\n\n" + balance_line(con, a["party"]) if a.get("party") else "")
         if kind == "expiry":
             return lots.report(con)
         if kind == "low_stock":
@@ -2522,6 +2538,10 @@ def _quick_change(s, raw, items, parties):
             return None
         out = {"action": "edit", "table": table, "id": rid}
         for part in re.split(r"\s+and\s+|\s*,\s+", re.sub(r"\b(?:of|in|for|ka|ki)\s+(?=to\b|$)", "", m[1])):
+            alone = table in ("payments", "expenses") and re.fullmatch(r"to\s+" + _N, part.strip())  # "change last payment to 4000"
+            if alone:
+                out["amount"] = float(alone[1].replace(",", ""))
+                continue
             paid = re.fullmatch(r"(?:(?:payment|paid|mode)\s+)?(?:to\s+|as\s+|by\s+)?(" + "|".join(_PAID) + ")", part.strip())
             fv = re.fullmatch(r"(?:the\s+)?(" + "|".join(_FIELD) + r")\s*%?\s*(?:of\s+|in\s+)?(?:to|as|=|is|:)?\s*(.+)", part.strip())
             if paid:
@@ -3073,7 +3093,7 @@ def _quick_ask(s, items, parties):
     t = s.strip(" ?.!")
     if re.search(r"\d", t):
         return None
-    ask = r"(?:show|give|tell|me|my|the|please|all|of|for|with|from|to|what|is|did|does|do|how|much|many|when|last|ka|ki|ke|kitna|kitne|kitni|hai|he|in|left|we|i|have|and|us|s|'s)"
+    ask = r"(?:show|give|tell|me|my|the|please|all|of|for|with|from|to|what|is|did|does|do|how|much|many|when|last|ka|ki|ke|no|nu|ni|na|batavo|batao|kitna|kitne|kitni|hai|he|in|left|we|i|have|and|us|s|'s)"
     about = r"(?:balance|account|statement|khata|ledger|hisaab|hisab|baaki|udhaa?r|owes?|entries|sales?|purchases?|buy|bought|sell|sold|pay|paid|payments?|history|details)"
     who, rest = _find_name(t, parties)
     if who and re.search(r"\b" + about + r"\b", rest) and re.fullmatch(r"(?:\s*(?:" + ask + "|" + about + r"|\x00)(?=\s|$))+\s*", rest):
@@ -3469,10 +3489,55 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 def understand(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). Words of a Gujarati dialect are put into standard Gujarati first (dialects.py)."""
     plain = _standard(said) if perms_of(user) else said
+    if re.search("[\u0900-\u0963]", plain) and perms_of(user):
+        return None, "Please type Hindi in English letters, like: \"ramesh ko 5 bori chawal 1200 me becha\"."
+    a, question = (_spoiled(plain), None) if perms_of(user) else (None, None)
+    a, question = (a, None) if a or not perms_of(user) else _asked(plain)
+    if a or question:
+        return a, question
     a, question = _with_lot(plain, user, call, model)
+    if a and a["action"] == "report" and not a.get("party") and a.get("kind") in ("today", "daybook", "sales", "purchases", "expenses", "profit", "gst"):
+        with db() as con:
+            names = [r[0] for r in con.execute("SELECT name FROM parties UNION SELECT name FROM items")]
+        who = next(iter(_all_names(plain.lower(), names)), None) or next(iter(asks.unknown(asks.EARNED.sub(" ", asks.spans(plain, _day_meant, _month)[1]))), None)
+        if who:  # an answer about everything, when one thing was asked for, would be wrong
+            return None, f"I can't answer that about \"{who}\" yet. Ask like: \"sales to Ramesh this month\", \"purchases of rice last month\" or \"rent this month\"."
     if a and plain != said and str(a.get("note") or "").strip().lower() == plain.strip().lower()[:200]:
         a = dict(a, note=said[:200])  # the note keeps what was typed
     return a, question
+
+
+_SPOILED = re.compile(r"(?i)\b(?:kharab|khrab|damaged?|spoil(?:ed|t)|rotten|expired|sad gay[aie]|toot gay[aie]|bagdi|bagad\w*|tuti gay\w*)\b|ખરાબ|બગડ|સડી|તૂટી")
+
+
+def _spoiled(said):
+    """"2 bag rice kharab ho gaya": out of the stock, nobody bought it → the action, or None."""
+    low = re.sub(r"(\d)([a-z\u0a80-\u0aff])", r"\1 \2", said.translate(gujarati._DIGITS).lower())
+    numbers = re.findall(_N, low)
+    if not _SPOILED.search(low) or len(numbers) != 1 or _CAME_BACK.search(low) or re.search(r"\b(?:repair|theek|sold|becha|vech\w*|return\w*|wapas|rs|rupees)\b|વેચ|પાછ|₹", low):
+        return None
+    with db() as con:
+        items, parties = ([r[0] for r in con.execute(f"SELECT name FROM {x}")] for x in ("items", "parties"))
+    what = asks._items(low, low, items, _all_names)
+    if len(what) != 1 or _all_names(gujarati.names_in(low, parties).lower(), parties):
+        return None
+    with db() as con:
+        left = _item_row(con, what[0])["stock"]
+    qty = float(numbers[0].replace(",", ""))
+    return {"action": "edit_item", "name": what[0], "stock": r2(left - qty)} if qty <= left else None  # the card shows "Stock: 25 → 23"
+
+
+def _asked(said):
+    """Questions about one person, one item, one kind of expense, the best customers (asks.py) → (action, question) or (None, None)."""
+    with db() as con:
+        items, parties, costs = ([r[0] for r in con.execute(q)] for q in ("SELECT name FROM items", "SELECT name FROM parties", "SELECT DISTINCT category FROM expenses"))
+    return asks.read(said, items, parties, costs, {"all_names": _all_names, "day_meant": _day_meant, "month": _month, "period": _period, "side": _side, "spent_on": _spent_on})
+
+
+def _same_cost(a, b):
+    """"Repair" and "repairs", "Light bill" and "electricity" are one kind of expense."""
+    one = lambda x: _spent_on(x) or x.strip().lower().rstrip("s")  # noqa: E731
+    return one(a) == one(b)
 
 
 # "… aapvana baki hata e 2200 chukvi didha": what was due is paid now, an ordinary payment
@@ -3481,9 +3546,23 @@ _LATER = re.compile(r"(?i)[,;]?\s+(?:and |but )?(?:(?:he|she|they|we|i)(?:'ll)? 
 _GOODS_MOVED = re.compile(r"(?i)\b(?:took|sold|bought|delivered|gave|sent|got|purchased|charged|received|supplied)\b")
 
 
+_HALVES = {"dedh": 1.5, "derh": 1.5, "dhai": 2.5, "dhaai": 2.5, "adhai": 2.5, "adhaai": 2.5, "aadha": .5, "aadhi": .5, "adha": .5, "half": .5}
+_PART_OF = re.compile(r"(?i)(?<![\w.])(?:(" + "|".join(_HALVES) + r")|(sava|sawa|sadhe|saadhe|saade|sade|paune|pone)\s+(" + "|".join(_H_NUMBERS) + r"|\d+))(?=\s+(?:an?\s+)?(?:"
+                      + "|".join(sorted(_UNITS, key=len, reverse=True)) + r"|sau|hazaa?r|hajaa?r|lakhs?|lacs?|crores?|karod)\b)")
+
+
+def _part_number(m):
+    """"dedh kilo" → 1.5, "saadhe teen kilo" → 3.5, "paune do" → 1.75."""
+    if m[1]:
+        return fmt_plain(_HALVES[m[1].lower()])
+    n = int(m[3]) if m[3].isdigit() else _H_NUMBERS[m[3].lower()]
+    return fmt_plain(n + (.25 if m[2].lower()[:3] in ("sav", "saw") else -.25 if m[2][0] in "pP" else .5))
+
+
 def _standard(said):
     with db() as con:
         names = [r[0] for r in con.execute("SELECT name FROM parties UNION SELECT name FROM items")]
+    said = re.sub(r"(?i)(?<![\w.])(\d+(?:\.\d+)?)\s+sau\b", lambda m: fmt_plain(float(m[1]) * 100), _PART_OF.sub(_part_number, said))  # "dedh sau" is 150
     said = _WAS_DUE.sub(" ", dialects.standard(said, names))
     return _LATER.sub(" on credit", said) if _GOODS_MOVED.search(said) else said
 
@@ -3928,6 +4007,12 @@ def _by_model(said, perms, items, parties, call, model):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
     if d.get("action") == "report" and re.search(r"(?i)\bexcel\b|\bcsv\b|\bfile\b|ફાઇલ|ફાઈલ|એક્સેલ", said):
         return None, "For a file, type it like: \"export payments to excel\"."
+    if d.get("action") == "report":  # the days are worked out here: the model once made up "September 2025"
+        when, _ = asks.spans(said, _day_meant, _month)
+        if when is None or len(when) > 1:
+            return None, "Which days? Ask like: \"this month\", \"last week\", \"in december\" or \"on 12 dec\"."
+        d.pop("from", None), d.pop("to", None)
+        d.update({"from": when[0][0], "to": when[0][1]} if when else {})
     if d.get("action") == "expense":
         d["category"] = _spent_on(said) or d.get("category")
     if d.get("action") == "payment":
@@ -3948,6 +4033,10 @@ def _by_model(said, perms, items, parties, call, model):
         if day:
             d["date"] = day
     paid = next((v for k, v in _PAID.items() if re.search(r"\b" + k + r"\b", said.lower())), None)
+    if d.get("action") in ("sale", "purchase") and not told and d.get("qty") and d.get("qty") == d.get("rate") and len(re.findall(_N, said.translate(gujarati._DIGITS))) == 1:
+        return None, "I read only one number. Please write the quantity and the rate, like: \"sold 5 bags rice to Ramesh at 1200\"."
+    if not paid and re.search(r"(?i)\bbaa?ki\b|બાકી", said):
+        paid = "credit"
     if paid and d.get("action") in ("sale", "purchase"):
         d["paid"] = paid  # said in plain words: the rules know these better than a small model
     return d, None
@@ -3973,11 +4062,15 @@ def from_chat(said, earlier, user, call=None, model=None):
     said = _standard(said) if perms else said
     with db() as con:
         items, parties, roles = ([r["name"] for r in con.execute(f"SELECT name FROM {t}")] for t in ("items", "parties", "roles"))
-    a = quick(said, items, parties, roles) or (_pasted_login(said, roles) if is_super(user) else None)
+    a = _asked(said)[0] if perms else None
+    if a and not (a.get("party") or (a.get("item") or a.get("category")) and asks.OURS.search(said.lower())):
+        a = None  # "who sells the best rice" in the main chat is no question about these books
+    about_us = bool(a)
+    a = a or quick(said, items, parties, roles) or (_pasted_login(said, roles) if is_super(user) else None)
     slip = _slip(a, said, items, parties) if perms and not gujarati.is_it(said) else None
     if slip:
         return {"text": ASK + "Nothing was saved yet. " + slip}
-    if a and not _meant_for_books(a, said):
+    if a and not about_us and not _meant_for_books(a, said):
         a = None
     prev = [m for m in earlier if m.get("role") in ("user", "assistant")]
     asked = []  # our open questions, newest last: who? at what rate?
