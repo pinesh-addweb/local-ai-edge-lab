@@ -269,8 +269,9 @@ class GstBill(unittest.TestCase):
             qr.matrix(link)
 
     def test_books_of_version_3_open(self):
-        with mock.patch.object(books, "_to_v4"), mock.patch.object(books, "_to_v5"), mock.patch.object(books, "_to_v6"), mock.patch.object(books, "_to_v7"):  # books made before this version
-            self.do(action="sale", party="Ramesh", item="Soap", qty=2, rate=50)
+        with mock.patch.object(books, "_to_v4"), mock.patch.object(books, "_to_v5"), mock.patch.object(books, "_to_v6"), mock.patch.object(books, "_to_v7"), mock.patch.object(books, "_to_v8"):  # books made before this version
+            with books.db() as con:
+                books._save(con, books._clean({"action": "sale", "party": "Ramesh", "item": "Soap", "qty": 2, "rate": 50}), OWNER, 1)
             with books.db() as con:
                 self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 3)
         books._ready.clear()

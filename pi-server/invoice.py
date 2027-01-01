@@ -65,7 +65,7 @@ def page(v):
     title = "Quotation" if quote else "Credit note" if v["back"] else ("Tax invoice" if tax else "Bill of supply") if v["shop"]["gstin"] else "Invoice"
     less = any(x["disc"] for x in v["lines"])
     shop, to = v["shop"], v["party"]
-    lines = "".join(f"<tr><td>{n}</td><td>{e(x['item'])}{'<small>HSN ' + e(x['hsn']) + '</small>' if x['hsn'] else ''}</td><td class=n>{books.qty_s(x['qty'])} {e(x['unit'])}</td>"
+    lines = "".join(f"<tr><td>{n}</td><td>{e(x['item'])}{'<small>HSN ' + e(x['hsn']) + '</small>' if x['hsn'] else ''}{'<small>' + e(books.cap(books.lots.name(x))) + '</small>' if books.lots.name(x) else ''}</td><td class=n>{books.qty_s(x['qty'])} {e(x['unit'])}</td>"
                     f"<td class=n>{m(x['rate'])}</td>" + (f"<td class=n>{books.fmt(x['disc']) + '%' if x['disc'] else ''}</td>" if less else "") + (f"<td class=n>{m(x['amount'])}</td><td class=n>{books.fmt(x['gst_rate'])}%</td>" if tax else "")
                     + f"<td class=n>{m(x['total'])}</td></tr>" for n, x in enumerate(v["lines"], 1))
     half = r2(v["gst"] / 2)

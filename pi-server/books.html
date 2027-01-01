@@ -114,6 +114,7 @@ select{height:32px;border:1px solid var(--line);border-radius:7px;background:var
 .lines{display:grid;gap:8px}
 .line{display:grid;grid-template-columns:minmax(0,1fr) 62px 84px 24px;gap:6px;align-items:end}
 .line .x{height:34px;width:24px}
+.line .lot{grid-column:1/-1}.line .lot[hidden],.line .lot:empty{display:none}
 .line:only-child .x{visibility:hidden}
 /* the panel: every form, confirmation and answer */
 dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(380px,100vw);height:100dvh;max-height:none;border:0;border-left:1px solid var(--rule);padding:0;background:var(--bg);color:var(--ink);box-shadow:-8px 0 32px rgba(0,0,0,.1)}
@@ -283,7 +284,7 @@ function rich(t) {
 
 // ── one way to save anything: check → confirm → saved. "Back" returns to the form with everything still filled in ──
 function confirmCard(j, back, said) {
-  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details|add_place|edit_place|add_bank|edit_bank|quote|edit_quote|quote_sale|move_stock|count_stock)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
+  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details|add_place|edit_place|add_bank|edit_bank|quote|edit_quote|quote_sale|throw_out|move_stock|count_stock)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
   const my = show(head, (said ? '<p class="said">“' + esc(said) + '”</p>' : '') + '<div class="sum">' + lines.map(l =>
     '<p' + (l.startsWith('⚠') ? ' class="warn"' : '') + '>' + esc(plain(l)) + '</p>').join('') + '</div>', [
     [back ? 'Back' : 'Cancel', back || (() => panel.close())],
@@ -315,7 +316,7 @@ async function ask(action, back) {  // an action that needs only a confirmation
   try { const j = await post('say', {action}); if (j.question) show('Not possible', '<p>' + esc(j.question) + '</p>', [[back ? 'Back' : 'Close', back || (() => panel.close()), true]]); else confirmCard(j, back); }
   catch (x) { toast(offline(x)); }
 }
-$('sayf').onsubmit = e => { e.preventDefault(); const text = $('say').value.trim(); if (text) read(text); };
+$('sayf').onsubmit = e => { e.preventDefault(); const text = $('say').value.trim(), it = can('sale.add') && byCode(text); if (it) { $('say').value = ''; return trade('sale', null, {item: it.name, qty: 1, rate: it.sell_price || ''}); } if (text) read(text); };
 async function read(text, before, question) {  // before + question: text is the answer to what the books asked
   const my = show('Reading…', '<p class="said">“' + esc(text) + '”</p><p>Unusual sentences can take up to a minute.</p>', [['Cancel', () => panel.close()]]);
   let j; try { j = await post('say', before ? {text, before, question} : {text}); } catch (x) { j = {question: offline(x)}; }
@@ -378,43 +379,78 @@ function form(title, html, build, live) {
 const val = x => parseFloat(String(x).replace(/[,₹\s]/g, '')) || 0;
 // e: an entry being changed (its values fill the form; saving replaces it with the corrected one)
 const editing = e => e ? {edit: {action: 'edit', table: e.table, id: e.id}, side: ['Cancel entry', {action: 'cancel', table: e.table, id: e.id}], title: `Change ${e.back ? 'goods back' : NAMES[e.table].toLowerCase()} #${e.id}`} : {};
+// an empty line that was only made ready for the next scan must not hold up the bill
+const needed = f => { const all = [...f.querySelectorAll('.line')]; all.forEach(l => { const must = all.length === 1 || [...l.querySelectorAll('input')].some(i => i.value); ['item', 'qty', 'rate'].forEach(n => { l.querySelector(`[name=${n}]`).required = must; }); }); };
 const sums = f => { let sum = 0, tax = 0; for (const l of linesOf(f)) { const it = known(l.item), off = f.disc ? val(f.disc.value) : 0, whole = Math.round(val(l.qty) * val(l.rate) * 100) / 100, a = Math.round((whole - Math.round(whole * off) / 100) * 100) / 100, g = f.gst.value === '' ? (it ? it.gst || 0 : 0) : val(f.gst.value); sum += a; tax += Math.round(a * g) / 100; } return [sum, tax]; };
 const godowns = () => S.places || [];  // empty while there is only the shop
 const placeField = (label, name, v) => godowns().length ? select(label, name, godowns().map(p => [p, p]), v || godowns()[0]) : '';
 const qty = n => n.toLocaleString('en-IN', {maximumFractionDigits: 3});
-function trade(kind, e) {
+// One item of a bill. A purchase can carry a batch and an expiry date; a sale picks one of the batches there are.
+const expiryS = d => d ? 'expires ' + dayS(d) : '';
+function batchPick(name, b, x) {
+  const it = known(name || ''), all = it && it.lots || [], now = (b || '') + '|' + (x || '');
+  if (!all.length && now === '|') return '';
+  const o = [...(now === '|' ? [['', 'First to expire']] : []), ...all.map(l => [l.join('|'), [l[0], expiryS(l[1])].filter(Boolean).join(', ')]), ['-|', 'No batch']];
+  if (now !== '|' && !o.some(([k]) => k === now)) o.unshift([now, [b, expiryS(x)].filter(Boolean).join(', ')]);
+  return select('Batch', 'lot', o, now === '|' ? '' : now);
+}
+const billLine = (x = {}, kind, v = {}) => '<div class="line">' + field('Item', 'item', {req: 1, list: items().map(i => i.name), val: x.item}) + field('Qty', 'qty', {num: 1, req: 1, val: x.qty}) +
+  field('Rate (₹)', 'rate', {num: 1, req: 1, val: x.rate}) + `<button type="button" class="x" aria-label="Remove this item">${icon('x')}</button>` +
+  (kind === 'purchase' ? `<div class="lot two" ${S.batches || v.batch || v.expiry ? '' : 'hidden'}>` + field('Batch', 'batch', {val: x.batch}) + field('Expiry date', 'expiry', {ph: '03/2027', val: x.expiry}) + '</div>' : kind === 'sale' ? '<div class="lot">' + batchPick(x.item, x.batch, x.expiry) + '</div>' : '') + '</div>';
+// A barcode scanner types the code and presses Enter: the item is filled in, and the next line is ready for the next scan.
+function scanning(f, add) {
+  f.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.target.name !== 'item') return;
+    const code = e.target.value.trim(), it = code && byCode(code);
+    if (!it) { if (code && !known(code) && /^\d{8,14}$/.test(code)) { e.preventDefault(); e.target.select(); fail('No item has the barcode ' + code + '. Add it under Stock.'); } return; }
+    e.preventDefault();
+    const bad = $('pbody').querySelector('.err'); if (bad) bad.remove();
+    const row = e.target.closest('.line'), same = [...f.querySelectorAll('.line')].find(l => l !== row && known(l.querySelector('[name=item]').value) === it);
+    const set = (l, n, v) => { const i = l.querySelector(`[name=${n}]`); i.value = v; i.dispatchEvent(new Event('input', {bubbles: true})); };
+    if (same) { set(same, 'qty', val(same.querySelector('[name=qty]').value) + 1); set(row, 'item', ''); return e.target.focus(); }
+    set(row, 'item', it.name); if (!row.querySelector('[name=qty]').value) set(row, 'qty', 1);
+    if (!add) return;
+    if (row.querySelector('[name=rate]').value) add(); else row.querySelector('[name=rate]').focus();
+  });
+}
+function trade(kind, e, first) {
   const sale = kind === 'sale', v = e ? e.raw : {}, back = v.back;
-  const lineHtml = (x = {}) => '<div class="line">' + field('Item', 'item', {req: 1, list: items().map(i => i.name), val: x.item}) + field('Qty', 'qty', {num: 1, req: 1, val: x.qty}) +
-    field('Rate (₹)', 'rate', {num: 1, req: 1, val: x.rate}) + `<button type="button" class="x" aria-label="Remove this item">${icon('x')}</button></div>`;
+  const lineHtml = (x = {}) => billLine(x, sale ? 'sale' : 'purchase', v);
   const f = form({title: sale ? 'New sale' : 'New purchase', ...editing(e)},
-    field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(v) + '</div>' +
-    (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') + placeField(sale !== !!back ? 'Goods from' : 'Goods into', 'place', v.place) +
+    field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(e ? v : first || {}) + '</div>' +
+    '<div>' + (e ? '' : '<button type="button" class="link" id="addline">Add another item</button>') + (!sale && !S.batches && !v.batch && !v.expiry ? ' <button type="button" class="link" id="lots">Batch and expiry date</button>' : '') + '</div>' + placeField(sale !== !!back ? 'Goods from' : 'Goods into', 'place', v.place) +
     payBy('Payment', 'paid', {credit: 'Credit'}, v.paid, v.bank) + `<details ${v.note || v.disc ? 'open' : ''}><summary>${sale && !back ? 'GST, discount, date and note' : 'GST, date and note'}</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
     own(kind + 's', v) + (sale && !back ? field('Discount %', 'disc', {num: 1, val: v.disc}) : '') + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
     '<div class="total"><span>Total</span><b class="num"></b></div>',
     (o, f) => {
-      const {item, qty, rate, gst, disc, ...rest} = o, lines = linesOf(f).map(l => ({...l, gst, disc}));
+      const {item, qty, rate, gst, disc, batch, expiry, lot, ...rest} = o, lines = linesOf(f).filter((l, i, all) => all.length === 1 || l.item || l.qty || l.rate).map(l => ({...l, gst, disc}));
       const x = Object.keys(rest).some(k => k.startsWith('x:') && rest[k]);
       if (lines.length > 1 && x) throw new Error('Your own columns can be filled for one item at a time.');
-      return lines.length > 1 ? {action: 'bill', kind, ...rest, lines} : {action: kind, ...rest, item, qty, rate, gst, ...(disc ? {disc} : v.disc ? {disc: 0} : {}), ...(back ? {back} : {})};
+      return lines.length > 1 ? {action: 'bill', kind, ...rest, lines} : {action: kind, ...rest, ...lines[0], gst, ...(v.batch && lines[0].batch === '' ? {batch: '-'} : {}), ...(v.expiry && !lines[0].expiry && !lines[0].batch ? {expiry: '-'} : {}), disc: '', ...(disc ? {disc} : v.disc ? {disc: 0} : {}), ...(back ? {back} : {})};
     },
     (f, ev) => {
       const t = ev && ev.target, row = t && t.closest('.line');
       if (row && t.name === 'item') {  // a known item fills its usual selling rate, but never over what was typed
         const it = known(t.value), r = row.querySelector('[name=rate]');
+        const p = row.querySelector('.lot'); if (sale && p && p.dataset.of !== (it ? it.name : '')) { p.innerHTML = batchPick(t.value); p.dataset.of = it ? it.name : ''; }
         if (sale && (!r.value || r.dataset.auto)) { r.value = it && it.sell_price ? it.sell_price : ''; r.dataset.auto = '1'; }
       }
       if (row && t.name === 'rate') delete t.dataset.auto;
-      const [sum, tax] = sums(f);
+      needed(f); const [sum, tax] = sums(f);
       f.querySelector('.total span').textContent = tax ? 'Total with GST' : 'Total';
       f.querySelector('.total b').textContent = rs(Math.round((sum + tax) * 100) / 100);
     });
   const add = f.querySelector('#addline');
-  if (add) add.onclick = () => { f.querySelector('.lines').insertAdjacentHTML('beforeend', lineHtml()); f.querySelector('.line:last-child input').focus(); };
+  const another = () => { f.querySelector('.lines').insertAdjacentHTML('beforeend', lineHtml()); const l = f.querySelector('.line:last-child'), p = l.querySelector('.lot'); if (p && !sale && f.dataset.lots) p.hidden = false; l.querySelector('input').focus(); needed(f); };
+  if (add) add.onclick = another;
+  scanning(f, add && another);
+  if (f.querySelector('#lots')) f.querySelector('#lots').onclick = ev => { f.dataset.lots = '1'; ev.target.remove(); f.querySelectorAll('.lot').forEach(p => p.hidden = false); f.querySelector('[name=batch]').focus(); };
+  if (first) another();
   f.querySelector('.lines').onclick = e => { const x = e.target.closest('.x'); if (x) { x.closest('.line').remove(); f.oninput(); } };
 }
+const byCode = c => items().find(i => i.barcode && i.barcode === c.trim());
 const known = n => items().find(i => i.name.toLowerCase() === n.trim().toLowerCase());
-const linesOf = f => [...f.querySelectorAll('.line')].map(l => Object.fromEntries([...l.querySelectorAll('input')].map(i => [i.name, i.value])));
+const linesOf = f => [...f.querySelectorAll('.line')].map(l => { const {lot, ...x} = Object.fromEntries([...l.querySelectorAll('input,select')].map(i => [i.name, i.value])); return lot ? {...x, batch: lot.split('|')[0], expiry: lot.split('|')[1]} : x; });
 const GROUPS = {sale: 'Sales', purchase: 'Purchases', payment: 'Payments', expense: 'Expenses', transfer: 'Transfers', items: 'Stock', parties: 'People', reports: 'Reports', data: 'Files'};
 const permChecks = have => Object.entries(GROUPS).map(([g, n]) => `<fieldset class="checks"><legend>${n}</legend>` + Object.entries(S.perm_names || {}).filter(([k]) => k.startsWith(g + '.')).map(([k, v]) =>
   `<label><input type="checkbox" name="p:${k}" ${have.includes(k) ? 'checked' : ''}>${esc(cap(v))}</label>`).join('') + '</fieldset>').join('') + '<p class="said">Only you, the owner, can manage people, roles and columns.</p>';
@@ -447,7 +483,7 @@ const FORMS = {
   quote: () => quoteForm(), quotes: () => quotesPanel(),
   bank: () => form('New bank account', field('Name', 'name', {req: 1, ph: 'SBI'}) + field('Money in it now (₹)', 'opening', {num: 1}) + '<p class="said">Money from before stays in the first account. Rename that one to the name of your bank.</p>', f => ({action: 'add_bank', ...f})),
   editbank: n => form({title: 'Change ' + n, side: n === S.banks[0] ? null : ['Delete', {action: 'delete_bank', name: n}]}, field('Name', 'new_name', {req: 1, val: n}), f => ({action: 'edit_bank', name: n, ...f})),
-  godowns: () => godownsPanel(),
+  godowns: () => godownsPanel(), expiry: () => expiryPanel(),
   godown: () => form('New godown', field('Name', 'name', {req: 1, ph: 'Godown'}), f => ({action: 'add_place', ...f})),
   renamegodown: n => form({title: 'Change ' + n, side: n === godowns()[0] ? null : ['Delete', {action: 'delete_place', name: n}]}, field('Name', 'new_name', {req: 1, val: n}), f => ({action: 'edit_place', name: n, ...f})),
   move: () => form('Move goods', field('Item', 'item', {req: 1, list: items().map(i => i.name)}) + field('Quantity', 'qty', {num: 1, req: 1}) + '<div class="two">' + placeField('From', 'src') + placeField('To', 'dst', godowns()[1]) + '</div>' + more('moves'),
@@ -457,12 +493,12 @@ const FORMS = {
   close: () => form('Close a period', '<p class="said">After this, nothing dated up to that day can be entered, changed or cancelled. Use it once a month is checked. Only you can open the books again.</p>' +
     field('Closed up to', 'date', {type: 'date', req: 1, val: S.closed || span('last')[1]}), f => ({action: 'lock_books', ...f})),
   item: () => form('New item', field('Name', 'name', {req: 1}) + '<div class="two">' + field('Unit', 'unit', {ph: 'bag, kg, pcs'}) + field('In stock now', 'stock', {num: 1}) + '</div><div class="two">' +
-    field('Buying price (₹)', 'buy_price', {num: 1}) + field('Selling price (₹)', 'sell_price', {num: 1}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1}) + field('Warn me at', 'low_alert', {num: 1}) + '</div>' + field('HSN code', 'hsn', {num: 1}) + own('items'),
+    field('Buying price (₹)', 'buy_price', {num: 1}) + field('Selling price (₹)', 'sell_price', {num: 1}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1}) + field('Warn me at', 'low_alert', {num: 1}) + '</div>' + '<div class="two">' + field('HSN code', 'hsn', {num: 1}) + field('Barcode', 'barcode', {ph: 'scan it here'}) + '</div><details><summary>Batch and expiry date of what is in stock</summary><div class="two">' + field('Batch', 'batch') + field('Expiry date', 'expiry', {ph: '03/2027'}) + '</div></details>' + own('items'),
     f => ({action: 'add_item', ...f})),
   edititem: i => form({title: 'Change ' + i.name, edit: {action: 'edit_item', name: i.name}, side: ['Delete', {action: 'delete', table: 'items', name: i.name}]},
     field('Name', 'new_name', {req: 1, val: i.name}) + '<div class="two">' + field('Unit', 'unit', {val: i.unit}) + (godowns().length ? '' : field('In stock now', 'stock', {num: 1, val: i.stock})) + '</div><div class="two">' +
-    field('Buying price (₹)', 'buy_price', {num: 1, val: i.buy_price}) + field('Selling price (₹)', 'sell_price', {num: 1, val: i.sell_price}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1, val: i.gst}) + field('Warn me at', 'low_alert', {num: 1, val: i.low_alert}) + '</div>' + field('HSN code', 'hsn', {num: 1, val: i.hsn}),
-    f => Object.fromEntries(Object.entries(f).filter(([k, v]) => String(v) !== String(k === 'new_name' ? i.name : i[k] ?? '')))),
+    field('Buying price (₹)', 'buy_price', {num: 1, val: i.buy_price}) + field('Selling price (₹)', 'sell_price', {num: 1, val: i.sell_price}) + '</div><div class="two">' + field('GST %', 'gst', {num: 1, val: i.gst}) + field('Warn me at', 'low_alert', {num: 1, val: i.low_alert}) + '</div>' + '<div class="two">' + field('HSN code', 'hsn', {num: 1, val: i.hsn}) + field('Barcode', 'barcode', {ph: 'scan it here', val: i.barcode}) + '</div>',
+    ({barcode, ...f}) => Object.fromEntries(Object.entries(f).filter(([k, v]) => String(v) !== String(k === 'new_name' ? i.name : i[k] ?? '')).concat(barcode.trim() !== (i.barcode || '') ? [['barcode', barcode.trim() || '-']] : []))),
   person: () => form('New customer or supplier', field('Name', 'name', {req: 1}) + field('Phone', 'phone', {type: 'tel'}) + field('Address', 'address') + stateField('') + field('GSTIN', 'gstin') + openingFields(0), f => ({action: 'add_party', ...opened(f)})),
   editperson: p => form({title: 'Change ' + p.name, edit: {action: 'edit_party', name: p.name}, side: ['Delete', {action: 'delete', table: 'parties', name: p.name}]},
     field('Name', 'new_name', {req: 1, val: p.name}) + field('Phone', 'phone', {type: 'tel', val: p.phone}) + field('Address', 'address', {val: (p.address || '').replace(/\n/g, ', ')}) + stateField(p.state) + field('GSTIN', 'gstin', {val: p.gstin}) + (p.opening === undefined ? '' : openingFields(p.opening)),
@@ -540,6 +576,7 @@ const DRAW = {
         <div><span>Sales today</span><b class="num">${rs(s.sales)}</b></div><div><span>Cash in hand</span><b class="num ${s.cash < 0 ? 'out' : ''}">${rs(s.cash)}</b></div><div><span>In the bank</span><b class="num ${s.bank < 0 ? 'out' : ''}">${rs(s.bank)}</b></div></div>` + ((s.banks || []).length ? `<p class="said" style="margin-top:10px">${s.banks.map(([n, x]) => `<button class="link" data-book="${esc(n)}">${esc(n)}</button> ${rs(x)}`).join(' · ')}</p>` : '') : '') +
       (s && (s.cash < 0 || s.bank < 0) && can('transfer.add') ? '<p class="said">Below zero: the money you started with is missing. <button class="link" data-open="1">Enter opening money</button></p>' : '') +
       ((d.low || []).length ? `<h2>Running low${d.low.length > 4 ? '<button class="link" data-low="1">See all ' + d.low.length + '</button>' : ''}</h2><ul class="kv">${d.low.slice(0, 4).map(i => `<li><span>${esc(i.name)}</span><span class="num tag">${esc(i.stock.toLocaleString('en-IN', {maximumFractionDigits: 2}) + ' ' + i.unit)} left</span></li>`).join('')}</ul>` : '') +
+      ((d.expiring || []).length ? `<h2>Expires soon<button class="link" data-add="expiry">See all</button></h2><ul class="kv">${d.expiring.slice(0, 4).map(r => `<li><span>${esc(r.item)}</span><span class="num tag">${r.old ? 'Expired ' : ''}${esc(dayS(r.expiry))}</span></li>`).join('')}</ul>` : '') +
       (VIEWS.entries[1]() ? `<h2>Latest entries${d.entries.length ? '<button class="link" data-go="entries">See all</button>' : ''}</h2>` +
         (d.entries.length ? entryTable(d.entries) : empty('No entries yet', 'Add your first one with a button above, or type it in the bar at the top.')) : ''), () => { on('[data-low]', () => jump('stock', {kind: 'low'})); on('[data-book]', b => { Q.reports = {kind: 'ledger', per: 'month', acc: b.dataset.book}; location.hash = 'reports'; }); on('[data-open]', () => form('Opening money', '<p class="said">How much you had on the day you started these books.</p>' +
         payBy('Where', 'dst', {}, s.cash < 0 ? 'cash' : 'bank') + field('Amount (₹)', 'amount', {num: 1, req: 1}) + field('Date', 'date', {type: 'date', val: iso(new Date())}), f => ({action: 'transfer', src: 'owner', note: 'Opening balance', ...f}))); }];
@@ -559,7 +596,7 @@ const DRAW = {
   },
   async stock() {
     const d = await post('view', {view: 'stock', ...Q.stock}), edit = can('items.edit'), worth = d.worth !== undefined;
-    return [head('Stock', files('items') + (edit ? '<button class="btn" data-add="godowns">Godowns</button>' + (godowns().length ? '<button class="btn" data-add="move">Move goods</button>' : '') + '<button class="btn main" data-add="item">New item</button>' : '')) + (d.any ? '<div class="filters">' + kinds('stock', {'': 'All', low: 'Running low'}) + finder('stock', 'Find an item') + (godowns().length ? '<select id="where" aria-label="Godown"><option value="">All places</option>' + godowns().map(p => `<option ${Q.stock.place === p ? 'selected' : ''}>${esc(p)}</option>`).join('') + '</select>' : '') + '</div>' : '') + '<div id="list"></div>',
+    return [head('Stock', files('items') + (S.batches ? '<button class="btn" data-add="expiry">Expiry dates</button>' : '') + (edit ? '<button class="btn" data-add="godowns">Godowns</button>' + (godowns().length ? '<button class="btn" data-add="move">Move goods</button>' : '') + '<button class="btn main" data-add="item">New item</button>' : '')) + (d.any ? '<div class="filters">' + kinds('stock', {'': 'All', low: 'Running low'}) + finder('stock', 'Find an item or barcode') + (godowns().length ? '<select id="where" aria-label="Godown"><option value="">All places</option>' + godowns().map(p => `<option ${Q.stock.place === p ? 'selected' : ''}>${esc(p)}</option>`).join('') + '</select>' : '') + '</div>' : '') + '<div id="list"></div>',
       () => lister('stock', d => [(d.stock || []).length ? '<table>' + HEAD(['Item', 'm'], ['Selling price', 'n d'], ['GST', 'n d'], ['In stock', 'n'], ...(worth ? [['Value', 'n d']] : []), ...(edit ? [['', 'a']] : [])) + '<tbody>' + d.stock.map((i, n) =>
         `<tr><td class="m"><b>${esc(i.name)}</b>${i.low ? ' <span class="tag">Low</span>' : ''}${i.extra ? ` <span class="dim">${esc(i.extra)}</span>` : ''}<small>${i.sell_price ? 'Sells at ' + rs(i.sell_price) : 'No selling price'}${worth && i.value !== undefined ? ' · worth ' + rs(i.value) : ''}</small>${i.places && i.places.length && !Q.stock.place ? `<small class="at">${esc(i.places.map(([p, q]) => p + ' ' + qty(q)).join(' · '))}</small>` : ''}</td><td class="d n num">${i.sell_price ? rs(i.sell_price) : '<span class="dim">not set</span>'}</td><td class="d n num dim">${i.gst}%</td>
         <td class="n num ${i.stock < 0 ? 'out' : ''}">${i.stock.toLocaleString('en-IN', {maximumFractionDigits: 3})} ${esc(i.unit)}</td>${worth ? `<td class="d n num">${i.value === undefined ? '' : rs(i.value)}</td>` : ''}${edit ? `<td class="a"><button class="link" data-item="${n}" aria-label="Change ${esc(i.name)}">Change</button></td>` : ''}</tr>`).join('') +
@@ -631,25 +668,34 @@ async function godownsPanel() {
   $('pbody').querySelectorAll('[data-count]').forEach(b => b.onclick = () => countForm(all[b.dataset.count]));
   $('pbody').querySelectorAll('[data-gd]').forEach(b => b.onclick = () => FORMS.renamegodown(all[b.dataset.gd].name));
 }
+// ── batches: what expires first, and taking it out ──
+async function expiryPanel() {
+  let d; try { d = await post('view', {view: 'expiry'}); } catch (x) { return toast(offline(x)); }
+  const all = d.lots || [], edit = can('items.edit'), soon = new Date(); soon.setDate(soon.getDate() + 30);
+  show('Expiry dates', all.length ? '<ul class="rows">' + all.map((r, i) => `<li><div class="t"><b>${esc(r.item)}</b><span>${[r.batch && 'Batch ' + esc(r.batch), esc(qty(r.left) + ' ' + r.unit)].filter(Boolean).join(' · ')}</span></div>` +
+    `<span class="num ${r.old ? 'out' : ''} ${r.expiry && r.expiry <= iso(soon) ? 'tag' : 'dim'}">${r.expiry ? (r.old ? 'Expired ' : '') + esc(dayS(r.expiry)) : ''}</span>${edit ? `<button class="link" data-throw="${i}" aria-label="Take out ${esc(r.item)}">Take out</button>` : ''}</li>`).join('') + '</ul>' : empty('Nothing here yet', 'Give a batch or an expiry date with a purchase.'));
+  $('pbody').querySelectorAll('[data-throw]').forEach(b => b.onclick = () => { const r = all[b.dataset.throw];
+    form('Take out of the stock', `<p class="said">${esc([r.item, r.batch && 'batch ' + r.batch, expiryS(r.expiry)].filter(Boolean).join(', '))}</p>` + field('Quantity', 'qty', {num: 1, req: 1, val: r.left}) + placeField('Goods from', 'place'), f => ({action: 'throw_out', item: r.item, batch: r.batch, expiry: r.expiry, ...f})); });
+}
 const countForm = p => form('Stock count, ' + p.name, '<p class="said">Write what you counted. Leave an item empty if you did not count it.</p>' + p.items.map(([n, u, q], i) => `<label class="l cnt"><span>${esc(n)}</span><small>${esc(qty(q) + ' ' + u)}</small><input name="c${i}" inputmode="decimal" autocomplete="off" aria-label="Counted, ${esc(n)}"></label>`).join(''),
   f => { const lines = p.items.map((x, i) => ({item: x[0], qty: f['c' + i].trim()})).filter(x => x.qty !== ''); if (!lines.length) throw new Error('Write what you counted for at least one item.'); return {action: 'count_stock', place: p.name, lines}; });
 // ── quotations: a price for a customer. Nothing moves in the books until one becomes a sale ──
 const openPage = url => { window.open(url); panel.close(); };
 function quoteForm(q) {
   const same = k => q && q.lines.every(l => (l[k] || 0) === (q.lines[0][k] || 0)) ? q.lines[0][k] : '', plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
-  const lineHtml = (x = {}) => '<div class="line">' + field('Item', 'item', {req: 1, list: items().map(i => i.name), val: x.item}) + field('Qty', 'qty', {num: 1, req: 1, val: x.qty}) +
-    field('Rate (₹)', 'rate', {num: 1, req: 1, val: x.rate}) + `<button type="button" class="x" aria-label="Remove this item">${icon('x')}</button></div>`;
+  const lineHtml = (x = {}) => billLine(x);
   const f = form(q ? {title: 'Change quotation ' + q.no} : 'New quotation', field('Customer', 'party', {req: 1, list: parties(), val: q && q.party}) + '<div class="lines">' + (q ? q.lines : [{}]).map(lineHtml).join('') + '</div>' +
     '<div><button type="button" class="link" id="addline">Add another item</button></div><div class="two">' + field('Discount %', 'disc', {num: 1, val: same('disc') || ''}) + field('GST %', 'gst', {num: 1, ph: 'from the item', val: same('gst')}) + '</div>' +
     field('Valid until', 'valid', {type: 'date', val: q ? q.valid : plus(15)}) + field('Note', 'note', {val: q && q.note}) + '<div class="total"><span>Total</span><b class="num"></b></div>',
-    (o, f) => ({action: q ? 'edit_quote' : 'quote', ...(q ? {id: q.id, date: q.date} : {}), party: o.party, valid: o.valid, note: o.note, lines: linesOf(f).map(l => ({...l, gst: o.gst, disc: o.disc}))}),
+    (o, f) => ({action: q ? 'edit_quote' : 'quote', ...(q ? {id: q.id, date: q.date} : {}), party: o.party, valid: o.valid, note: o.note, lines: linesOf(f).filter((l, i, all) => all.length === 1 || l.item || l.qty || l.rate).map(l => ({...l, gst: o.gst, disc: o.disc}))}),
     (f, ev) => {
       const t = ev && ev.target, row = t && t.closest('.line');
       if (row && t.name === 'item') { const it = known(t.value), r = row.querySelector('[name=rate]'); if (!r.value || r.dataset.auto) { r.value = it && it.sell_price ? it.sell_price : ''; r.dataset.auto = '1'; } }
       if (row && t.name === 'rate') delete t.dataset.auto;
-      const [sum, tax] = sums(f); f.querySelector('.total span').textContent = tax ? 'Total with GST' : 'Total'; f.querySelector('.total b').textContent = rs(Math.round((sum + tax) * 100) / 100);
+      needed(f); const [sum, tax] = sums(f); f.querySelector('.total span').textContent = tax ? 'Total with GST' : 'Total'; f.querySelector('.total b').textContent = rs(Math.round((sum + tax) * 100) / 100);
     });
-  f.querySelector('#addline').onclick = () => { f.querySelector('.lines').insertAdjacentHTML('beforeend', lineHtml()); f.querySelector('.line:last-child input').focus(); };
+  const another = () => { f.querySelector('.lines').insertAdjacentHTML('beforeend', lineHtml()); f.querySelector('.line:last-child input').focus(); needed(f); };
+  f.querySelector('#addline').onclick = another; scanning(f, another);
   f.querySelector('.lines').onclick = e => { const x = e.target.closest('.x'); if (x && f.querySelectorAll('.line').length > 1) { x.closest('.line').remove(); f.oninput(); } };
 }
 const WORDQ = {open: 'Open', late: 'Date has passed', sold: 'Became a sale', closed: 'Closed'};

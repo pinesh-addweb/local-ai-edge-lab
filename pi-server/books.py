@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, gujarati, ledger, places, quotes, whatsapp
+import accounts, banks, gujarati, ledger, lots, places, quotes, whatsapp
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -43,14 +43,14 @@ ACTIONS = ["purchase", "sale", "add_item", "payment", "expense", "stock", "repor
            "invite_user", "set_role", "add_column", "cancel", "set_field", "edit", "edit_item", "add_party", "edit_party",
            "delete", "export", "set_perms", "reset_password", "bill", "transfer", "lock_books", "shop_details", "export_report",
            "add_place", "edit_place", "delete_place", "move_stock", "count_stock",
-           "add_bank", "edit_bank", "delete_bank", "quote", "edit_quote", "close_quote", "quote_sale"]
+           "add_bank", "edit_bank", "delete_bank", "quote", "edit_quote", "close_quote", "quote_sale", "throw_out"]
 ADMIN_ACTIONS = {"create_role", "grant", "revoke", "invite_user", "set_role", "add_column", "set_perms", "reset_password",
                  "lock_books", "shop_details"}
 NEEDS = {"purchase": "purchase.add", "sale": "sale.add", "add_item": "items.edit", "payment": "payment.add",
          "expense": "expense.add", "stock": "items.view", "report": "reports.view",
          "edit_item": "items.edit", "add_party": "parties.edit", "edit_party": "parties.edit", "export": "data.export",
          "transfer": "transfer.add", "bill": "sale.add", "export_report": "data.export",
-         "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit",
+         "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit", "throw_out": "items.edit",
          "add_bank": "transfer.edit", "edit_bank": "transfer.edit", "delete_bank": "transfer.edit",
          "quote": "sale.add", "edit_quote": "sale.add", "close_quote": "sale.add", "quote_sale": "sale.add"}
 BY_TABLE = ("cancel", "set_field", "edit", "delete")  # these need the .edit permission of their list
@@ -60,12 +60,12 @@ ENTRY_FIELDS = {"sales": ("party", "item", "qty", "rate", "gst", "paid", "date",
                 "payments": ("party", "amount", "direction", "mode", "date", "note"),
                 "expenses": ("category", "amount", "mode", "date", "note"),
                 "transfers": ("src", "dst", "amount", "date", "note")}
-ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"] = ENTRY_FIELDS["sales"] + ("place",)
+ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"] = ENTRY_FIELDS["sales"] + ("place", "batch", "expiry")
 for _t in ("sales", "purchases", "payments", "expenses"):
     ENTRY_FIELDS[_t] += ("bank",)  # which bank account, when there are several
 ENTRY_FIELDS["sales"] += ("disc",)  # a discount in %, on sales only: for a purchase the lower rate is entered
 ITEM_FIELDS = {"new_name": "Name", "unit": "Unit", "buy_price": "Buying price", "sell_price": "Selling price", "gst": "GST %",
-               "stock": "Stock", "low_alert": "Warn at", "hsn": "HSN code"}
+               "stock": "Stock", "low_alert": "Warn at", "hsn": "HSN code", "barcode": "Barcode"}
 TABLES = {"items": "Items (stock)", "purchases": "Purchases", "sales": "Sales", "parties": "Customers and suppliers",
           "payments": "Payments", "expenses": "Expenses", "transfers": "Transfers"}
 EDIT_PERM = {"items": "items.edit", "purchases": "purchase.edit", "sales": "sale.edit", "parties": "parties.edit",
@@ -172,6 +172,8 @@ def _make(path):
         _to_v6(con)
     if version < 7:
         _to_v7(con)
+    if version < 8:
+        _to_v8(con)
     con.close()
 
 
@@ -262,6 +264,19 @@ def _to_v7(con):
     con.commit()
 
 
+def _to_v8(con):
+    """Version 8: barcodes, batch numbers and expiry dates."""
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("PRAGMA user_version").fetchone()[0] < 8:
+        con.execute("ALTER TABLE items ADD COLUMN barcode TEXT DEFAULT ''")
+        for t in ("purchases", "sales", "adjustments"):
+            con.execute(f"ALTER TABLE {t} ADD COLUMN batch TEXT DEFAULT ''")
+            con.execute(f"ALTER TABLE {t} ADD COLUMN expiry TEXT DEFAULT ''")
+        con.execute("CREATE INDEX items_barcode ON items(barcode)")
+        con.execute("PRAGMA user_version = 8")
+    con.commit()
+
+
 def setting(con, key, default=""):
     r = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     return r["value"] if r else default
@@ -311,7 +326,7 @@ def invoice(con, bill, user):
     first = con.execute("SELECT * FROM sales WHERE id = ?", (r["against"],)).fetchone() if r["against"] else None
     return {"id": r["bill"], "shop": me, "against": f"{invoice_no(first)} of {day_s(first['date'])}" if first else "", "state": here, "supply": there or here, "gross": gross, "off": r2(gross - s("amount")), "back": bool(r["is_return"]), "no": invoice_no(r), "date": r["date"], "paid": r["paid"], "note": r["note"],
             "party": {k: party[k] or "" for k in ("name", "phone", "gstin", "address", "state")}, "away": away, "amount": s("amount"), "gst": s("gst"), "total": s("total"),
-            "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "disc": x["disc"] or 0, "amount": abs(x["amount"]),
+            "lines": [{"item": x["item"], "hsn": x["hsn"] or "", "batch": x["batch"] or "", "expiry": x["expiry"] or "", "qty": abs(x["qty"]), "unit": x["unit"], "rate": x["rate"], "disc": x["disc"] or 0, "amount": abs(x["amount"]),
                        "gst_rate": x["gst_rate"], "gst": abs(x["gst"]), "total": abs(x["total"])} for x in rows]}
 
 
@@ -374,7 +389,7 @@ def needed(action):
     a = action["action"]
     if a in ADMIN_ACTIONS:
         return "admin"
-    if a == "report" and action.get("kind") == "low_stock":
+    if a == "report" and action.get("kind") in ("low_stock", "expiry"):
         return "items.view"  # whoever sees the stock sees this on Home too
     if a in ("sale", "purchase") and action.get("back"):
         return a + ".edit"  # goods back: money or a balance goes the other way, like a cancelled entry
@@ -499,6 +514,7 @@ def _clean(action):
             a["place"] = _name(action["place"], "godown", 40)
         if action.get("bank") and a["paid"] == "bank":
             a["bank"] = _name(action["bank"], "bank account", 40)
+        lots.clean(a, action)
         if action.get("disc") not in (None, "", 0) and kind == "sale" and not a.get("back"):
             a["disc"] = _num(action.get("disc"), "Discount", positive=False)
             if not 0 <= a["disc"] < 100:
@@ -512,6 +528,10 @@ def _clean(action):
                     raise ValueError(f"{ITEM_FIELDS[k]}: please check the number.")
         if action.get("hsn"):
             a["hsn"] = re.sub(r"\D", "", str(action["hsn"]))[:8]
+        if action.get("barcode"):
+            a["barcode"] = lots.barcode(action["barcode"])
+        if a.get("stock"):
+            lots.clean(a, action)  # what is on the shelf already has a date too
         a["unit"] = re.sub(r"[^\w ]", "", str(action.get("unit") or "pcs"))[:15] or "pcs"
     elif kind == "payment":
         a.update(party=_name(action.get("party"), "person"), amount=_num(action.get("amount"), "Amount"),
@@ -537,7 +557,7 @@ def _clean(action):
         a["lines"] = []
         for n, x in enumerate(lines, 1):
             try:
-                a["lines"].append(_clean(dict({f: x.get(f) for f in ("item", "qty", "rate", "gst", "unit", "disc")}, action=a["kind"], **shared)))
+                a["lines"].append(_clean(dict({f: x.get(f) for f in ("item", "qty", "rate", "gst", "unit", "disc", "batch", "expiry")}, action=a["kind"], **shared)))
             except ValueError as e:
                 raise ValueError(str(e) if "Who did you" in str(e) or len(lines) == 1 else f"Item {n}: {e}")
         a.update({f: a["lines"][0][f] for f in shared if f in a["lines"][0]})
@@ -572,6 +592,11 @@ def _clean(action):
         a["name"] = _name(action.get("name"), "godown", 40)
         if kind == "edit_place":
             a["new_name"] = _name(action.get("new_name"), "new name", 40)
+    elif kind == "throw_out":
+        a.update(item=_name(action.get("item"), "item"), qty=_num(action.get("qty"), "Quantity"))
+        lots.clean(a, action)
+        if action.get("place"):
+            a["place"] = _name(action["place"], "godown", 40)
     elif kind == "move_stock":
         a.update(item=_name(action.get("item"), "item"), qty=_num(action.get("qty"), "Quantity"), src=_name(action.get("src"), "place the goods leave", 40),
                  dst=_name(action.get("dst"), "place the goods go to", 40), date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
@@ -598,7 +623,7 @@ def _clean(action):
         if action.get("item"):
             a["item"] = _name(action["item"], "item")
     elif kind in ("report", "export_report"):
-        a["kind"] = action.get("kind") if action.get("kind") in REPORTS else "today"
+        a["kind"] = action.get("kind") if action.get("kind") in REPORTS + ["expiry"] else "today"
         everything = a["kind"] in ("balance_sheet", "trial_balance", "overdue", "money", "ledger")  # all there is, up to the day
         a["from"], a["to"] = _date(action.get("from") or ("0001-01-01" if everything else today() if a["kind"] in ("today", "daybook") else None)), \
             _date(action.get("to"))
@@ -659,6 +684,8 @@ def _clean(action):
                 ch[f] = _name(ch[f], "item")
             elif f == "hsn":
                 ch[f] = re.sub(r"\D", "", str(ch[f]))[:8]
+            elif f == "barcode":
+                ch[f] = lots.barcode(ch[f])
             elif f == "unit":
                 ch[f] = re.sub(r"[^\w ]", "", str(ch[f]))[:15] or "pcs"
             else:
@@ -743,7 +770,9 @@ def _as_action(con, table, r):
         a.update({f: banks.shown(con, a[f]) or a[f] for f in ("src", "dst")})
     else:
         a["bank"] = dict(banks.names(con)).get(a["bank"]) if a["bank"] else None
-    for f in ("disc", "place", "bank"):
+    if table == "sales" and not (r["batch"] or r["expiry"]):
+        a["batch"] = lots.NONE  # it was sold without one: a change keeps it so
+    for f in ("disc", "place", "bank", "batch", "expiry"):
         if not a.get(f):
             a.pop(f, None)
     if table in ("sales", "purchases") and r["is_return"]:
@@ -811,7 +840,7 @@ def _resolve(a, user):
     if k not in ("sale", "cancel", "edit", "edit_item", "add_party", "edit_party", "delete", "export", "purchase", "add_item", "bill",
                  "payment", "expense", "transfer", "report", "export_report", "lock_books",
                  "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank",
-                 "quote", "edit_quote", "quote_sale", "close_quote"):
+                 "quote", "edit_quote", "quote_sale", "close_quote", "throw_out"):
         return
     with db() as con:
         if a.get("date") and k != "lock_books":
@@ -822,6 +851,9 @@ def _resolve(a, user):
                 if not i and k != "count_stock":
                     del x["place"]  # the shop itself is where goods are when nothing is said
             banks.tidy(con, x)
+        for x in [a] + (a["lines"] if k in ("bill", "quote", "edit_quote") else []):
+            if x.get("item") and not _item_row(con, x["item"]):
+                x["item"] = (lots.by_barcode(con, x["item"]) or {"name": x["item"]})["name"]  # a barcode instead of a name
         if k in ("edit_quote", "quote_sale"):
             quotes.must_be_open(con, a["id"])
         elif k == "close_quote":
@@ -834,11 +866,35 @@ def _resolve(a, user):
                     if not i:
                         del x["place"]
                 banks.tidy(con, x)
+            a["sale"]["lines"] = lots.choose(con, a["sale"]["lines"], a["sale"]["date"])
         if k in ("sale", "purchase"):
             _rate(con, a)
+            if k == "sale" and a.get("back") and not (a.get("batch") or a.get("expiry")):  # it comes back to the batch it was sold from
+                first = _against(con, a)
+                a.update({f: first[f] for f in ("batch", "expiry") if first and first[f]})
+            if k == "sale":
+                lines = lots.choose(con, [a], a["date"])
+                if len(lines) > 1:  # from two batches: a bill with two lines
+                    bill = {"action": "bill", "kind": "sale", "lines": lines, **{f: a[f] for f in ("party", "date", "paid", "note", "place", "bank") if f in a}}
+                    a.clear()
+                    a.update(bill)
+                else:
+                    a.update(lines[0])
         elif k in ("bill", "quote", "edit_quote"):
             for x in a["lines"]:
                 _rate(con, x)
+            if k == "bill" and a["kind"] == "sale":
+                a["lines"] = lots.choose(con, a["lines"], a["date"])
+        elif k == "throw_out":
+            item = _same(con, "items", a["item"], "item")
+            a["item"] = item["name"]
+            there = next((r["left"] for r in lots.left(con, item["id"]).get(item["id"], []) if (r["batch"], r["expiry"]) == (a.get("batch", ""), a.get("expiry", ""))), 0)
+            if a["qty"] > there + 1e-9:
+                raise ValueError(f"There is only {qty_s(there)} {item['unit']} {item['name']} left of it.")
+            if a.get("place"):
+                places.find(con, a["place"])
+            elif len(places.names(con)) > 1:
+                a["place"] = places.names(con)[0][1]
         elif k in ("add_place", "edit_place", "delete_place"):
             _check_place(con, a)
         elif k in ("add_bank", "edit_bank", "delete_bank"):
@@ -878,6 +934,7 @@ def _resolve(a, user):
                 raise ValueError(f"\"{item['name']}\" is already in your items. For new stock, type what you bought: \"bought 10 "
                                  f"{item['unit']} {item['name']} from Kumar at {fmt(item['buy_price'] or 100)}\". To correct the count: "
                                  f"\"change {item['name']} stock to 25\".")
+            lots.free(con, a.get("barcode"))
         elif k in ("cancel", "edit"):
             row = _live_row(con, a["table"], a["id"])
             a["id"] = row["id"]
@@ -889,9 +946,15 @@ def _resolve(a, user):
                     new["extra"] = dict(old.get("extra") or {}, **changes["extra"])
                 if changes.get("item", old.get("item")) != old.get("item") and "gst" not in changes:
                     new.pop("gst")  # another item: its own GST
+                if changes.get("item", old.get("item")) != old.get("item"):  # and not the batch of the old one
+                    new = {f: v for f, v in new.items() if f not in ("batch", "expiry") or f in changes}
+                elif "batch" in changes and "expiry" not in changes and a["table"] == "sales":
+                    new.pop("expiry", None)  # the date comes with the batch
                 if "bank" in changes and "paid" not in changes and "mode" not in changes:
                     new["paid" if a["table"] in ("sales", "purchases") else "mode"] = "bank"
                 a["new"] = _clean(new)
+                if a["table"] == "sales" and a["new"].get("batch") and not a["new"].get("back"):
+                    lots.choose(con, [a["new"]], a["new"]["date"])
                 banks.tidy(con, a["new"])
                 if a["new"] == _clean(old):
                     raise ValueError("That is already so: nothing to change.")
@@ -909,6 +972,7 @@ def _resolve(a, user):
         elif k == "edit_item":
             a["name"] = _same(con, "items", a["name"], "item")["name"]
             new = a["changes"].get("new_name")
+            lots.free(con, a["changes"].get("barcode"), _item_row(con, a["name"])["id"])
             if new and new.lower() != a["name"].lower() and _item_row(con, new):
                 raise ValueError(f"\"{new}\" is already in your items.")
         elif k == "add_party" and con.execute("SELECT 1 FROM parties WHERE name = ?", (a["name"],)).fetchone():
@@ -1059,6 +1123,10 @@ def _wrong_kind(con, a):
             raise ValueError(f"{a[f]} is in your items or people. Use a sale, purchase or payment for that.")
 
 
+def cap(s):
+    return s[:1].upper() + s[1:]
+
+
 def _less(a):
     return f" less {fmt(a['disc'])}%" if a.get("disc") else ""
 
@@ -1067,12 +1135,16 @@ def _at(a):
     return f", {a['place']}" if a.get("place") else ""
 
 
+def _lot(a):
+    return f" ({lots.name(a)})" if lots.name(a) else ""
+
+
 def _line(con, a):
     """One entry in one line, for the change and cancel cards."""
     how = {"cash": "cash", "bank": banks.which(con, a) or "bank / UPI", "credit": "credit"}
     if a["action"] in ("sale", "purchase"):
         item, gst_rate, amount, gst, total = _trade_numbers(con, a)
-        bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']} {qty_s(a['qty'])} × {money(a['rate'])}{_less(a)}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
+        bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']}{_lot(a)} {qty_s(a['qty'])} × {money(a['rate'])}{_less(a)}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
                 + f" = {money(total)}" + _at(a), how[a["paid"]]]
     elif a["action"] == "payment":
         bits = [a["party"], f"{a['direction']} {money(a['amount'])}", how[a["mode"]]]
@@ -1134,6 +1206,9 @@ def _card(a, see=False):
                 ([f"Money in it now: {money(a['opening'])}"] if a.get("opening") else [])
         if k in ("add_place", "edit_place", "delete_place"):
             return [{"add_place": f"🏬 New godown: {a['name']}", "edit_place": f"✏ {a['name']} is now called {a.get('new_name')}", "delete_place": f"🗑 Delete {a['name']}"}[k]]
+        if k == "throw_out":
+            return [f"🗑 Take out of the stock: {a['item']}, {qty_s(a['qty'])} {_item_row(con, a['item'])['unit']}"] + ([cap(lots.name(a))] if lots.name(a) else []) + \
+                   ([f"Goods from {a['place']}"] if a.get("place") else []) + ["What it cost counts as a loss in the profit."]
         if k == "move_stock":
             return [f"🚚 {a['item']}: {qty_s(a['qty'])} {_item_row(con, a['item'])['unit']}", f"From {a['src']} to {a['dst']}"] + \
                    ([f"Date: {day_s(a['date'])}"] if a["date"] != today() else []) + ([f"Note: {a['note']}"] if a["note"] else []) + _short(con, a)
@@ -1154,6 +1229,8 @@ def _card(a, see=False):
             lines = [head + a["party"], f"{a['item']}: {qty_s(a['qty'])} {unit} × {money(a['rate'])}{_less(a)} = {money(amount)}".replace("  ", " ")]
             if gst:
                 lines.append(f"GST {fmt(gst_rate)}% = {money(gst)}")
+            if lots.name(a):
+                lines.append(cap(lots.name(a)))
             if back:
                 give = k == "sale"
                 lines.append(f"Total {money(total)} · " + (f"{'taken off what they owe you' if give else 'taken off what you owe them'}" if a["paid"] == "credit"
@@ -1179,6 +1256,7 @@ def _card(a, see=False):
                 lines += _short(con, a)
             if k == "sale" and not item:
                 lines.append(f"⚠ \"{a['item']}\" is a new item: it will be added.")
+            lines += lots.warnings(con, [a], a["date"]) if k == "sale" else [f"⚠ The expiry date {day_s(a['expiry'])} has passed already."] if a.get("expiry", "9") < a["date"] else []
             lines += _new_person(con, a["party"])
             if a["date"] != today():
                 lines.append("Date: " + day_s(a["date"]))
@@ -1188,7 +1266,7 @@ def _card(a, see=False):
             lines = [("💰 Sold to " if sale else "🛒 Bought from ") + a["party"]]
             for x in a["lines"]:
                 item, gst_rate, amount, gst, total = _trade_numbers(con, x)
-                lines.append(f"{x['item']}: {qty_s(x['qty'])} {item['unit'] if item else x.get('unit') or ''} × {money(x['rate'])}{_less(x)} = {money(amount)}".replace("  ", " ")
+                lines.append(f"{x['item']}{_lot(x)}: {qty_s(x['qty'])} {item['unit'] if item else x.get('unit') or ''} × {money(x['rate'])}{_less(x)} = {money(amount)}".replace("  ", " ")
                              + (f" + GST {fmt(gst_rate)}%" if gst else ""))
                 sums = [r2(sums[0] + amount), r2(sums[1] + gst)]
                 need[x["item"].lower()] = need.get(x["item"].lower(), 0) + x["qty"]
@@ -1202,6 +1280,7 @@ def _card(a, see=False):
                     warn.append(f"⚠ Only {qty_s(item['stock'])} {item['unit']} {item['name']} in stock: it will go below zero.")
                 elif sale and item:
                     warn += _short(con, dict(a, item=item["name"]), q)
+            warn += lots.warnings(con, a["lines"], a["date"]) if sale else [f"⚠ {x['item']}: the expiry date {day_s(x['expiry'])} has passed already." for x in a["lines"] if x.get("expiry", "9") < a["date"]]
             if a.get("place"):
                 warn.insert(0, f"{'Goods from' if sale else 'Goods into'} {a['place']}")
             if sums[1]:
@@ -1227,7 +1306,7 @@ def _card(a, see=False):
     if k == "add_item":
         bits = [f"{lbl} {money(a[f])}" for f, lbl in (("buy_price", "buy"), ("sell_price", "sell")) if a.get(f)]
         bits += [f"GST {fmt(a['gst'])}%" if a.get("gst") else "", f"stock {qty_s(a['stock'])}" if a.get("stock") else "",
-                 f"alert below {qty_s(a['low_alert'])}" if a.get("low_alert") else ""]
+                 f"alert below {qty_s(a['low_alert'])}" if a.get("low_alert") else "", f"barcode {a['barcode']}" if a.get("barcode") else "", lots.name(a)]
         return [f"📦 New item: {a['name']} ({a['unit']})", " · ".join(b for b in bits if b)]
     if k == "expense":
         return [f"🧾 Expense: {a['category']} {money(a['amount'])} ({'cash' if a['mode'] == 'cash' else 'bank / UPI'})"]
@@ -1298,15 +1377,16 @@ def _set_extra(con, table, row_id, extra):
             con.execute(f'UPDATE {table} SET "c_{k}" = ? WHERE id = ?', (v, row_id))
 
 
-def _stock_moved(con, item_id, qty, rate, kind, user, now, place=0):
+def _stock_moved(con, item_id, qty, rate, kind, user, now, place=0, lot=None):
     """A stock count that changed without a sale or purchase. rate None: at what the goods cost on average."""
-    con.execute("INSERT INTO adjustments (date, item_id, qty, rate, kind, by_user, created, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (today(), item_id, qty, rate, kind, user["name"], now, place))
+    rid = con.execute("INSERT INTO adjustments (date, item_id, qty, rate, kind, by_user, created, place) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      (today(), item_id, qty, rate, kind, user["name"], now, place)).lastrowid
+    lots.put(con, "adjustments", rid, lot or {})
 
 
 ENTERS = {"purchase", "sale", "add_item", "payment", "expense", "edit", "edit_item", "add_party", "edit_party", "delete", "bill", "transfer",
           "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank",
-          "quote", "edit_quote", "close_quote", "quote_sale"}
+          "quote", "edit_quote", "close_quote", "quote_sale", "throw_out"}
 
 
 def _set_bank(con, table, rid, a):
@@ -1355,6 +1435,9 @@ def _save(con, a, user, now, bill=None):
         if a.get("place"):
             con.execute(f"UPDATE {table} SET place = ? WHERE id = ?", (places.find(con, a["place"])[0], rid))
         _set_bank(con, table, rid, a)
+        if a.get("batch", lots.NONE) != lots.NONE and not a.get("expiry"):  # a file that gives the batch only
+            a["expiry"] = (lots.find(con, item["id"], a["batch"]) or {"expiry": ""})["expiry"] if k == "sale" or back < 0 else ""
+        lots.put(con, table, rid, a)
         first = _against(con, a) if k == "sale" and back < 0 else None
         if first:
             con.execute("UPDATE sales SET against = ? WHERE id = ?", (first["id"], rid))
@@ -1414,6 +1497,13 @@ def _save(con, a, user, now, bill=None):
         _audit(con, user, k, dict(a, id=rid))
         have = places.stock(con, item["id"])
         return {"id": rid, "text": f"✅ Moved {qty_s(a['qty'])} {item['unit']} {item['name']}. Now {a['src']} has {qty_s(have.get((item['id'], src), 0))}, {a['dst']} has {qty_s(have.get((item['id'], dst), 0))}."}
+    if k == "throw_out":
+        _open(con, today())
+        item = _same(con, "items", a["item"], "item")
+        _stock_moved(con, item["id"], -a["qty"], None, "count", user, now, places.find(con, a["place"])[0] if a.get("place") else 0, a)
+        con.execute("UPDATE items SET stock = ROUND(stock - ?, 6) WHERE id = ?", (a["qty"], item["id"]))
+        _audit(con, user, k, a)
+        return {"text": f"✅ Took {qty_s(a['qty'])} {item['unit']} {item['name']} out of the stock."}
     if k == "count_stock":
         _open(con, today())
         i, name = places.find(con, a["place"])
@@ -1441,13 +1531,14 @@ def _save(con, a, user, now, bill=None):
     if k == "add_item":
         if _item_row(con, a["name"]):
             raise ValueError(f"\"{a['name']}\" is already in your items.")
-        rid = con.execute("INSERT INTO items (name, unit, buy_price, sell_price, gst, stock, low_alert, created, hsn) "
-                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        lots.free(con, a.get("barcode"))
+        rid = con.execute("INSERT INTO items (name, unit, buy_price, sell_price, gst, stock, low_alert, created, hsn, barcode) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                           (a["name"], a["unit"], a.get("buy_price", 0), a.get("sell_price", 0), a.get("gst", 0),
-                           a.get("stock", 0), a.get("low_alert", 0), now, a.get("hsn", ""))).lastrowid
+                           a.get("stock", 0), a.get("low_alert", 0), now, a.get("hsn", ""), a.get("barcode", ""))).lastrowid
         if a.get("stock"):
             _open(con, today())
-            _stock_moved(con, rid, a["stock"], a.get("buy_price", 0), "opening", user, now)
+            _stock_moved(con, rid, a["stock"], a.get("buy_price", 0), "opening", user, now, 0, a)
         _set_extra(con, "items", rid, a.get("extra"))
         _audit(con, user, k, dict(a, id=rid))
         return {"id": rid, "text": f"✅ Added item {a['name']}."}
@@ -1494,6 +1585,7 @@ def _save(con, a, user, now, bill=None):
     if k in ("edit_item", "edit_party"):
         table = "items" if k == "edit_item" else "parties"
         row = _same(con, table, a["name"], "item" if k == "edit_item" else "customer or supplier")
+        lots.free(con, a["changes"].get("barcode"), row["id"])
         cols = {{"new_name": "name"}.get(f, f): v for f, v in a["changes"].items()}  # names come from ITEM_FIELDS / phone
         con.execute(f"UPDATE {table} SET {', '.join(c + ' = ?' for c in cols)} WHERE id = ?", (*cols.values(), row["id"]))
         if k == "edit_item" and "stock" in cols and abs(cols["stock"] - row["stock"]) > 1e-9:
@@ -1850,6 +1942,8 @@ def report(a, limit=200):
             else:
                 lines.append(f"\nPeople owe you **{money(r2(sum(b for b in bal.values() if b > 0)))}** · you owe **{money(r2(-sum(b for b in bal.values() if b < 0)))}**")
             return "\n".join(lines)
+        if kind == "expiry":
+            return lots.report(con)
         if kind == "low_stock":
             rows = con.execute("SELECT * FROM items WHERE low_alert > 0 AND stock <= low_alert ORDER BY name").fetchall()
             return "\n".join(["⚠ **Running low**"] + [f"- {r['name']}: {qty_s(r['stock'])} {r['unit']} left "
@@ -1940,7 +2034,7 @@ def _entries(con, perms, page=1, size=PAGE, kind="", find="", frm=None, to=None,
         if t != "transfers":
             cols.append("(SELECT b.name FROM banks b WHERE b.id = t.bank)")
         if t in ("sales", "purchases"):
-            sql, cols = sql + " JOIN items i ON i.id = t.item_id", cols + ["i.name"]
+            sql, cols = sql + " JOIN items i ON i.id = t.item_id", cols + ["i.name", "t.batch"]
         where = [] if cancelled else ["COALESCE(t.cancelled, 0) = 0 AND t.cancels IS NULL"]
         if frm and to:
             where.append("t.date BETWEEN ? AND ?")
@@ -1972,7 +2066,7 @@ def _entry_row(con, perms, t, row_id):
         sql = "SELECT t.*, t.category who FROM expenses t"
     r = con.execute(sql + " WHERE t.id = ?", (row_id,)).fetchone()
     return {"table": t, "id": r["id"], "date": r["date"], "created": r["created"], "who": transfer_words(con, r["src"], r["dst"]) if t == "transfers" else r["who"],
-            "what": f"{r['item']}, {qty_s(abs(r['qty']))} {r['unit']} × {money(r['rate'])}" + (_less(dict(r)) if t == "sales" else "") if trade else "",
+            "what": f"{r['item']}, {qty_s(abs(r['qty']))} {r['unit']} × {money(r['rate'])}" + (_less(dict(r)) if t == "sales" else "") + (", " + lots.name(r) if lots.name(r) else "") if trade else "",
             "amount": r["total"] if trade else r["amount"], "paid": r["paid"] if trade else "" if t == "transfers" else r["mode"],
             **({"bank": banks.which(con, {"mode": r["paid"] if trade else r["mode"], "bank": dict(banks.names(con)).get(r["bank"]) if r["bank"] else None})} if t != "transfers" else {}),
             **({"back": bool(r["is_return"]), "bill": r["bill"], "inv": r["inv"] if t == "sales" else None} if trade else {}),
@@ -2014,6 +2108,7 @@ def _audit_words(action, d):
             "add_bank": lambda: f"Added the bank account {g('name')}", "edit_bank": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_bank": lambda: f"Deleted the bank account {g('name')}",
             "add_place": lambda: f"Added the godown {g('name')}", "edit_place": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_place": lambda: f"Deleted the godown {g('name')}",
             "move_stock": lambda: f"Moved {qty_s(g('qty') or 0)} {g('item')} from {g('src')} to {g('dst')}",
+            "throw_out": lambda: f"Took {qty_s(g('qty') or 0)} {g('item')} out of the stock" + (f", {lots.name(d)}" if lots.name(d) else ""),
             "count_stock": lambda: f"Counted the stock in {g('place')}, {g('changed') or 0} corrected",
             "export": lambda: f"Exported {g('table')} ({g('format')})"}.get(action, lambda: action)()
 
@@ -2048,6 +2143,9 @@ def view(name, user, ask=None):
         if name == "home" and "items.view" in perms:
             out["low"] = [dict(r) for r in con.execute("SELECT name, stock, unit FROM items WHERE low_alert > 0 AND "
                                                        "stock <= low_alert ORDER BY name")]
+            out["expiring"] = lots.listed(con, lots.SOON)
+        if name == "expiry" and "items.view" in perms:
+            out["lots"] = lots.listed(con)
         if name == "activity" and "admin" in perms:  # who did what: the superadmin only
             out["pager"] = _pages(con.execute("SELECT COUNT(*) FROM audit").fetchone()[0], page)
             out["activity"] = [{"t": r["t"], "user": r["user"], "what": _audit_words(r["action"], json.loads(r["detail"]))}
@@ -2056,7 +2154,7 @@ def view(name, user, ask=None):
         if name == "stock" and "items.view" in perms:
             costs = bool(perms & {"items.edit", "reports.view"})
             worth = stock_worth(con) if costs else {}
-            out["stock"] = [dict({k: r[k] for k in ("id", "name", "unit", "stock", "sell_price", "gst", "low_alert", "hsn")
+            out["stock"] = [dict({k: r[k] for k in ("id", "name", "unit", "stock", "sell_price", "gst", "low_alert", "hsn", "barcode")
                                   + (("buy_price",) if costs else ())},
                                  extra=_own(con, "items", r), low=bool(r["low_alert"] and r["stock"] <= r["low_alert"]),
                                  **({"value": worth.get(r["id"], 0)} if costs else {}))
@@ -2074,7 +2172,7 @@ def view(name, user, ask=None):
             out["any"], out["low"] = bool(out["stock"]), sum(i["low"] for i in out["stock"])
             if costs:
                 out["worth"] = round(sum(i["value"] for i in out["stock"]), 2)
-            out["stock"], out["pager"] = _slice([i for i in out["stock"] if low in i["name"].lower() and (kind != "low" or i["low"])], page)
+            out["stock"], out["pager"] = _slice([i for i in out["stock"] if (low in i["name"].lower() or low and low == (i["barcode"] or "").lower()) and (kind != "low" or i["low"])], page)
         if name == "whatsapp":
             try:
                 out["message"] = whatsapp.ready(con, ask, user)
@@ -2115,7 +2213,11 @@ def state(user):
         out["version"] = con.execute("SELECT MAX(id) FROM audit").fetchone()[0] or 0  # read first: nothing saved after it is missed
         # what the forms need, and only for those who enter or see it: no stock or buying prices here
         if perms & {"items.view", "items.edit", "sale.add", "purchase.add"}:
-            out["items"] = [dict(r) for r in con.execute("SELECT name, unit, gst, sell_price FROM items ORDER BY name")]
+            out["items"] = [dict(r) for r in con.execute("SELECT id, name, unit, gst, sell_price, barcode FROM items ORDER BY name")]
+            have, now = lots.left(con), today()
+            for x in out["items"]:  # which batches there are, not how much of each
+                x["lots"] = [[r["batch"], r["expiry"]] for r in have.get(x.pop("id"), []) if not r["expiry"] or r["expiry"] >= now]
+            out["batches"] = bool(have or con.execute("SELECT 1 FROM purchases WHERE batch != '' OR expiry != '' LIMIT 1").fetchone())
         if perms & {"parties.view", "parties.edit", "sale.add", "purchase.add", "payment.add"}:
             out["parties"] = [r["name"] for r in con.execute("SELECT name FROM parties ORDER BY name")]
         if perms & {"transfer.add", "reports.view"}:
@@ -2681,7 +2783,8 @@ _UNITS = {"bag": "bag", "bags": "bag", "bori": "bag", "kg": "kg", "kgs": "kg", "
           "pieces": "pcs", "nos": "pcs", "box": "box", "boxes": "box", "packet": "packet", "packets": "packet", "litre": "litre",
           "litres": "litre", "l": "litre", "dozen": "dozen", "carton": "carton", "cartons": "carton",
           "pkt": "packet", "sack": "bag", "sacks": "bag", "katta": "bag", "ltr": "litre", "peti": "box", "tin": "tin", "tins": "tin", "dabba": "tin", "roll": "roll", "rolls": "roll",
-          "metre": "metre", "metres": "metre", "meter": "metre", "meters": "metre", "nag": "pcs", "darjan": "dozen"}
+          "metre": "metre", "metres": "metre", "meter": "metre", "meters": "metre", "nag": "pcs", "darjan": "dozen",
+          "strip": "strip", "strips": "strip", "patta": "strip", "patti": "strip", "bottle": "bottle", "bottles": "bottle"}
 _FILL = set("""a an the of at for rate rates each per ka ke ki me mein main se ko ne hai he i we maine humne on by in and rupees rupee rupaye
 price please add enter record new entry paid pay payment will he she they yesterday today kal aaj customer supplier to from with @ , . - =""".split()) | set(_UNITS) | set(_PAID)
 
@@ -3232,6 +3335,26 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 
 
 def understand(said, user, call=None, model=None):
+    """A sentence → (action or None, question or None). A batch or expiry date is taken out first, the rest is an ordinary entry."""
+    if perms_of(user):
+        if lots.asked(said):
+            return {"action": "report", "kind": "expiry"}, None
+        try:
+            rest, lot = lots.said_lot(said)
+        except ValueError as e:
+            return None, str(e)
+        if lot:
+            a, question = _with_bank(rest, user, call, model)
+            if a and a["action"] in ("sale", "purchase") or a and a["action"] == "add_item" and a.get("stock"):
+                return dict(a, **lot), None
+            if a and a["action"] == "bill":
+                return None, "A batch belongs to one item. With several items, use the " + a["kind"].capitalize() + " button and give each one its batch."
+            if question:
+                return None, question
+    return _with_bank(said, user, call, model)
+
+
+def _with_bank(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). A bank account it names is read as plain "bank" first, then put back."""
     quote = quotes.said(said, lambda s: _with_place(s, user)) if perms_of(user) else None
     if quote:

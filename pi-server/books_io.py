@@ -10,10 +10,10 @@ import books, sheets
 
 # column title → field, per list. Exports have the same titles, so an exported file can be filled in and imported.
 _TRADE = [("Date", "date"), ("{}", "party"), ("Item", "item"), ("Quantity", "qty"), ("Unit", "unit"), ("Rate", "rate"), ("GST %", "gst"),
-          ("Payment", "paid"), ("Note", "note")]
+          ("Payment", "paid"), ("Note", "note"), ("Batch", "batch"), ("Expiry", "expiry"), ("Godown", "place")]
 COLUMNS = {
     "items": [("Name", "name"), ("Unit", "unit"), ("Stock", "stock"), ("Buying price", "buy_price"), ("Selling price", "sell_price"),
-              ("GST %", "gst"), ("Warn at", "low_alert"), ("HSN code", "hsn")],
+              ("GST %", "gst"), ("Warn at", "low_alert"), ("HSN code", "hsn"), ("Barcode", "barcode")],
     "parties": [("Name", "name"), ("Phone", "phone"), ("GSTIN", "gstin"), ("Address", "address"), ("State", "state"), ("Opening balance", "opening")],
     "sales": [(t.format("Customer"), f) for t, f in _TRADE] + [("Discount %", "disc")],
     "purchases": [(t.format("Supplier"), f) for t, f in _TRADE],
@@ -30,7 +30,8 @@ ALIASES = {  # other titles people use, lower case, letters and digits only
     "note": "note notes remark remarks comment billno invoiceno", "amount": "amount total value rs rupees", "direction": "direction type inout",
     "category": "category expense expensetype head for", "phone": "phone mobile phoneno phonenumber mobileno mobilenumber contact",
     "stock": "stock openingstock instock qty quantity closingstock", "buy_price": "buyingprice buyprice purchaseprice cost costprice purchaserate",
-    "sell_price": "sellingprice sellprice saleprice mrp price rate salerate", "low_alert": "warnat lowalert minstock reorderlevel minimum"}
+    "sell_price": "sellingprice sellprice saleprice mrp price rate salerate", "low_alert": "warnat lowalert minstock reorderlevel minimum",
+    "barcode": "barcode ean upc gtin barcodeno barcodenumber", "batch": "batch batchno batchnumber lot lotno", "expiry": "expiry exp expdate expirydate bestbefore", "place": "godown place warehouse location"}
 PAID = dict(books._PAID, **{"bank / upi": "bank", "bank/upi": "bank", "card": "bank", "cheque": "bank", "neft": "bank", "paytm": "bank",
                             "due": "credit", "unpaid": "credit", "udhar": "credit"})
 DIRECTION = {"received": "received", "in": "received", "receipt": "received", "credit": "received", "paid": "paid", "out": "paid",
@@ -72,7 +73,7 @@ def _map(table, titles):
     out, ignored = {}, []
     for i, t in enumerate(titles):
         k = _key(t)
-        f = exact.get(k) or next((f for _, f in COLUMNS[table] if k and k in ALIASES.get(f, "").split() and k not in exact), None)
+        f = exact.get(k) or None if k in exact or k in own else next((f for _, f in COLUMNS[table] if k and k in ALIASES.get(f, "").split() and k not in exact), None)
         if f and f not in out.values():
             out[i] = f
         elif k in own:
@@ -98,6 +99,8 @@ def _action(table, row, fields):
             a.setdefault("extra", {})[f[2:]] = _words(x)
         elif f == "date":
             a[f] = _date(x)
+        elif f == "expiry":
+            a[f] = _date(x) if isinstance(x, float) else books.lots.date(x)
         elif f in ("paid", "mode", "direction"):
             known = DIRECTION if f == "direction" else PAID
             a[f] = known.get(str(x).strip().lower())
@@ -148,6 +151,7 @@ def load(table, filename, data, user, save=False):
     good, problems, skipped = [], [], 0
     with books.db() as con:
         closed = books.setting(con, "closed_to")
+        known_places = {n.lower() for _, n in books.places.names(con)}
         accounts = {r["name"].lower() for r in con.execute("SELECT name FROM own_accounts")} | set(books.ledger.BUILT_IN)
     for n, row in enumerate(rows[start + 1:], start + 2):
         if not row:
@@ -161,6 +165,8 @@ def load(table, filename, data, user, save=False):
                 raise ValueError(f"The books are closed up to {books.day_s(closed)}.")
             if closed and a.get("opening"):
                 raise ValueError("Opening balances can't change while a period is closed.")
+            if a.get("place") and a["place"].lower() not in known_places:
+                raise ValueError(f"There is no godown called \"{a['place']}\". Add it on the Stock page first.")
             for f in ("src", "dst"):
                 if f in a and a[f].lower() not in accounts:
                     raise ValueError(f"There is no account called \"{a[f]}\" yet. Enter its first transfer by hand.")
@@ -200,7 +206,7 @@ def _put(con, table, a, user, now):
     """Save one row. A name that exists already is updated with what the file says, except its stock: that may have
     moved since the file was made."""
     if table in ("items", "parties") and con.execute(f"SELECT 1 FROM {table} WHERE name = ?", (a["name"],)).fetchone():
-        keep = [f for f in ("buy_price", "sell_price", "gst", "low_alert", "hsn") if f in a] if table == "items" else \
+        keep = [f for f in ("buy_price", "sell_price", "gst", "low_alert", "hsn", "barcode") if f in a] if table == "items" else \
             [f for f in ("phone", "gstin", "address", "state", "opening") if a.get(f)]
         if table == "items" and a["unit"] != "pcs":
             keep.append("unit")
@@ -237,8 +243,9 @@ def _rows(con, table, user, frm, to):
     span = (frm or "0000", to or "9999")
     if table in ("sales", "purchases"):
         inv = ["Invoice"] if table == "sales" else []
+        spots = dict(books.places.names(con))
         return [titles + ["Amount", "GST amount", "Total"] + inv + own_titles + tail] + [
-            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], how(r), r["note"]] + ([r["disc"] or None] if inv else []) + [
+            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], how(r), r["note"], r["batch"] or None, day(r["expiry"]) if r["expiry"] else None, spots.get(r["place"] or 0) if len(spots) > 1 else None] + ([r["disc"] or None] if inv else []) + [
              r["amount"], r["gst"], r["total"]] + ([books.invoice_no(r)] if inv else []) + extra(r) + end(r)
             for r in con.execute(f"SELECT t.*, p.name party, i.name item, i.unit FROM {table} t JOIN parties p ON p.id = t.party_id "
                                  "JOIN items i ON i.id = t.item_id WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.id", span)]
