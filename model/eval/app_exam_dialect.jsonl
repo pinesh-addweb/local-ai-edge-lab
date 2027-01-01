@@ -1,0 +1,86 @@
+{"lang": "surti", "said": "રમેસને 5 કિલો ચોખા 60 ના ભાવે આઇપા, રોકડા મઇલા", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60, "paid": "cash"}}
+{"lang": "surti", "said": "સીતાએ 500 રૂપિયા આઇપા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "surti", "said": "કુમાર ટ્રેડર્સ પાહેથી 10 ગુણી સિમેન્ટ 350 ના ભાવે લીધી", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "surti", "said": "રમેશને 2000 રોકડા આઇપા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "surti", "said": "રમેશ 3 બોરી ખાંડ લઈ ગીયો, પૈહા બાકી", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 3, "paid": "credit"}}
+{"lang": "surti", "said": "સીતાને 4 સાબુ 30 લેખે વેઇચા", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "surti", "said": "દુકાનનું ભાડું 8000 ભઇરું", "want": {"action": "expense", "category": "rent", "amount": 8000}}
+{"lang": "surti", "said": "ramesh ne 5 kilo chokha 60 na bhave aaipa", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60}}
+{"lang": "surti", "said": "કુમાર ટ્રેડર્સને 5000 મોકઇલા બેંકથી", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 5000, "mode": "bank"}}
+{"lang": "surti", "said": "ગુપ્તા સ્ટોર પાહેથી 1200 મઇલા", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 1200}}
+{"lang": "surti", "said": "સીતાએ 500 ની આઇપા", "want": {"action": "unclear"}}
+{"lang": "surti", "said": "sita ne 700 rupiya aaipa", "want": {"action": "payment", "party": "Sita", "direction": "paid", "amount": 700}}
+{"lang": "kathiyawadi", "said": "રમેશને 5 કિલો ચોખા 60 ના ભાવે દીધા", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60}}
+{"lang": "kathiyawadi", "said": "સીતાબેને 500 રૂપિયા દઈ દીધા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "kathiyawadi", "said": "રમેશભાઈ 3 બોરી ખાંડ લઈ ગ્યા, પૈહા પછી દેહે", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 3, "paid": "credit"}}
+{"lang": "kathiyawadi", "said": "કુમાર ટ્રેડર્સ પાહેથી 10 બોરી સિમેન્ટ 350 ના ભાવે લીધો", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "kathiyawadi", "said": "રમેશને 2000 રોકડા દીધેલા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "kathiyawadi", "said": "ચાનો ખરચો 150 થ્યો", "want": {"action": "expense", "category": "tea", "amount": 150}}
+{"lang": "kathiyawadi", "said": "રમેશ 500 દઈ ગ્યો", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 500}}
+{"lang": "kathiyawadi", "said": "ramesh ne 2000 rokda dai didha", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "kathiyawadi", "said": "હાંજે સીતાને 4 સાબુ 30 ના ભાવે વેચ્યા", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "kathiyawadi", "said": "ગુપ્તા સ્ટોર પાંહેથી હાત હો રૂપિયા મળ્યા", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 700}}
+{"lang": "kathiyawadi", "said": "રમેશે 500 નો દીધા", "want": {"action": "unclear"}}
+{"lang": "kathiyawadi", "said": "ramesh 3 bori khand lai gyo", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 3}}
+{"lang": "mehsani", "said": "રમેશને 5 કિલો ચોખા 60 ના ભાવે આલ્યા", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60}}
+{"lang": "mehsani", "said": "સીતાએ 500 આલ્યા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "mehsani", "said": "રમેશ 3 બોરી ખોંડ લઈ જ્યો", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 3}}
+{"lang": "mehsani", "said": "કુમાર ટ્રેડર્સ જોડેથી 10 બોરી સિમેન્ટ 350 ના ભાવે લાયા", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "mehsani", "said": "રમેશને 2000 રોકડા આલી દીધા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "mehsani", "said": "ગુપ્તા સ્ટોર પાહેથી 1200 આયા", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 1200}}
+{"lang": "mehsani", "said": "દુકોનનું ભાડું 8000 આલ્યું", "want": {"action": "expense", "category": "rent", "amount": 8000}}
+{"lang": "mehsani", "said": "ramesh ne 2000 aalya", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000}}
+{"lang": "mehsani", "said": "સીતા જોડેથી 500 લીધા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "mehsani", "said": "આ મહિનાનો નફો ચેટલો", "want": {"action": "report", "kind": "profit"}}
+{"lang": "mehsani", "said": "રમેશે 500 આલ્યા નહિ", "want": {"action": "unclear"}}
+{"lang": "mehsani", "said": "રમેશને કાલ 2000 આલ્યા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "date": "yesterday"}}
+{"lang": "charotari", "said": "રમેશને 5 કિલો ચોખા 60 ના ભાવે આલ્યા, પૈશા બાકી", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60, "paid": "credit"}}
+{"lang": "charotari", "said": "રમેશભઈ 500 આલી જ્યા", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 500}}
+{"lang": "charotari", "said": "કુમાર ટ્રેડર્સ જોડે 10 થેલી સિમેન્ટ 350 ના ભાવે લીધી", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "charotari", "said": "સીતાબૂનને 4 સાબુ 30 લેખે આલ્યા", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "charotari", "said": "ગુપ્તા સ્ટોરને 1200 ચેકથી આલ્યા", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 1200, "mode": "bank"}}
+{"lang": "charotari", "said": "લાઈટબિલ 1340 ભર્યુ", "want": {"action": "expense", "category": "electricity", "amount": 1340}}
+{"lang": "charotari", "said": "રમેશ કનેથી 2000 મલ્યા", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 2000}}
+{"lang": "charotari", "said": "sita ne 4 sabu 30 na bhave aalya", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "charotari", "said": "સીતા 500 આલસે", "want": {"action": "unclear"}}
+{"lang": "charotari", "said": "કુમાર ટ્રેડર્સને 5000 આલી દીધા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 5000}}
+{"lang": "amdavadi", "said": "રમેશને 5 કિલો ચોખા આલ્યા 60 ના ભાવે, જીપે કર્યું", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60, "paid": "bank"}}
+{"lang": "amdavadi", "said": "રમેશ 500 આપી ગયો બકા", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 500}}
+{"lang": "amdavadi", "said": "બોસ, કુમાર ટ્રેડર્સ જોડેથી 10 બોરી સિમેન્ટ લીધો 350 માં", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "amdavadi", "said": "સીતાને 500 જીપે કરી દીધા", "want": {"action": "payment", "party": "Sita", "direction": "paid", "amount": 500, "mode": "bank"}}
+{"lang": "amdavadi", "said": "યાર રમેશને 2000 કેશ આલી દીધા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "amdavadi", "said": "લ્યા સીતા 4 સાબુ લઈ ગઈ 30 ના ભાવે", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "amdavadi", "said": "રમેશનું પેમેન્ટ આઈ ગયું 2000", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 2000}}
+{"lang": "amdavadi", "said": "bhai ramesh ne 5 kilo chokha 60 na bhave aapi didha", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60}}
+{"lang": "amdavadi", "said": "boss sita ne 500 gpay kari didha", "want": {"action": "payment", "party": "Sita", "direction": "paid", "amount": 500, "mode": "bank"}}
+{"lang": "amdavadi", "said": "રમેશ પાસેથી 2000 આઈ ગયા", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 2000}}
+{"lang": "bhavnagari", "said": "રમેશને 5 કિલો ચોખા 60 ના ભાવે દીધેલ છે", "want": {"action": "sale", "party": "Ramesh", "item": "Rice", "qty": 5, "rate": 60}}
+{"lang": "bhavnagari", "said": "સીતાએ 500 રૂપિયા દીધેલ", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "bhavnagari", "said": "કુમાર ટ્રેડર્સ પાહેથી 10 બોરી સિમેન્ટ 350 ના ભાવે લીધેલ", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "bhavnagari", "said": "રમેશ કનેથી 2000 આવ્યા સે", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 2000}}
+{"lang": "bhavnagari", "said": "રમેશને હંધાય 2000 રોકડા દઈ દીધા", "want": {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 2000, "mode": "cash"}}
+{"lang": "bhavnagari", "said": "ટેમ્પાનું ભાડું 600 દીધું", "want": {"action": "expense", "category": "transport", "amount": 600}}
+{"lang": "bhavnagari", "said": "રમેશે પૈહા નથ દીધા", "want": {"action": "unclear"}}
+{"lang": "bhavnagari", "said": "સીતા 4 સાબુ 30 ના ભાવે લઈ ગઈ સે", "want": {"action": "sale", "party": "Sita", "item": "Soap", "qty": 4, "rate": 30}}
+{"lang": "bhavnagari", "said": "sita pahethi 500 malya", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
+{"lang": "bhavnagari", "said": "રમેશને 500 દેવાના સે", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "સીતાને 6 બોરી ચોખા 1200 ના ભાવે આલ્યા", "want": {"action": "sale", "party": "Sita", "item": "Rice", "qty": 6, "rate": 1200}}
+{"lang": "mixed", "said": "ગુપ્તા સ્ટોર કનેથી 20 કિલો ખોંડ 42 ના ભાવે લીધી", "want": {"action": "purchase", "party": "Gupta Store", "item": "Sugar", "qty": 20, "rate": 42}}
+{"lang": "mixed", "said": "રમેશભાઈએ ત્રણ હો રૂપિયા દીધા", "want": {"action": "payment", "party": "Ramesh", "direction": "received", "amount": 300}}
+{"lang": "mixed", "said": "કુમાર ટ્રેડર્સને 12000 ચેકથી દીધેલા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "paid", "amount": 12000}}
+{"lang": "mixed", "said": "સીતાબેન પાહેથી 800 મલ્યા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 800}}
+{"lang": "mixed", "said": "ramesh ne 10 bori cement 350 na bhave aali didha", "want": {"action": "sale", "party": "Ramesh", "item": "Cement", "qty": 10, "rate": 350}}
+{"lang": "mixed", "said": "gupta store kanethi 900 malya", "want": {"action": "payment", "party": "Gupta Store", "direction": "received", "amount": 900}}
+{"lang": "mixed", "said": "રમેશને 7 સાબુ 25 લેખે દઈ દીધા", "want": {"action": "sale", "party": "Ramesh", "item": "Soap", "qty": 7, "rate": 25}}
+{"lang": "mixed", "said": "સીતાએ પૈશા આલ્યા નથ", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "રમેશે 900 રૂપિયા નો આલ્યા", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "સીતાએ 2000 રૂપિયા ની આઇપા", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "રમેશ હાંજે 2000 દેહે", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "કુમાર ટ્રેડર્સ પાંહેથી 15 બોરી સિમેન્ટ 340 ના ભાવે ખરીદેલ", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 15, "rate": 340}}
+{"lang": "mixed", "said": "ગુપ્તા સ્ટોરને 3500 મોકઇલા", "want": {"action": "payment", "party": "Gupta Store", "direction": "paid", "amount": 3500}}
+{"lang": "mixed", "said": "રમેશ ચેટલા પૈશા આલશે", "want": {"action": "report"}}
+{"lang": "mixed", "said": "સીતાને કાલ 600 આલવાના સે", "want": {"action": "unclear"}}
+{"lang": "mixed", "said": "sita pase thi 450 maila", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 450}}
+{"lang": "mixed", "said": "રમેશ 2 બોરી ખોંડ 1900 ના ભાવે લઈ જ્યા", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 2, "rate": 1900}}
+{"lang": "mixed", "said": "કુમાર ટ્રેડર્સે પાંચ હો રૂપિયા આલ્યા", "want": {"action": "payment", "party": "Kumar Traders", "direction": "received", "amount": 500}}
+{"lang": "mixed", "said": "સીતાને 9 કિલો ચોખા 55 ના ભાવે વેચેલ", "want": {"action": "sale", "party": "Sita", "item": "Rice", "qty": 9, "rate": 55}}

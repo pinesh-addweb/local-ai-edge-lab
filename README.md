@@ -38,6 +38,7 @@ Open **http://localhost:8080/books** and write what happened, in simple English,
 - **Quotations:** `quotation for Ramesh: 5 bags rice at 1200`. Print it, and make it a sale with one press when they agree.
 - **WhatsApp:** a bill, a quotation or a payment reminder, written in English, Gujarati or Hindi. WhatsApp opens with the message ready and you press send; no paid WhatsApp service.
 - **Barcodes, batches and expiry dates:** scan goods into a bill with a USB or Bluetooth scanner. What expires first is sold first, goods past their date can't be sold by batch, and the home page shows what expires within 30 days. `what will expire soon`
+- **Gujarati dialects:** common words of Surti, Kathiyawadi, Bhavnagari, Mehsani, Charotari and Amdavadi (આઇપા, દીધેલ, આલ્યા, ગ્યો, ચેટલા) are read by themselves, nothing to choose. The list is in `pi-server/dialects.py`; native speakers are welcome to add to it.
 - **Screens in English, Gujarati and Hindi**, and a GST Excel file for the accountant.
 - **Real double-entry books:** ledgers, trial balance, profit and loss, balance sheet, GST by rate, overdue money, stock at average cost. Both sides always agree: the tests check it on random books.
 - **Code does all the maths.** Nothing is saved before you press Save. If a sentence is not clear, it asks instead of guessing.

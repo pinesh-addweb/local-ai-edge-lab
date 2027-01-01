@@ -64,13 +64,17 @@ def by_hand(name):
     with open(os.path.join(HERE, name), encoding="utf8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
     shop = (["Rice", "Sugar", "Cement", "Soap"], ["Ramesh", "Sita", "Kumar Traders", "Gupta Store"])
+    yesterday = (datetime.date.today() - datetime.timedelta(1)).isoformat()
+    for r in rows:
+        if r["want"].get("date") == "yesterday":
+            r["want"]["date"] = yesterday
     return [(r["lang"], r["said"], r["want"]) + shop + (None,) for r in rows]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--model", required=True)
-    ap.add_argument("--set", choices=("held", "hand", "hand2", "hand3"), default="held")
+    ap.add_argument("--model", default="", help="leave out: only the rules, no model")
+    ap.add_argument("--set", choices=("held", "hand", "hand2", "hand3", "dialect"), default="held")
     ap.add_argument("--seed", type=int, default=2)
     ap.add_argument("--n", type=int, default=20, help="held-out sentences per language")
     ap.add_argument("--out", default="", help="write every answer here (jsonl), one by one")
@@ -78,7 +82,7 @@ def main():
     a = ap.parse_args()
     os.environ["ACCOUNTS_DIR"] = tempfile.mkdtemp()
     import books, llm
-    rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl", "hand3": "app_exam3.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
+    rows = by_hand({"hand": "app_exam.jsonl", "hand2": "app_exam2.jsonl", "hand3": "app_exam3.jsonl", "dialect": "app_exam_dialect.jsonl"}[a.set]) if a.set != "held" else held_out(a.seed, a.n)
     count, secs, log = collections.Counter(), [], []
     if a.resume and a.out and os.path.exists(a.out):
         with open(a.out, encoding="utf8") as f:
@@ -109,7 +113,7 @@ def main():
                 answers.append(llm.json_call(*x, **k))
                 return answers[-1]
             t0 = time.time()
-            got, question = books.understand(said, OWNER, call=call, model=a.model)
+            got, question = books.understand(said, OWNER, call=call if a.model else None, model=a.model or None)
             took = time.time() - t0
         if used and question and answers[-1] is None:
             sys.exit("\nThe model gave no answer: is Ollama running, with %s in it?" % a.model)

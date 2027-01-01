@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, functools, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, banks, gujarati, ledger, lots, places, quotes, whatsapp
+import accounts, banks, dialects, gujarati, ledger, lots, places, quotes, whatsapp
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -3465,6 +3465,21 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 
 
 def understand(said, user, call=None, model=None):
+    """A sentence → (action or None, question or None). Words of a Gujarati dialect are put into standard Gujarati first (dialects.py)."""
+    plain = _standard(said) if perms_of(user) else said
+    a, question = _with_lot(plain, user, call, model)
+    if a and plain != said and str(a.get("note") or "").strip().lower() == plain.strip().lower()[:200]:
+        a = dict(a, note=said[:200])  # the note keeps what was typed
+    return a, question
+
+
+def _standard(said):
+    with db() as con:
+        names = [r[0] for r in con.execute("SELECT name FROM parties UNION SELECT name FROM items")]
+    return dialects.standard(said, names)
+
+
+def _with_lot(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). A batch or expiry date is taken out first, the rest is an ordinary entry."""
     if perms_of(user):
         if lots.asked(said):
@@ -3848,6 +3863,7 @@ def from_chat(said, earlier, user, call=None, model=None):
     if not said or len(said) > 400:
         return None
     perms = perms_of(user)
+    said = _standard(said) if perms else said
     with db() as con:
         items, parties, roles = ([r["name"] for r in con.execute(f"SELECT name FROM {t}")] for t in ("items", "parties", "roles"))
     a = quick(said, items, parties, roles) or (_pasted_login(said, roles) if is_super(user) else None)
