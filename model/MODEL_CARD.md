@@ -17,7 +17,6 @@ tags:
   - json
   - accounting
   - bookkeeping
-  - hinglish
   - rag
 ---
 

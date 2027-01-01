@@ -15,17 +15,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common  # noqa: E402
 
 CARD = os.path.join(common.MODEL_DIR, "MODEL_CARD.md")
+CARD_LEAN = os.path.join(common.MODEL_DIR, "MODEL_CARD_LEAN.md")  # the small model that only reads entries for the books
 UPLOAD = ["README.md", "LICENSE", "Modelfile", "*.gguf", "lora/*", "train_info.json", "results.json"]
 SKIP = ["*.f16.gguf", "merged/*", "checkpoints/*"]
 
 
 def eval_ok(name):
     """(passed, results or None, reason)"""
-    if not os.path.isfile(common.RESULTS):
+    own = os.path.join(common.OUTPUTS, name, "results.json")  # the scores that came with this model
+    path = own if os.path.isfile(own) else common.RESULTS
+    if not os.path.isfile(path):
         return False, None, "no eval results: run python3 model/eval/compare.py"
-    with open(common.RESULTS) as f:
+    with open(path) as f:
         r = json.load(f)
-    if r.get("tuned", "").split(":")[0] != name:
+    if not name.startswith(r.get("tuned", "-").split(":")[0]):  # "…-lean-r3" is round 3 of "…-lean"
         return False, r, "results.json is for %s, not %s" % (r.get("tuned"), name)
     if not r.get("passed"):
         return False, r, "the fine-tuned model did not beat the base (%s)" % r.get("rule")
@@ -47,11 +50,12 @@ def write_card(out, name, repo, cfg, r):
     if os.path.isfile(os.path.join(out, "train_info.json")):
         with open(os.path.join(out, "train_info.json")) as f:
             info = json.load(f)
-    with open(CARD, encoding="utf8") as f:
+    lean = "-lean" in name
+    with open(CARD_LEAN if lean else CARD, encoding="utf8") as f:
         text = f.read()
     counts = ", ".join("%s %d" % kv for kv in info.get("skills", {}).items() if kv[1]) or "see train_info.json"
-    for k, v in {"NAME": name, "HF_REPO": repo or "your-user/" + name, "BASE_MODEL": info.get("base_model", cfg["base_model"]),
-                 "BASE_OLLAMA": cfg["base_ollama"], "QUANT": cfg["quant"], "SCORES_TABLE": scores_table(r),
+    for k, v in {"NAME": name, "HF_REPO": repo or "your-user/" + name, "BASE_MODEL": info.get("base_model", "Qwen/Qwen3-0.6B" if lean else cfg["base_model"]),
+                 "BASE_OLLAMA": "qwen3:0.6b" if lean else cfg["base_ollama"], "QUANT": cfg["quant"], "SCORES_TABLE": scores_table(r),
                  "TRAIN_COUNTS": counts, "OLLAMA_REPO": cfg.get("ollama_repo") or "your-user/" + name}.items():
         text = text.replace("{{%s}}" % k, str(v))
     with open(os.path.join(out, "README.md"), "w", encoding="utf8") as f:
