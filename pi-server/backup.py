@@ -5,7 +5,7 @@
   python3 backup.py list           what there is
   python3 backup.py restore FILE   put one back (stop the server first; the present data is backed up before)
 
-The server makes them by itself when BACKUP_DIR is set: every 6 hours if something changed. Kept: the last one of 14 days and the first one of each of
+The server makes them by itself (in BACKUP_DIR, or .data/backups): every 6 hours if something changed. Kept: the last one of 14 days and the first one of each of
 the last 12 months. A backup holds the whole shop: keep a copy on another computer, and keep it private.
 """
 import io, os, re, shutil, sqlite3, sys, tarfile, tempfile, threading, time

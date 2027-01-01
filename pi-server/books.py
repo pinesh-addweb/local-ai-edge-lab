@@ -2229,6 +2229,8 @@ def state(user):
         out["closed"], out["shop"] = setting(con, "closed_to"), shop(con) if "admin" in perms else {}
         out["columns"] = [dict(r) for r in con.execute("SELECT tbl, col, type FROM custom_columns")]
         if "admin" in perms:
+            import backup
+            out["backup"] = (backup.all_backups() or [""])[0][6:16]  # the day of the newest one
             out["roles"] = {r["name"]: json.loads(r["perms"]) for r in con.execute("SELECT * FROM roles ORDER BY name")}
             roles = {r["username"]: r["role"] for r in con.execute("SELECT * FROM user_roles")}
             out["users"] = [{"name": n, "owner": bool(u.get("admin")), "role": roles.get(n)}
@@ -2717,7 +2719,7 @@ def _quick_bill(s, items, parties):
     if len(parts) < 2 or sum(bool(re.search(r"\d", x)) for x in parts) < 2:
         return None
     sale, bought = bool(re.search(_SELL, s)), bool(re.search(_BUY, s))
-    who = next((p for p in sorted(parties, key=len, reverse=True) if re.search(r"(?<!\w)" + re.escape(p.lower()) + r"\s+(?:ne|ko|se)\b", s)), None)
+    who = next((p for p in sorted(parties, key=len, reverse=True) if p.lower() in s and re.search(r"(?<!\w)" + re.escape(p.lower()) + r"\s+(?:ne|ko|se)\b", s)), None)
     if who:  # Hindi: "ramesh ne … aur … liya" is a sale to him. One plain line tells the direction, then the lines are read in English
         mark = re.compile(r"(?<!\w)" + re.escape(who.lower()) + r"\s+(ne|ko|se)\b")
         bare = mark.sub(" ", s)
@@ -2792,7 +2794,7 @@ price please add enter record new entry paid pay payment will he she they yester
 def _find_name(s, known):
     """The longest known name in the sentence → (name, the sentence without it) or (None, s)."""
     for n in sorted(known, key=len, reverse=True):
-        m = re.search(r"(?<!\w)" + re.escape(n.lower()) + r"(?!\w)", s)
+        m = n.lower() in s and re.search(r"(?<!\w)" + re.escape(n.lower()) + r"(?!\w)", s)  # a pattern only for names that can match: shops have thousands
         if m:
             return n, s[:m.start()] + " \x00 " + s[m.end():]
     return None, s
@@ -2833,7 +2835,7 @@ def _hinglish(s, items, parties):
     by_length = sorted(parties, key=len, reverse=True)
     verb_names = [p for p in parties if any(rx.fullmatch(p.lower()) for _, rx in _H_VERBS)]  # Diya is a name, and "gave"
     party, end = next(((p, end) for end in (r"(?=\s+(?:ne|ko|se|ke)\b)", r"(?!\w)") for p in by_length
-                       if (end[2] == "=" or p not in verb_names) and re.search(r"(?<!\w)" + re.escape(p.lower()) + bhai + end, t)), (None, ""))
+                       if (end[2] == "=" or p not in verb_names) and p.lower() in t and re.search(r"(?<!\w)" + re.escape(p.lower()) + bhai + end, t)), (None, ""))
     if party:
         t = re.sub(r"(?<!\w)" + re.escape(party.lower()) + bhai + end, " \x01 ", t, count=1)
     many = bool(_all_names(t, [p for p in parties if p not in verb_names]))
@@ -2920,7 +2922,7 @@ def _quick_slots(s, items, parties):
     if party:
         t = t.replace("\x00", "\x01")
         m = re.search(r"\b(?:to|from)\s+\x01\s+([a-z]+)(?=\s+(?:at|@|for|on|cash|credit|upi|bank|udhaa?r)\b|\s*$)", t)
-        if m and m[1] not in _FILL and not re.fullmatch(_SELL_W + "|" + _BUY_W + "|" + "|".join(re.escape(i.split()[0].lower()) for i in items if i.split()), m[1]):
+        if m and m[1] not in _FILL and m[1] not in {i.split()[0].lower() for i in items if i.split()} and not re.fullmatch(_SELL_W + "|" + _BUY_W, m[1]):
             party, t = f"{party} {m[1].title()}", t[:m.start(1)] + t[m.end(1):]  # "Ramesh Kumar" is not Ramesh
     t = re.sub(r"\x01\s+sold\s+(?:to\s+)?(?:us|me)\b", " from \x01 bought ", t)  # he sold, so we bought
     from_us = party and re.search(r"\bfrom\s+(?:us|me|our\s+(?:shop|store))\b", t)  # "Ali got 18 kg from our shop": we sold it
@@ -3252,12 +3254,22 @@ def _invented(d, said):
                for k in ("qty", "rate", "gst", "amount", "id", "buy_price", "sell_price", "stock", "low_alert") if d.get(k))
 
 
+def _for_model(names, said, most=60):
+    """The names the model gets to see. A small shop: all of them. A big one: those that look like something in the sentence, then the others."""
+    if len(names) <= most:
+        return names
+    words = {w for w in re.findall(r"\w{3,}", said.lower())}
+    def fits(n):
+        own = [w for w in re.findall(r"\w+", n.lower()) if len(w) > 2]
+        return max([2 if w in words else 1 if any(w[:4] == x[:4] for x in words) else 0 for w in own] or [0])
+    return sorted(sorted(names, key=lambda n: -fits(n))[:most], key=str.lower)
+
+
 def parse_user(said, perms):
     """The user message for PARSE_PROMPT (same format as the training data in model/)."""
     may = set(allowed_actions(perms)) | {"unclear"}
     with db() as con:
-        items = [r["name"] for r in con.execute("SELECT name FROM items ORDER BY name LIMIT 60")]
-        parties = [r["name"] for r in con.execute("SELECT name FROM parties ORDER BY name LIMIT 60")]
+        items, parties = (_for_model([r["name"] for r in con.execute(f"SELECT name FROM {t} ORDER BY name")], said) for t in ("items", "parties"))
     return "Today: {}\nKnown items: {}\nKnown parties: {}\nAllowed actions: {}\n\nSaid: {}".format(
         today(), ", ".join(items), ", ".join(parties), ", ".join(a for a in MODEL_ACTIONS if a in may), re.sub(r"\s+", " ", said)[:400])
 
@@ -3498,7 +3510,7 @@ def _understand(said, user, call=None, model=None):
         return None, "To take back an entry, type \"cancel last sale\" (or purchase, payment, expense)."
     if re.match(r"(?i)\s*add\s+[\d,.]+\s.*\bto\s+(?:my\s+|the\s+)?stock\b", said):
         return None, "New goods come in with a purchase: \"bought 5 bags rice from Kumar at 1000\". To correct a count: \"change rice stock to 25\"."
-    if re.search(r"(?i)\bopening\b.*\d", said) and any(re.search(r"(?i)\b" + re.escape(p) + r"\b", said) for p in parties):
+    if re.search(r"(?i)\bopening\b.*\d", said) and any(p.lower() in said.lower() and re.search(r"(?i)\b" + re.escape(p) + r"\b", said) for p in parties):
         return None, "Is that money to get or to pay? Type it like: \"opening balance of Ramesh 5000 to get\" (or \"to pay\")."
     ours = call is not None and str(model or "").startswith("edge-lab")  # our own model was trained on goods that come back
     if not ours and re.search(r"(?i)\b(?:returned|return|wapas)\b", said) and re.search(r"\d", said):
@@ -3718,7 +3730,7 @@ def from_chat(said, earlier, user, call=None, model=None):
     else:
         job = bool(_JOB.match(said)) and not _TALK.search(said) and bool(
             re.search(r"\d|\b(?:entry|entries|khata|udhaa?r|customer|supplier|role\b.*\bcan|permission|accountant)\b", said, re.I)
-            or any(re.search(r"\b" + re.escape(x.lower()) + r"\b", said.lower()) for x in items + parties))
+            or any(x.lower() in said.lower() and re.search(r"\b" + re.escape(x.lower()) + r"\b", said.lower()) for x in items + parties))
     if gujarati.is_it(said):
         job = job or not a and gujarati.about_books(said, items, parties)
     elif not a and not job and perms and re.search(r"\d", said):  # "gita wants 3 kg tea, give it to her at 400"

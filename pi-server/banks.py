@@ -103,7 +103,8 @@ def _words(name):
 def said_banks(said, known, others=()):
     """[(name, "from" / "to" / "whom" / "", start, end, start of the name)] of the shop's accounts in a sentence; people and goods with such a name are not meant."""
     for p in sorted(others, key=len, reverse=True):
-        said = re.sub(r"(?i)(?<![" + _L + r"])" + re.escape(p) + r"(?![" + _L + r"])", lambda m: "\x01" * len(m[0]), said)
+        if p.lower() in said.lower():
+            said = re.sub(r"(?i)(?<![" + _L + r"])" + re.escape(p) + r"(?![" + _L + r"])", lambda m: "\x01" * len(m[0]), said)
     out = []
     for name in sorted((n for n in known if n.lower() != "bank"), key=len, reverse=True):
         rx = re.compile(r"(?i)(?<![" + _L + r"])(?:(?P<f>from|out of)\s+|(?P<t>into|in)\s+|(?P<w>to)\s+|(?P<b>by|via|through|with|using)\s+)?(?:(?:the|my|our)\s+)?(?P<n>" + "|".join(map(re.escape, _words(name))) +

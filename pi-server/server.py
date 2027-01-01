@@ -399,6 +399,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(accounts.chats(self.user)).encode())
         if self.path.split("?")[0] == "/api/books/export":
             return self.books_export()
+        if self.path == "/api/books/backup":
+            return self.books_backup()
         m = re.fullmatch(r"/books/(invoice|quote)/(\d{1,9})", self.path)
         if m:
             return self.books_invoice(int(m[2]), m[1])
@@ -518,6 +520,27 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Disposition", f'attachment; filename="{name}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def books_backup(self):
+        """GET /api/books/backup → a fresh backup as a file, for the owner only: it holds the whole shop."""
+        if not self.user:
+            return self._err(401, "Please log in first.")
+        if "admin" not in books.perms_of(self.user):
+            return self._err(403, "Only the owner can download a backup.")
+        try:
+            path = backup.make("download")
+        except (ValueError, OSError) as e:
+            return self._err(500, f"The backup could not be made: {e}")
+        with open(path, "rb") as f:
+            data = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/gzip")
+        self.send_header("Content-Disposition", f'attachment; filename="{os.path.basename(path)}"')
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
@@ -939,8 +962,8 @@ if __name__ == "__main__":
         print("  This computer only. BIND=0.0.0.0 in .env lets phones / other PCs / the ESP32 in.", flush=True)
     elif not access.ACCESS_TOKEN and not accounts.ACCOUNTS:
         print("  ! Open to your whole network without a login: set ACCESS_TOKEN in .env to require one.", flush=True)
-    if os.environ.get("BACKUP_DIR"):
-        backup.every_day()
+    if accounts.ACCOUNTS:
+        backup.every_day()  # in BACKUP_DIR, or in .data/backups
     if accounts.has_users():
         books.get_ready()
     if AI:

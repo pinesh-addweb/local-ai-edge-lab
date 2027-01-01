@@ -50,7 +50,8 @@ def _words(name):
 def said_places(said, known, people=()):
     """[(name, "from" / "to" / "in" / "", start, end)] for the shop's own places in a sentence. Somebody else's godown is not one of them."""
     for p in sorted(people, key=len, reverse=True):  # "Gupta Shop" is a customer, not our shop
-        said = re.sub(r"(?i)(?<![" + _L + r"])" + re.escape(p), lambda m: "\x01" * len(m[0]), said)
+        if p.lower() in said.lower():
+            said = re.sub(r"(?i)(?<![" + _L + r"])" + re.escape(p), lambda m: "\x01" * len(m[0]), said)
     out = []
     for name in sorted(known, key=len, reverse=True):
         rx = re.compile(r"(?i)(?<![" + _L + r"])(?:(?P<f>from|out of)\s+|(?P<t>to|into)\s+|(?P<i>in|at|inside)\s+)?(?:(?:the|my|our|apne|aapna|hamare|આપણા)\s+)?(?:" + "|".join(map(re.escape, _words(name))) +
@@ -74,13 +75,13 @@ def move(said, known, items, parties):
     if not found or len(found) > 2 or not (len(found) == 2 or _VERB.search(said)):
         return None, None
     rest = without(said, found).translate(str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789"))
-    if any(re.search(r"(?i)(?<![" + _L + r"])" + re.escape(p), rest) for p in parties):
+    if any(p.lower() in rest.lower() and re.search(r"(?i)(?<![" + _L + r"])" + re.escape(p), rest) for p in parties):
         return None, None
     numbers = re.findall(r"\d[\d,]*(?:\.\d+)?", rest)
     if len(numbers) != 1:
         return None, None
     rest = re.sub(r"\d[\d,]*(?:\.\d+)?", " ", rest)
-    item = next((i for i in sorted(items, key=len, reverse=True) if re.search(r"(?i)(?<![" + _L + r"])" + re.escape(i) + r"(?![" + _L + r"])", rest)), None)
+    item = next((i for i in sorted(items, key=len, reverse=True) if i.lower() in rest.lower() and re.search(r"(?i)(?<![" + _L + r"])" + re.escape(i) + r"(?![" + _L + r"])", rest)), None)
     if item:
         rest = re.sub(r"(?i)" + re.escape(item), " ", rest, count=1)
     else:

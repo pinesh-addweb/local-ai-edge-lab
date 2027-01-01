@@ -204,6 +204,14 @@ class BooksOnlyTest(Data):
                     break
                 time.sleep(0.2)
             self.assertEqual(len(backup.all_backups()), 1)
+            self.assertEqual(call("/api/books/backup")[0] in (302, 303, 401), True)  # a stranger gets nothing
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/books/backup", headers={"X-Forwarded-Host": "shop.example.com", "X-Forwarded-Proto": "https", "X-Forwarded-For": "9.9.9.9", "Cookie": me})
+            with web.open(req, timeout=10) as r:
+                got = os.path.join(self.tmp, "got.tar.gz")
+                with open(got, "wb") as f:
+                    f.write(r.read())
+            with tarfile.open(got) as tar:
+                self.assertIn("books.db", tar.getnames())
         finally:
             p.terminate()
             p.wait()

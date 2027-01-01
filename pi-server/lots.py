@@ -74,12 +74,13 @@ def left(con, item_id=None):
         for i, b, x, q in con.execute(f"SELECT item_id, batch, expiry, SUM(qty) FROM {table} WHERE (batch != '' OR expiry != ''){only} GROUP BY 1, 2, 3", args):
             sums[i, b, x] = sums.get((i, b, x), 0) + sign * (q or 0)
     out = {}
+    stock = {r["id"]: r["stock"] for r in con.execute("SELECT id, stock FROM items" + (" WHERE id = ?" if item_id else ""), args)}
     for (i, b, x), q in sums.items():
         if q > 1e-9:
             out.setdefault(i, []).append({"batch": b, "expiry": x, "left": round(q, 6)})
     for i, rows in out.items():
         rows.sort(key=lambda r: (r["expiry"] or "9999", r["batch"]))
-        over = sum(r["left"] for r in rows) - max(0, con.execute("SELECT stock FROM items WHERE id = ?", (i,)).fetchone()["stock"])
+        over = sum(r["left"] for r in rows) - max(0, stock.get(i, 0))
         for r in rows:  # sold or counted without a batch: the first to expire went first
             cut = min(max(over, 0), r["left"])
             r["left"], over = round(r["left"] - cut, 6), over - cut
