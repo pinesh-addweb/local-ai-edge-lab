@@ -305,6 +305,9 @@ class WhoPaidTest(unittest.TestCase):
             wrong = lambda *a, **k: {"action": "payment", "party": "Sita", "direction": "received", "amount": 400, "mode": "cash"}
             got, _ = books.understand("sita 400 rokda (paid)", {"name": "o", "admin": True}, call=wrong, model="edge-lab-0.6b-lean-r3")
             self.assertEqual((got or {}).get("direction"), "paid")
+            owed = lambda *a, **k: {"action": "payment", "party": "Hetal", "direction": "owed", "amount": 500, "mode": "bank"}
+            got, _ = books.understand("we owed Hetal, cleared 500 gpay", {"name": "o", "admin": True}, call=owed, model="edge-lab-0.6b-lean-r3")
+            self.assertEqual((got or {}).get("direction"), "paid")
 
 if __name__ == "__main__":
     unittest.main()

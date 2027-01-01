@@ -38,16 +38,16 @@ Generated examples it never saw in training, where the whole JSON must be exactl
 
 The base model scores 0 because this short prompt does not describe the JSON; it only makes sense to the fine-tuned model.
 
-More honest is the next table: sentences written by hand, in the words people use, run through the **whole app** (its rules read the
+More honest is the next table: 80 generated sentences in the words people use, never looked at before, run through the **whole app** (its rules read the
 easy sentences, this model the others, and the app refuses what the model invented):
 
 | | Sentences |
 |---|---|
-| read right | 53 of 80 |
-| asked the person instead of guessing | 16 of 80 |
-| **wrong** | **11 of 80** |
+| read right | 42 of 80 |
+| asked the person instead of guessing | 30 of 80 |
+| **wrong** | **8 of 80** |
 
-So about one sentence in seven came out wrong. That is why **every entry must be shown to the person before it is saved**.
+So about one sentence in ten came out wrong (the sample is small: somewhere from 5 to 19 in 100). No exam with sentences of real shopkeepers has been done yet. That is why **every entry must be shown to the person before it is saved**.
 
 ## Use it
 

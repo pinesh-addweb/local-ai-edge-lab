@@ -3676,8 +3676,10 @@ def _by_model(said, perms, items, parties, call, model):
             return None, f"Did you buy or sell {d.get('qty') or ''} {d['item'] or ''}? {d['party']} was always a {'customer' if side == 'sale' else 'supplier'} so far.".replace("  ", " ")
         if not what and re.search(r"\d", str(d["item"])):
             return None, "Which item is it? Please say it like: \"bought 10 box biscuits from Kumar at 250\"."
-    if d.get("action") == "payment" and d.get("direction") in ("received", "paid"):
+    if d.get("action") == "payment":
         way = None if told else _paid_way(said)
+        if d.get("direction") not in ("received", "paid"):  # "we owed Hetal, cleared 500": the model wrote "owed"
+            d["direction"] = way
         if way and way != d["direction"]:
             who = d.get("party") or "they"
             return None, f"Did {who} pay you {fmt_plain(d.get('amount') or 0)}, or did you pay {who if d.get('party') else 'them'}?"
