@@ -294,6 +294,17 @@ def _known(chunk, items, parties):
     return cut if cut and chunk[-1].endswith(("ે", "એ")) and (not exact or exact[1] == cut[1]) else exact or found[0]
 
 
+def is_a_word(name):
+    """A verb or a small word of the sentence, and no name: આપ્યા, pachha."""
+    return norm(name) in _LEX and _LEX[norm(name)] not in ("FILL",)
+
+
+def spent_on(text):
+    """The kinds of expense a sentence names (ચાનો ખરચો → tea)."""
+    words = [b for w in re.findall(r"[^\s,.;:!?()]+", text) for b, _ in _splits(w)]
+    return {_EXP[norm(w)] for w in words if norm(w) in _EXP}
+
+
 def known_party(name, parties):
     """The shop's own spelling of a person's name (કિરણભાઈ → Kiran), or None."""
     words = [norm(w) for w in name.split()]
@@ -844,6 +855,9 @@ def read(text, items, parties, roles, said_date, english):
         return None, say(e.args[0], text, *e.args[1:])
 
 
+_MAN = re.compile("(?<=[\u0a80-\u0aff]{2})વાળ(?:ાએ|ા|ો|ી)$")  # કુમાર ટ્રેડર્સવાળા: the people of Kumar Traders
+
+
 def names_in(text, names):
     """The text with what it says in the shop's own spelling behind it ("રમેશને 5 હજાર" + "Ramesh 5000"), so that the answer of
     a model can be compared with what was really said."""
@@ -852,7 +866,7 @@ def names_in(text, names):
     for i in range(len(words)):
         for size in (1, 2, 3):
             try:
-                found = _known([norm(w) for w in words[i:i + size]], (), names)
+                found = _known(words[i:i + size - 1] + [_MAN.sub("", words[i + size - 1])], (), names) if i + size <= len(words) else None
             except Ask:
                 found = None
             more |= {found[1]} if found else set()

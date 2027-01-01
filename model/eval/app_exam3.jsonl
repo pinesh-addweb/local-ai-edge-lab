@@ -4,7 +4,7 @@
 {"lang": "gu", "said": "ગુપ્તા સ્ટોરવાળા 10 કિલો ખાંડ ઉધાર લઈ ગયા 44 રૂપિયે કિલો", "want": {"action": "sale", "party": "Gupta Store", "item": "Sugar", "qty": 10, "rate": 44, "paid": "credit"}}
 {"lang": "gu", "said": "આપણી દુકાનેથી રમેશે 2 કિલો ખાંડ લીધી 45 લેખે, ગૂગલ પે કર્યું", "want": {"action": "sale", "party": "Ramesh", "item": "Sugar", "qty": 2, "rate": 45, "paid": "bank"}}
 {"lang": "gu", "said": "કુમાર ટ્રેડર્સ પાસેથી 50 થેલી સિમેન્ટ ખરીદી 340 ના ભાવે, ચેકથી ચૂકવ્યા", "want": {"action": "purchase", "party": "Kumar Traders", "item": "Cement", "qty": 50, "rate": 340, "paid": "bank"}}
-{"lang": "gu", "said": "ગઈકાલે ગુપ્તા સ્ટોરમાંથી 100 કિલો ચોખા લાવ્યા, 48 ના કિલો", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 100, "rate": 48}}
+{"lang": "gu", "said": "ગઈકાલે ગુપ્તા સ્ટોરમાંથી 100 કિલો ચોખા લાવ્યા, 48 ના કિલો", "want": {"action": "purchase", "party": "Gupta Store", "item": "Rice", "qty": 100, "rate": 48, "date": "yesterday"}}
 {"lang": "gu", "said": "સાબુનો માલ આવ્યો ગુપ્તા સ્ટોર તરફથી, 72 નંગ, પૈસા આપવાના બાકી છે", "want": {"action": "purchase", "party": "Gupta Store", "item": "Soap", "qty": 72, "paid": "credit"}}
 {"lang": "gu", "said": "રમેશ પાસેથી 25 કિલો ખાંડ લીધી, 40 રૂ કિલો, રોકડા આપ્યા", "want": {"action": "purchase", "party": "Ramesh", "item": "Sugar", "qty": 25, "rate": 40, "paid": "cash"}}
 {"lang": "gu", "said": "સીતાએ જૂના બાકીના 500 આપી દીધા", "want": {"action": "payment", "party": "Sita", "direction": "received", "amount": 500}}
