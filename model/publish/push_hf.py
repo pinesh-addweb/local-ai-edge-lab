@@ -9,7 +9,7 @@ The token is read from the HF_TOKEN environment variable only and never written 
 Refuses when model/eval/results.json is missing or did not pass (eval/compare.py), unless --force.
 Needs: pip install huggingface_hub (not for --dry-run).
 """
-import argparse, json, os, shutil, sys
+import argparse, fnmatch, json, os, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common  # noqa: E402
@@ -18,6 +18,8 @@ CARD = os.path.join(common.MODEL_DIR, "MODEL_CARD.md")
 CARD_LEAN = os.path.join(common.MODEL_DIR, "MODEL_CARD_LEAN.md")  # the small model that only reads entries for the books
 UPLOAD = ["README.md", "LICENSE", "Modelfile", "*.gguf", "lora/*", "train_info.json", "results.json"]
 SKIP = ["*.f16.gguf", "merged/*", "checkpoints/*"]
+
+CARD_MINI = os.path.join(common.MODEL_DIR, "MODEL_CARD_MINI.md")  # the same job on IBM Granite, with the shortest prompt
 
 
 def eval_ok(name):
@@ -51,11 +53,14 @@ def write_card(out, name, repo, cfg, r):
         with open(os.path.join(out, "train_info.json")) as f:
             info = json.load(f)
     lean = "-lean" in name or "-mini" in name
-    with open(CARD_LEAN if lean else CARD, encoding="utf8") as f:
+    granite = "granite" in info.get("base_model", name).lower()
+    with open(CARD_MINI if granite else CARD_LEAN if lean else CARD, encoding="utf8") as f:
         text = f.read()
     counts = ", ".join("%s %d" % kv for kv in info.get("skills", {}).items() if kv[1]) or "the recipe is in the project"
-    for k, v in {"NAME": name, "HF_REPO": repo or "your-user/" + name, "BASE_MODEL": info.get("base_model", "Qwen/Qwen3-0.6B" if lean else cfg["base_model"]),
-                 "BASE_OLLAMA": "qwen3:0.6b" if lean else cfg["base_ollama"], "QUANT": cfg["quant"], "SCORES_TABLE": scores_table(r),
+    counts = "{:,} examples".format(info["train_examples"]) if granite and info.get("train_examples") else counts
+    for k, v in {"NAME": name, "HF_REPO": repo or "your-user/" + name, "BASE_MODEL": info.get("base_model", "ibm-granite/granite-4.0-350m" if granite else "Qwen/Qwen3-0.6B" if lean else cfg["base_model"]),
+                 "TRAIN_TIME": "%.0f minutes" % info["minutes"] if info.get("minutes") else "under an hour",
+                 "BASE_OLLAMA": "granite4:350m" if granite else "qwen3:0.6b" if lean else cfg["base_ollama"], "QUANT": cfg["quant"], "SCORES_TABLE": scores_table(r),
                  "TRAIN_COUNTS": counts, "OLLAMA_REPO": cfg.get("ollama_repo") or "your-user/" + name}.items():
         text = text.replace("{{%s}}" % k, str(v))
     with open(os.path.join(out, "README.md"), "w", encoding="utf8") as f:
@@ -85,6 +90,7 @@ def main():
     write_card(out, a.name, a.repo, cfg, r)
     files = sorted(os.path.relpath(os.path.join(d, f), out) for d, _, fs in os.walk(out) for f in fs
                    if not os.path.relpath(d, out).startswith(("merged", "checkpoints")) and not f.endswith(".f16.gguf"))
+    files = [f for f in files if any(fnmatch.fnmatch(f, p) for p in UPLOAD)]  # what is really sent
     print("Model card: %s\nFiles:\n  %s" % (os.path.join(out, "README.md"), "\n  ".join(files)))
     if a.dry_run:
         print("(dry run: nothing uploaded%s)" % ("" if ok else "; eval: " + why))

@@ -1,5 +1,5 @@
 # Ollama model file for the fine-tuned model (to_gguf.sh copies it next to the GGUF and fills in FROM).
-#   ollama create edge-lab-1.7b -f Modelfile
+#   ollama create <name> -f Modelfile
 FROM ./edge-lab-1.7b.Q4_K_M.gguf
 
 # IBM Granite 4 chat format.
@@ -10,8 +10,8 @@ TEMPLATE """{{- range $i, $_ := .Messages }}
 {{- if and (ne .Role "assistant") $last }}<|start_of_role|>assistant<|end_of_role|>{{ end }}
 {{- end }}"""
 
-# Low temperature: it mostly writes JSON and short answers from documents
-PARAMETER temperature 0.2
+# It copies what was said into JSON: nothing to be creative about
+PARAMETER temperature 0
 PARAMETER top_p 0.8
 PARAMETER top_k 20
 PARAMETER num_ctx 4096

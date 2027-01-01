@@ -238,7 +238,7 @@ def main():
             "val_examples": len(val), "dropped_too_long": dropped, "minutes": round(minutes, 1),
             "train_loss": round(result.training_loss, 4), "eval_loss": metrics.get("eval_loss"),
             "skills": {s: sum(1 for r in train_rows if r["skill"] == s) for s in common.SKILLS},
-            "config": dict(a.cfg, epochs=a.epochs, learning_rate=a.lr, max_steps=a.max_steps),
+            "config": dict({k: v for k, v in a.cfg.items() if k not in ("base_ollama", "hf_repo", "ollama_repo")}, base_model=a.base, output_name=a.name, epochs=a.epochs, learning_rate=a.lr, max_steps=a.max_steps),
             "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none"}
     with open(os.path.join(out, "train_info.json"), "w") as f:
         json.dump(info, f, indent=1)

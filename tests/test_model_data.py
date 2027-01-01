@@ -384,6 +384,21 @@ class PublishTest(unittest.TestCase):
             with open(os.path.join(tmp, "LICENSE"), encoding="utf8") as f:
                 self.assertIn("Apache License", f.read())
 
+    def test_the_granite_page(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "publish"))
+        import push_hf
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "train_info.json"), "w") as f:
+                json.dump({"base_model": "ibm-granite/granite-4.0-350m", "train_examples": 11328, "minutes": 35.5}, f)
+            push_hf.write_card(tmp, "edge-lab-granite-350m-mini-r1", "", push_hf.common.read_config(), None)
+            with open(os.path.join(tmp, "README.md"), encoding="utf8") as f:
+                card = f.read()
+        self.assertNotIn("{{", card)
+        self.assertNotIn("qwen", card.lower())
+        self.assertIn("11,328 examples", card)
+        import books
+        self.assertIn(books.PARSE_PROMPT_MINI, card)  # a page with another prompt would make the model useless
+
 
 class SureTest(unittest.TestCase):
     def test_the_least_certain_word_counts(self):
