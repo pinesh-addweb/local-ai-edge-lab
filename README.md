@@ -23,16 +23,21 @@ question. To never go online, set `AUTO_WEB=0` and `LIVE=0` in `.env`.
 
 ## Books: accounting for a small shop
 
+> The newest version of the books is on the branch `granite`: add `-b granite` to the `git clone` commands below. `main` is the version before it.
+
 Open **http://localhost:8080/books** and write what happened, in simple English, Hindi (typed in English letters) or Gujarati (ગુજરાતી, or typed in English letters):
 
 | You type | It shows a card to check, then saves |
 |---|---|
 | `sold 5 bags rice to Ramesh at 1200 cash` | a sale with GST, stock and cash updated, and an invoice to print |
-| `ramesh ne 2000 diye upi` | money received in the bank, his balance goes down |
+| `ramesh ne 2000 diye upi` | money received in the bank, the balance goes down |
 | `Ramesh returned 1 bag rice` | goods back, a credit note |
 | `deposited 5000 in bank` | cash to bank |
 | `balance sheet` · `profit this month` · `who owes me money` | the report, at once |
+| `how much did I sell to Gita this month` · `ગીતાએ ગયા મહિને કેટલું લીધું` | only Gita's figures |
 
+- **Questions in your own words:** about one person, item, kind of expense or period: `top 3 customers`, `rent last month`, `kumar traders se kitna chawal kharida`, `compare sales of this month and last month`. A name that is not in your books gets a question back, never somebody else's figures.
+- **Everyday quantities and slips:** `dedh kilo` is 1.5 kg, `saadhe teen` is 3.5, `baki` is credit. The card warns when a price is far from the usual one or the stock is too low. `2 bag rice kharab ho gaya` takes spoiled goods out of the stock.
 - **Godowns:** keep goods in several places, move them, count each place, and say it in a sentence: `moved 30 bags rice from shop to godown`, `10 બોરી ચોખા દુકાનથી ગોડાઉનમાં મોકલ્યા`.
 - **Several bank accounts:** `received 5000 from Ramesh in SBI`, `moved 5000 from HDFC to SBI`, `SBI balance`.
 - **Quotations:** `quotation for Ramesh: 5 bags rice at 1200`. Print it, and make it a sale with one press when they agree.
@@ -46,11 +51,26 @@ Open **http://localhost:8080/books** and write what happened, in simple English,
 - **The owner decides who may do what.** Roles for cashier, accountant, store keeper or your own, checked on the server for every page, form, sentence and file.
 - **Forms, Excel and CSV** import and export too. Try it with made-up data: `make demo`.
 
-Reading the sentences needs **no AI model**, so it answers at once on an old laptop. A small model trained for unusual sentences
-is prepared in [`model/`](model/README.md), **not trained yet**.
+### Our own small model
 
-**What it is not:** a replacement for Oracle, Tally or your accountant. It has one shop, one cash box and one bank account, and
-no payroll, e-invoice, GST return filing or foreign money. Let an accountant check the GST and the reports before you rely on them.
+Common sentences are read by rules, **without any AI model**, at once, even on an old laptop. For the unusual ones we trained our own:
+IBM's open [Granite 4.0 350M](https://huggingface.co/ibm-granite/granite-4.0-350m), fine-tuned only for shop entries. It is 237 MB and answers in
+about 1 to 3 seconds on a laptop from 2011, without a graphics card and without the internet.
+
+The whole app on 180 made-up sentences it had never seen (1 January 2027):
+
+| Right | Asked the person | Wrong |
+|---|---|---|
+| 145 | 31 (22 of them had to be asked) | 4 |
+
+A wrong reading shows on the card before you save: always look at the card. **Not tested with sentences of real shopkeepers yet**; if you have
+some, without real names, please open an issue.
+
+The model is **not published yet**: a second training is planned first. Without it the app works too, and asks more often. How it is made and tested:
+[`model/`](model/README.md).
+
+**What it is not:** a replacement for Oracle, Tally or your accountant. It has one shop and one cash box, and
+no payroll, e-invoice, GST return filing or foreign money. Hindi has to be typed in English letters. Let an accountant check the GST and the reports before you rely on them.
 
 ## The books on your server
 

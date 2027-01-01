@@ -1,11 +1,23 @@
 # Our own small accounting model
 
-> **Status: not trained yet.** The data, training, test and publish scripts are ready and checked; the training run needs
-> a free cloud GPU and your own Hugging Face account. Until then the app reads sentences with rules in code.
+> **Status (1 January 2027): trained and tested, not published yet.** The first Granite model (r1) reads the unusual sentences of the
+> [books](../README.md#books-accounting-for-a-small-shop). A second training (r2) with more "who paid whom" sentences is next.
 
-**A small model trained for the jobs AI Edge Lab gives it, so a 1.7B model on an old laptop does them as well as a
-bigger one.** We take an open model (Qwen3-1.7B, Apache-2.0), teach it four narrow skills with LoRA on a free cloud
-GPU, check it really beats the original, and publish it for Ollama.
+| Model | Base | Job | Size | State |
+|---|---|---|---|---|
+| `edge-lab-granite-350m-mini-r1` | IBM Granite 4.0 350M (Apache-2.0) | the books only | 237 MB | our choice: as accurate as the one below, and about 3 times faster |
+| `edge-lab-0.6b-lean-r3` | Qwen3-0.6B (Apache-2.0) | the books only | 397 MB | the version before it, kept to compare |
+
+**The Granite model alone** gets 76.7% of 300 test sentences exactly right (the base model: 0%, it does not know the format). **Inside the app**, where
+rules and checks help it: 145 right, 31 asked, 4 wrong of 180 sentences never seen before. All of them are made up by a program; the details are in
+[`MODEL_CARD_MINI.md`](MODEL_CARD_MINI.md).
+
+**Train it again:** open [`train/colab_lean.ipynb`](train/colab_lean.ipynb) in Google Colab (Runtime → T4 GPU) and Run all. It is set for Granite; about 70 minutes of training.
+
+## The idea
+
+We take a small open model, teach it narrow skills with LoRA on a free cloud GPU, check it really beats the original, and publish it for Ollama.
+The name picks the training data: `-mini` = the books with the shortest prompt, `-lean` = the books with a short prompt, anything else = all four skills:
 
 | Skill | The app asks | The model answers (JSON or text) |
 |---|---|---|
@@ -26,7 +38,7 @@ the model is trained on what it will see. A skill whose prompt is not in the app
   stdlib, seeded         ~3 h on a T4            Modelfile               must beat it            (only if it passed)
 ```
 
-## Run it
+## Run it (all four skills, 1.7B)
 
 **On the laptop** (plain python3, no packages):
 ```bash
@@ -85,7 +97,7 @@ The app's own test questions (`tests/eval/*.json`) are used only for scoring, ne
   sentences the app is tested with (`tests/test_usecases.py`) are never trained on.
 - **Free talk, not fixed sentences** (`data/talk.py`): a random event comes first (who, what, which way, numbers, payment, day),
   then one of 300+ ways to say it, with the parts in any order, synonyms, typing mistakes, 55 names, 29 goods and the shop's
-  own spelling ("Rice", "chawal", "ચોખા"). English, Hinglish, Gujarati, Gujarati in English letters, and mixed.
+  own spelling ("Rice", "chawal", "ચોખા"). English, Hindi in English letters, Gujarati, Gujarati in English letters, and mixed.
 - **The test asks new sentences.** About every 7th way of saying things is never trained on, only tested, so the score shows
   whether the model understands, not whether it remembers. `compare.py` prints that score per language.
 - **Hand-written seeds** in `data/sources/*.json`: add your own examples there (fictional names only).
@@ -118,7 +130,7 @@ See [`MODEL_CARD.md`](MODEL_CARD.md) for the published card.
 | `export/merge_lora.py`, `export/to_gguf.sh`, `export/Modelfile` | GGUF for Ollama |
 | `eval/compare.py` | base vs ours → `eval/results.json` |
 | `publish/push_hf.py`, `publish/push_ollama.sh` | publish (only after a passing eval) |
-| `MODEL_CARD.md` | Hugging Face card template (scores filled in by push_hf.py) |
+| `MODEL_CARD_MINI.md`, `MODEL_CARD_LEAN.md`, `MODEL_CARD.md` | Hugging Face pages for Granite, the lean and the full model (scores filled in by push_hf.py) |
 
-License: the base model is Apache-2.0 (fine-tuning and sharing allowed; keep its license and say what changed),
-so the published model is Apache-2.0 too. The code here is MIT like the rest of the repo.
+License: the base models are Apache-2.0 (fine-tuning and sharing allowed; keep its license and say what changed),
+so a published model is Apache-2.0 too. The code here is MIT like the rest of the repo.
