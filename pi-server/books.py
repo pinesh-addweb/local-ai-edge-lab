@@ -15,7 +15,7 @@ The same check() guards every way in: forms, sentences, the main chat and file i
 """
 import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
 
-import accounts, gujarati, ledger, places
+import accounts, banks, gujarati, ledger, places
 from calc import fmt
 from ledger import percent, r2, times
 
@@ -42,14 +42,16 @@ DEFAULT_ROLES = {
 ACTIONS = ["purchase", "sale", "add_item", "payment", "expense", "stock", "report", "create_role", "grant", "revoke",
            "invite_user", "set_role", "add_column", "cancel", "set_field", "edit", "edit_item", "add_party", "edit_party",
            "delete", "export", "set_perms", "reset_password", "bill", "transfer", "lock_books", "shop_details", "export_report",
-           "add_place", "edit_place", "delete_place", "move_stock", "count_stock"]
+           "add_place", "edit_place", "delete_place", "move_stock", "count_stock",
+           "add_bank", "edit_bank", "delete_bank"]
 ADMIN_ACTIONS = {"create_role", "grant", "revoke", "invite_user", "set_role", "add_column", "set_perms", "reset_password",
                  "lock_books", "shop_details"}
 NEEDS = {"purchase": "purchase.add", "sale": "sale.add", "add_item": "items.edit", "payment": "payment.add",
          "expense": "expense.add", "stock": "items.view", "report": "reports.view",
          "edit_item": "items.edit", "add_party": "parties.edit", "edit_party": "parties.edit", "export": "data.export",
          "transfer": "transfer.add", "bill": "sale.add", "export_report": "data.export",
-         "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit"}
+         "add_place": "items.edit", "edit_place": "items.edit", "delete_place": "items.edit", "move_stock": "items.edit", "count_stock": "items.edit",
+         "add_bank": "transfer.edit", "edit_bank": "transfer.edit", "delete_bank": "transfer.edit"}
 BY_TABLE = ("cancel", "set_field", "edit", "delete")  # these need the .edit permission of their list
 READ_ONLY = {"stock", "report", "export", "export_report"}
 ENTRY_TABLES = ("sales", "purchases", "payments", "expenses", "transfers")
@@ -58,6 +60,8 @@ ENTRY_FIELDS = {"sales": ("party", "item", "qty", "rate", "gst", "paid", "date",
                 "expenses": ("category", "amount", "mode", "date", "note"),
                 "transfers": ("src", "dst", "amount", "date", "note")}
 ENTRY_FIELDS["purchases"] = ENTRY_FIELDS["sales"] = ENTRY_FIELDS["sales"] + ("place",)
+for _t in ("sales", "purchases", "payments", "expenses"):
+    ENTRY_FIELDS[_t] += ("bank",)  # which bank account, when there are several
 ENTRY_FIELDS["sales"] += ("disc",)  # a discount in %, on sales only: for a purchase the lower rate is entered
 ITEM_FIELDS = {"new_name": "Name", "unit": "Unit", "buy_price": "Buying price", "sell_price": "Selling price", "gst": "GST %",
                "stock": "Stock", "low_alert": "Warn at", "hsn": "HSN code"}
@@ -163,6 +167,8 @@ def _make(path):
         _to_v4(con)
     if version < 5:
         _to_v5(con)
+    if version < 6:
+        _to_v6(con)
     con.close()
 
 
@@ -229,6 +235,17 @@ def _to_v5(con):
         for table in ("sales", "purchases", "adjustments"):
             con.execute(f"ALTER TABLE {table} ADD COLUMN place INTEGER DEFAULT 0")
         con.execute("PRAGMA user_version = 5")
+    con.commit()
+
+
+def _to_v6(con):
+    """Version 6: several bank accounts. All bank money so far is in the first one."""
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("PRAGMA user_version").fetchone()[0] < 6:
+        con.execute("CREATE TABLE banks (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created INTEGER)")
+        for table in ("sales", "purchases", "payments", "expenses"):
+            con.execute(f"ALTER TABLE {table} ADD COLUMN bank INTEGER DEFAULT 0")
+        con.execute("PRAGMA user_version = 6")
     con.commit()
 
 
@@ -467,6 +484,8 @@ def _clean(action):
                 raise ValueError("GST must be between 0 and 100 %.")
         if action.get("place"):
             a["place"] = _name(action["place"], "godown", 40)
+        if action.get("bank") and a["paid"] == "bank":
+            a["bank"] = _name(action["bank"], "bank account", 40)
         if action.get("disc") not in (None, "", 0) and kind == "sale" and not a.get("back"):
             a["disc"] = _num(action.get("disc"), "Discount", positive=False)
             if not 0 <= a["disc"] < 100:
@@ -488,16 +507,20 @@ def _clean(action):
                  date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
         if not a["direction"]:
             raise ValueError(f"Did you receive money from {a['party']}, or pay money to them?")
+        if action.get("bank") and a["mode"] == "bank":
+            a["bank"] = _name(action["bank"], "bank account", 40)
     elif kind == "expense":
         a.update(category=_name(action.get("category"), "expense", 40), amount=_num(action.get("amount"), "Amount"),
                  mode=action.get("mode") if action.get("mode") in ("cash", "bank") else "cash",
                  date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
+        if action.get("bank") and a["mode"] == "bank":
+            a["bank"] = _name(action["bank"], "bank account", 40)
     elif kind == "bill":
         a["kind"] = action.get("kind") if action.get("kind") in ("sale", "purchase") else "sale"
         lines = [x for x in action.get("lines") if isinstance(x, dict)] if isinstance(action.get("lines"), list) else []
         if not 1 <= len(lines) <= 50:
             raise ValueError("Please enter between 1 and 50 items.")
-        shared = {f: action.get(f) for f in ("party", "date", "paid", "note", "place")}
+        shared = {f: action.get(f) for f in ("party", "date", "paid", "note", "place", "bank")}
         a["lines"] = []
         for n, x in enumerate(lines, 1):
             try:
@@ -514,6 +537,14 @@ def _clean(action):
         a.update(amount=_num(action.get("amount"), "Amount"), date=_when_entered(action.get("date")), note=str(action.get("note") or "")[:200])
         if action.get("group") in ledger.GROUPS:
             a["group"] = action["group"]  # what a new account is
+    elif kind in ("add_bank", "edit_bank", "delete_bank"):
+        a["name"] = _name(action.get("name"), "bank account", 40)
+        if kind == "edit_bank":
+            a["new_name"] = _name(action.get("new_name"), "new name", 40)
+        if kind == "add_bank" and action.get("opening") not in (None, "", 0):
+            a["opening"] = _num(action.get("opening"), "Money in it now", positive=False)
+            if a["opening"] < 0:
+                raise ValueError("Money in it now: a number from 0.")
     elif kind in ("add_place", "edit_place", "delete_place"):
         a["name"] = _name(action.get("name"), "godown", 40)
         if kind == "edit_place":
@@ -685,7 +716,11 @@ def _as_action(con, table, r):
     a["action"] = table[:-1]
     if table in ("sales", "purchases"):
         a["place"] = dict(places.names(con)).get(a["place"]) if a["place"] else None
-    for f in ("disc", "place"):
+    if table == "transfers":
+        a.update({f: banks.shown(con, a[f]) or a[f] for f in ("src", "dst")})
+    else:
+        a["bank"] = dict(banks.names(con)).get(a["bank"]) if a["bank"] else None
+    for f in ("disc", "place", "bank"):
         if not a.get(f):
             a.pop(f, None)
     if table in ("sales", "purchases") and r["is_return"]:
@@ -711,13 +746,16 @@ def _rate(con, a):
     sell, item = a["action"] == "sale", _item_row(con, a["item"])
     if a.get("back"):
         table = a["action"] + "s"
-        r = item and con.execute(f"SELECT t.rate, t.amount, t.qty, t.paid, t.gst_rate, t.date FROM {table} t JOIN parties p ON p.id = t.party_id WHERE p.name = ? AND "
+        r = item and con.execute(f"SELECT t.rate, t.amount, t.qty, t.paid, t.bank, t.gst_rate, t.date FROM {table} t JOIN parties p ON p.id = t.party_id WHERE p.name = ? AND "
                                  f"t.item_id = ? AND t.qty > 0 AND {ledger.LIVE} AND t.date <= ? ORDER BY t.date DESC, t.id DESC LIMIT 1",
                                  (a["party"], item["id"], a["date"])).fetchone()
         if not r:
             raise ValueError(f"{a['party']} never {'bought' if sell else 'sold you'} {a['item']}, so it can't come back." if sell else
                              f"You never bought {a['item']} from {a['party']}, so it can't go back.")
-        a["paid"] = a["paid"] or r["paid"]
+        if not a["paid"]:  # the money goes back the way it came
+            a["paid"] = r["paid"]
+            if r["paid"] == "bank" and r["bank"]:
+                a["bank"] = dict(banks.names(con))[r["bank"]]
         a.setdefault("gst", r["gst_rate"])
         a["rate"] = a["rate"] or (r["rate"] if times(r["qty"], r["rate"]) == r["amount"] else round(r["amount"] / r["qty"], 6))  # after its discount
         return
@@ -749,7 +787,7 @@ def _resolve(a, user):
     k = a["action"]
     if k not in ("sale", "cancel", "edit", "edit_item", "add_party", "edit_party", "delete", "export", "purchase", "add_item", "bill",
                  "payment", "expense", "transfer", "report", "export_report", "lock_books",
-                 "add_place", "edit_place", "delete_place", "move_stock", "count_stock"):
+                 "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank"):
         return
     with db() as con:
         if a.get("date") and k != "lock_books":
@@ -759,6 +797,7 @@ def _resolve(a, user):
                 i, x["place"] = places.find(con, x["place"])
                 if not i and k != "count_stock":
                     del x["place"]  # the shop itself is where goods are when nothing is said
+            banks.tidy(con, x)
         if k in ("sale", "purchase"):
             _rate(con, a)
         elif k == "bill":
@@ -766,6 +805,8 @@ def _resolve(a, user):
                 _rate(con, x)
         elif k in ("add_place", "edit_place", "delete_place"):
             _check_place(con, a)
+        elif k in ("add_bank", "edit_bank", "delete_bank"):
+            _check_bank(con, a)
         elif k == "move_stock":
             a["src"], a["dst"] = places.find(con, a["src"])[1], places.find(con, a["dst"])[1]
             if a["src"] == a["dst"]:
@@ -775,8 +816,18 @@ def _resolve(a, user):
             for x in a["lines"]:
                 x["item"] = _same(con, "items", x["item"], "item")["name"]
         elif k == "transfer":
+            for f in ("src", "dst"):
+                b = a[f] != "bank" and banks.get(con, a[f])
+                if b and a.get("group") and a["dst" if f == "src" else "src"] in ledger.BUILT_IN:
+                    a[f] = f"{b[1]} {a['group']}"  # "took a loan from HDFC": not the account at the same bank
+                elif b:
+                    a[f] = b[1] if b[0] else "bank"
+            if a["src"].lower() == a["dst"].lower():
+                raise ValueError("The money must go from one place to another one.")
             _wrong_kind(con, a)
             for f in ("src", "dst"):
+                if banks.get(con, a[f]):
+                    continue
                 if a[f] not in ledger.BUILT_IN:
                     r = _own_account(con, a[f])
                     if not r and not a.get("group"):
@@ -802,7 +853,10 @@ def _resolve(a, user):
                     new["extra"] = dict(old.get("extra") or {}, **changes["extra"])
                 if changes.get("item", old.get("item")) != old.get("item") and "gst" not in changes:
                     new.pop("gst")  # another item: its own GST
+                if "bank" in changes and "paid" not in changes and "mode" not in changes:
+                    new["paid" if a["table"] in ("sales", "purchases") else "mode"] = "bank"
                 a["new"] = _clean(new)
+                banks.tidy(con, a["new"])
                 if a["new"] == _clean(old):
                     raise ValueError("That is already so: nothing to change.")
                 _open(con, a["new"].get("date", row["date"]))
@@ -814,7 +868,7 @@ def _resolve(a, user):
                         raise ValueError("That is already so: nothing to change.")
                 if a["table"] == "transfers":
                     for f in ("src", "dst"):
-                        if a["new"][f] not in ledger.BUILT_IN and not _own_account(con, a["new"][f]):
+                        if a["new"][f] not in ledger.BUILT_IN and not banks.get(con, a["new"][f]) and not _own_account(con, a["new"][f]):
                             raise ValueError(f"There is no account called \"{a['new'][f]}\" yet.")
         elif k == "edit_item":
             a["name"] = _same(con, "items", a["name"], "item")["name"]
@@ -865,6 +919,29 @@ def _check_place(con, a):
             raise ValueError(f"{a['name']} has a history of goods, so it can't be deleted. You can rename it.")
 
 
+def _check_bank(con, a):
+    known, k = banks.names(con), a["action"]
+    new = a["name"] if k == "add_bank" else a.get("new_name")
+    i = None
+    if k != "add_bank":
+        i, a["name"] = banks.find(con, a["name"])
+    if new:
+        if any(n.lower() == new.lower() and n != a["name"] or k == "add_bank" and n.lower() == new.lower() for _, n in known):
+            raise ValueError(f"There is already a bank account called \"{new}\".")
+        if new.lower() in ("cash", "credit", "owner", "bank") and not (new.lower() == "bank" and i == 0) or re.match(r"(?i)bank:", new):
+            raise ValueError(f"\"{new}\" can't be the name. Use the name of the bank, like SBI or HDFC.")
+        if con.execute("SELECT 1 FROM parties WHERE name = :n UNION ALL SELECT 1 FROM items WHERE name = :n UNION ALL SELECT 1 FROM own_accounts WHERE name = :n", {"n": new}).fetchone():
+            raise ValueError(f"\"{new}\" is already a person, an item or another account. Choose another name, like \"{new} Current\".")
+        if len(known) >= 20 and k == "add_bank":
+            raise ValueError("20 bank accounts is the most there can be.")
+    if k == "delete_bank":
+        if not i:
+            raise ValueError("The first bank account can't be deleted. You can rename it.")
+        if any(con.execute(f"SELECT 1 FROM {t} WHERE bank = ? LIMIT 1", (i,)).fetchone() for t in ("sales", "purchases", "payments", "expenses")) or \
+                con.execute("SELECT 1 FROM transfers WHERE ? IN (src, dst) LIMIT 1", (f"bank:{i}",)).fetchone():
+            raise ValueError(f"{a['name']} has entries, so it can't be deleted. You can rename it.")
+
+
 def may_export(user):
     """The lists a person may take out: the export permission, and only what they can see anyway."""
     perms = perms_of(user)
@@ -913,6 +990,17 @@ def _trade_numbers(con, a):
 
 def transfer_words(con, src, dst, group=None):
     """A transfer in plain words: what happened, seen from the shop."""
+    one, two = banks.shown(con, src), banks.shown(con, dst)
+    if one and two:
+        return f"{one} → {two}"
+    bank = (one or two) if one or two and len(banks.names(con)) > 1 else None
+    bank = None if str(bank or "Bank").lower() == "bank" else bank
+    src, dst = "bank" if one else src, "bank" if two else dst
+    words = _transfer_words(con, src, dst, group)
+    return words if not bank else re.sub(r"\b(?:the bank|bank)\b", lambda m: bank, words, count=1) if re.search(r"\bbank\b", words) else f"{words} ({bank})"
+
+
+def _transfer_words(con, src, dst, group=None):
     known = {("cash", "bank"): "Cash put in the bank", ("bank", "cash"): "Cash taken from the bank", ("owner", "cash"): "Owner put in cash",
              ("owner", "bank"): "Owner put money in the bank", ("cash", "owner"): "Owner took cash", ("bank", "owner"): "Owner took money from the bank"}
     if (src, dst) in known:
@@ -931,7 +1019,7 @@ def transfer_words(con, src, dst, group=None):
 def _wrong_kind(con, a):
     """Goods and people are not accounts money is moved to."""
     for f in ("src", "dst"):
-        if a[f] not in ledger.BUILT_IN and (_item_row(con, a[f]) or con.execute("SELECT 1 FROM parties WHERE name = ?", (a[f],)).fetchone()):
+        if a[f] not in ledger.BUILT_IN and not banks.get(con, a[f]) and (_item_row(con, a[f]) or con.execute("SELECT 1 FROM parties WHERE name = ?", (a[f],)).fetchone()):
             raise ValueError(f"{a[f]} is in your items or people. Use a sale, purchase or payment for that.")
 
 
@@ -945,7 +1033,7 @@ def _at(a):
 
 def _line(con, a):
     """One entry in one line, for the change and cancel cards."""
-    how = {"cash": "cash", "bank": "bank / UPI", "credit": "credit"}
+    how = {"cash": "cash", "bank": banks.which(con, a) or "bank / UPI", "credit": "credit"}
     if a["action"] in ("sale", "purchase"):
         item, gst_rate, amount, gst, total = _trade_numbers(con, a)
         bits = [a["party"] + (" (goods back)" if a.get("back") else ""), f"{a['item']} {qty_s(a['qty'])} × {money(a['rate'])}{_less(a)}" + (f" + {fmt(gst_rate)}% GST" if gst else "")
@@ -964,6 +1052,10 @@ def card(a, user=None):
     more = ["Date: " + day_s(a["date"])] if a["action"] in ("payment", "expense", "transfer", "bill") and a["date"] != today() else []
     if a.get("note") and a["action"] in ("sale", "purchase", "payment", "expense", "transfer", "bill"):
         more.append("Note: " + a["note"])
+    if a["action"] in ("sale", "purchase", "payment", "expense", "bill"):
+        with db() as con:
+            bank = banks.which(con, a["lines"][0] if a["action"] == "bill" else a)
+        more = ([f"Bank account: {bank}"] if bank else []) + more
     return _card(a, bool(user) and "reports.view" in perms_of(user)) + more + [f"{k.replace('_', ' ').capitalize()}: {v}" for k, v in (a.get("extra") or {}).items()]
 
 
@@ -994,6 +1086,9 @@ def _short(con, a, need=None):
 def _card(a, see=False):
     k = a["action"]
     with db() as con:
+        if k in ("add_bank", "edit_bank", "delete_bank"):
+            return [{"add_bank": f"🏦 New bank account: {a['name']}", "edit_bank": f"✏ {a['name']} is now called {a.get('new_name')}", "delete_bank": f"🗑 Delete {a['name']}"}[k]] + \
+                ([f"Money in it now: {money(a['opening'])}"] if a.get("opening") else [])
         if k in ("add_place", "edit_place", "delete_place"):
             return [{"add_place": f"🏬 New godown: {a['name']}", "edit_place": f"✏ {a['name']} is now called {a.get('new_name')}", "delete_place": f"🗑 Delete {a['name']}"}[k]]
         if k == "move_stock":
@@ -1070,7 +1165,7 @@ def _card(a, see=False):
                 lines.append(f"Items {money(sums[0])} + GST {money(sums[1])}")
             return lines + [f"Total {money(sums[0] + sums[1])} · " + PAID_HOW[a["paid"]]] + warn + _new_person(con, a["party"])
         if k == "transfer":
-            new = [x for x in (a["src"], a["dst"]) if x not in ledger.BUILT_IN and not _own_account(con, x)]
+            new = [x for x in (a["src"], a["dst"]) if x not in ledger.BUILT_IN and not banks.get(con, x) and not _own_account(con, x)]
             return [f"🔁 {transfer_words(con, a['src'], a['dst'], a.get('group'))}", f"Amount: {money(a['amount'])}"] + \
                    [f"⚠ \"{x}\" is a new account ({ledger.GROUPS[a['group']][0].lower()}): it will be added." for x in new]
         if k == "payment":
@@ -1119,7 +1214,7 @@ def _card(a, see=False):
                 return [f"↩ Cancel {word}", _line(con, old), "It stays visible in the history, marked as cancelled."]
             return [f"✏ Change {word}", "Was: " + _line(con, old), "Now: " + _line(con, a["new"])] + \
                 ([f"⚠ The {len(rest)} other item{'s' if len(rest) > 1 else ''} of this bill change too (same person, date and payment)."]
-                 if rest and set(a["changes"]) & {"party", "date", "paid"} else [])
+                 if rest and set(a["changes"]) & {"party", "date", "paid", "bank"} else [])
     if k in ("edit_item", "edit_party"):
         with db() as con:
             row = con.execute(f"SELECT * FROM {'items' if k == 'edit_item' else 'parties'} WHERE name = ?", (a["name"],)).fetchone()
@@ -1167,7 +1262,12 @@ def _stock_moved(con, item_id, qty, rate, kind, user, now, place=0):
 
 
 ENTERS = {"purchase", "sale", "add_item", "payment", "expense", "edit", "edit_item", "add_party", "edit_party", "delete", "bill", "transfer",
-          "add_place", "edit_place", "delete_place", "move_stock", "count_stock"}
+          "add_place", "edit_place", "delete_place", "move_stock", "count_stock", "add_bank", "edit_bank", "delete_bank"}
+
+
+def _set_bank(con, table, rid, a):
+    if a.get("bank") and (a.get("paid") or a.get("mode")) == "bank":
+        con.execute(f"UPDATE {table} SET bank = ? WHERE id = ?", (banks.find(con, a["bank"])[0], rid))
 
 
 def _save(con, a, user, now, bill=None):
@@ -1202,6 +1302,7 @@ def _save(con, a, user, now, bill=None):
         con.execute(f"UPDATE {table} SET bill = ? WHERE id = ?", (bill[0] if bill else rid, rid))
         if a.get("place"):
             con.execute(f"UPDATE {table} SET place = ? WHERE id = ?", (places.find(con, a["place"])[0], rid))
+        _set_bank(con, table, rid, a)
         first = _against(con, a) if k == "sale" and back < 0 else None
         if first:
             con.execute("UPDATE sales SET against = ? WHERE id = ?", (first["id"], rid))
@@ -1221,6 +1322,24 @@ def _save(con, a, user, now, bill=None):
         return {"id": rid, "bill": bill[0] if bill else rid, "total": total,
                 "text": f"✅ Saved {k}{' return' if back < 0 else ''} #{rid}: total {money(total)}. {item['name']} stock now "
                         f"{qty_s(item['stock'])} {item['unit']}."}
+    if k in ("add_bank", "edit_bank", "delete_bank"):
+        _check_bank(con, a)  # again, inside the lock
+        if k == "add_bank":
+            i = con.execute("INSERT INTO banks (name, created) VALUES (?, ?)", (a["name"], now)).lastrowid
+            if a.get("opening"):
+                _open(con, today())
+                con.execute("INSERT INTO transfers (date, src, dst, amount, note, by_user, created) VALUES (?, 'owner', ?, ?, 'Opening balance', ?, ?)",
+                            (today(), f"bank:{i}", a["opening"], user["name"], now))
+        else:
+            i = banks.find(con, a["name"])[0]
+            if k == "delete_bank":
+                con.execute("DELETE FROM banks WHERE id = ?", (i,))
+            elif i:
+                con.execute("UPDATE banks SET name = ? WHERE id = ?", (a["new_name"], i))
+            else:
+                con.execute("INSERT OR REPLACE INTO settings VALUES ('main_bank', ?)", (a["new_name"],))
+        _audit(con, user, k, a)
+        return {"text": {"add_bank": f"✅ Added {a['name']}.", "edit_bank": f"✅ {a['name']} is now called {a.get('new_name')}.", "delete_bank": f"✅ Deleted {a['name']}."}[k]}
     if k in ("add_place", "edit_place", "delete_place"):
         _check_place(con, a)  # again, inside the lock
         if k == "add_place":
@@ -1258,12 +1377,12 @@ def _save(con, a, user, now, bill=None):
         return {"text": f"✅ Counted {len(a['lines'])} item{'s' if len(a['lines']) > 1 else ''} in {name}: {n} corrected."}
     if k == "transfer":
         for f in ("src", "dst"):
-            if a[f] not in ledger.BUILT_IN and not _own_account(con, a[f]):
+            if a[f] not in ledger.BUILT_IN and not banks.get(con, a[f]) and not _own_account(con, a[f]):
                 if not a.get("group"):
                     raise ValueError(f"There is no account called \"{a[f]}\" yet.")
                 con.execute("INSERT INTO own_accounts (name, grp, created) VALUES (?, ?, ?)", (a[f], a["group"], now))
         rid = con.execute("INSERT INTO transfers (date, src, dst, amount, note, by_user, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                          (a["date"], a["src"], a["dst"], a["amount"], a["note"], user["name"], now)).lastrowid
+                          (a["date"], banks.code(con, a["src"]), banks.code(con, a["dst"]), a["amount"], a["note"], user["name"], now)).lastrowid
         _set_extra(con, "transfers", rid, a.get("extra"))
         _audit(con, user, k, dict(a, id=rid))
         return {"id": rid, "text": f"✅ Saved transfer #{rid}: {transfer_words(con, a['src'], a['dst'])}, {money(a['amount'])}."}
@@ -1284,6 +1403,7 @@ def _save(con, a, user, now, bill=None):
         rid = con.execute("INSERT INTO payments (date, party_id, direction, amount, mode, note, by_user, created) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (a["date"], _party_id(con, a["party"]), a["direction"],
                                                               a["amount"], a["mode"], a["note"], user["name"], now)).lastrowid
+        _set_bank(con, "payments", rid, a)
         _set_extra(con, "payments", rid, a.get("extra"))
         _audit(con, user, k, dict(a, id=rid))
         return {"id": rid, "text": f"✅ Saved payment #{rid}." + (" " + balance_line(con, a["party"]) if "reports.view" in perms_of(user) else "")}
@@ -1291,12 +1411,13 @@ def _save(con, a, user, now, bill=None):
         rid = con.execute("INSERT INTO expenses (date, category, amount, mode, note, by_user, created) "
                           "VALUES (?, ?, ?, ?, ?, ?, ?)", (a["date"], a["category"], a["amount"], a["mode"], a["note"],
                                                            user["name"], now)).lastrowid
+        _set_bank(con, "expenses", rid, a)
         _set_extra(con, "expenses", rid, a.get("extra"))
         _audit(con, user, k, dict(a, id=rid))
         return {"id": rid, "text": f"✅ Saved expense #{rid}: {a['category']} {money(a['amount'])}."}
     if k == "edit":
         row = _live_row(con, a["table"], a["id"])
-        rest, shared = _siblings(con, a["table"], row), {f: v for f, v in a["changes"].items() if f in ("party", "date", "paid")}
+        rest, shared = _siblings(con, a["table"], row), {f: v for f, v in a["changes"].items() if f in ("party", "date", "paid", "bank")}
         at = None
         if a["table"] in ("sales", "purchases"):
             moved = a["table"] == "sales" and fin_year(a["new"]["date"]) != fin_year(row["date"])  # another year has its own numbers
@@ -1518,6 +1639,7 @@ def money_now(con, to=None):
                 "SELECT mode, -SUM(amount) FROM expenses WHERE date <= ? GROUP BY mode", "SELECT dst, SUM(amount) FROM transfers WHERE date <= ? GROUP BY dst",
                 "SELECT src, -SUM(amount) FROM transfers WHERE date <= ? GROUP BY src"):
         for k, x in con.execute(sql, (to,)):
+            k = "bank" if str(k).startswith("bank:") else k
             out[k] = out.get(k, 0) + (x or 0)
     return r2(out.get("cash", 0)), r2(out.get("bank", 0))
 
@@ -1531,10 +1653,10 @@ def _cash(con, frm, to):
     s = lambda sql: con.execute(sql + " AND date BETWEEN ? AND ?", (frm, to)).fetchone()[0] or 0  # noqa: E731
     return (s("SELECT SUM(total) FROM sales WHERE paid != 'credit'")
             + s("SELECT SUM(amount) FROM payments WHERE direction = 'received'")
-            + s("SELECT SUM(amount) FROM transfers WHERE dst IN ('cash', 'bank') AND src NOT IN ('cash', 'bank')"),
+            + s("SELECT SUM(amount) FROM transfers WHERE (dst IN ('cash', 'bank') OR dst " + banks.LIKE + ") AND NOT (src IN ('cash', 'bank') OR src " + banks.LIKE + ")"),
             s("SELECT SUM(total) FROM purchases WHERE paid != 'credit'")
             + s("SELECT SUM(amount) FROM payments WHERE direction = 'paid'") + s("SELECT SUM(amount) FROM expenses WHERE 1")
-            + s("SELECT SUM(amount) FROM transfers WHERE src IN ('cash', 'bank') AND dst NOT IN ('cash', 'bank')"))
+            + s("SELECT SUM(amount) FROM transfers WHERE (src IN ('cash', 'bank') OR src " + banks.LIKE + ") AND NOT (dst IN ('cash', 'bank') OR dst " + banks.LIKE + ")"))
 
 
 def _statement(con, name):
@@ -1560,7 +1682,10 @@ def _statement(con, name):
 def _account(con, name):
     """What a ledger is asked for → (account key, its name). An item gives ("item", id)."""
     low = name.strip().lower()
-    for k, n in dict(ledger.names(con), cash="Cash", bank="Bank").items():
+    b = banks.get(con, low)
+    if b:
+        return ("bank", b[0]) if b[0] else "bank", b[1]
+    for k, n in ledger.names(con).items():
         if not isinstance(k, tuple) and low in (k, n.lower()):
             return k, n
     for key, table in (("party", "parties"), ("own", "own_accounts"), ("item", "items")):
@@ -1616,8 +1741,9 @@ def table_report(con, a):
     acc, name = _account(con, a["account"])
     goods = isinstance(acc, tuple) and acc[0] == "item"
     start, rows, end = (ledger.item_ledger(con, acc[1], frm, to) if goods else ledger.ledger(con, acc, frm, to))
-    title = {"cash": "Cash book", "bank": "Bank book"}.get(acc if isinstance(acc, str) else "", f"Ledger of {name}")
-    kinds, t = (("qty",) * 3, ("In", "Out", "Left")) if goods else (("money",) * 3, ("In", "Out", "Balance") if acc in ("cash", "bank") else ("Debit", "Credit", "Balance"))
+    money_book = acc in ("cash", "bank") or acc[0] == "bank"
+    title = "Cash book" if acc == "cash" else "Bank book" + ("" if name == "Bank" else f", {name}") if money_book else f"Ledger of {name}"
+    kinds, t = (("qty",) * 3, ("In", "Out", "Left")) if goods else (("money",) * 3, ("In", "Out", "Balance") if money_book else ("Debit", "Credit", "Balance"))
     rows = [[r[0], r[1] + (f", {r[2]}" if not goods and r[2] else "")] + r[(2 if goods else 3):] for r in rows]
     if isinstance(acc, tuple) and acc[0] == "party":
         out["notes"].append("Balance: " + (balance_words(name, end)))
@@ -1658,7 +1784,7 @@ def report(a, limit=200):
             return table_text(table_report(con, a), limit)
         if kind == "money":
             cash, bank = money_now(con)
-            return "\n".join(["💵 **Your money now**", f"- Cash in hand: {money(cash)}", f"- In the bank: {money(bank)}", f"- **Together: {money(cash + bank)}**"]
+            return "\n".join(["💵 **Your money now**", f"- Cash in hand: {money(cash)}", f"- In the bank: {money(bank)}"] + ([f"- {n}: {money(x)}" for n, x in banks.balances(con)] if len(banks.names(con)) > 1 else []) + [f"- **Together: {money(cash + bank)}**"]
                              + (["", "_Below zero means the money you started with is missing. Type: opening cash 20000_"] if min(cash, bank) < 0 else []))
         if kind == "balances":
             if a.get("party"):
@@ -1754,11 +1880,13 @@ def _entries(con, perms, page=1, size=PAGE, kind="", find="", frm=None, to=None,
             continue
         sql, cols = f"SELECT '{t}' tbl, t.id, t.date, t.created FROM {t} t", ["t.note"]
         if t == "transfers":
-            cols += ["t.src", "t.dst"]
+            cols += ["t.src", "t.dst", "(SELECT GROUP_CONCAT(b.name) FROM banks b WHERE 'bank:' || b.id IN (t.src, t.dst))"]
         elif t != "expenses":
             sql, cols = sql + " JOIN parties p ON p.id = t.party_id", cols + ["p.name"]
         else:
             cols.append("t.category")
+        if t != "transfers":
+            cols.append("(SELECT b.name FROM banks b WHERE b.id = t.bank)")
         if t in ("sales", "purchases"):
             sql, cols = sql + " JOIN items i ON i.id = t.item_id", cols + ["i.name"]
         where = [] if cancelled else ["COALESCE(t.cancelled, 0) = 0 AND t.cancels IS NULL"]
@@ -1794,6 +1922,7 @@ def _entry_row(con, perms, t, row_id):
     return {"table": t, "id": r["id"], "date": r["date"], "created": r["created"], "who": transfer_words(con, r["src"], r["dst"]) if t == "transfers" else r["who"],
             "what": f"{r['item']}, {qty_s(abs(r['qty']))} {r['unit']} × {money(r['rate'])}" + (_less(dict(r)) if t == "sales" else "") if trade else "",
             "amount": r["total"] if trade else r["amount"], "paid": r["paid"] if trade else "" if t == "transfers" else r["mode"],
+            **({"bank": banks.which(con, {"mode": r["paid"] if trade else r["mode"], "bank": dict(banks.names(con)).get(r["bank"]) if r["bank"] else None})} if t != "transfers" else {}),
             **({"back": bool(r["is_return"]), "bill": r["bill"], "inv": r["inv"] if t == "sales" else None} if trade else {}),
             "direction": r["direction"] if t == "payments" else None,
             "note": " · ".join(x for x in (r["note"], _own(con, t, r)) if x), "by": r["by_user"],
@@ -1828,6 +1957,7 @@ def _audit_words(action, d):
             "set_role": lambda: f"Set {g('username')} to {g('role') or 'no access'}",
             "add_column": lambda: f"Added the column {g('column')} to {g('table')}",
             "import": lambda: f"Imported {g('rows')} rows into {g('table')} from {g('file')}",
+            "add_bank": lambda: f"Added the bank account {g('name')}", "edit_bank": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_bank": lambda: f"Deleted the bank account {g('name')}",
             "add_place": lambda: f"Added the godown {g('name')}", "edit_place": lambda: f"Renamed {g('name')} to {g('new_name')}", "delete_place": lambda: f"Deleted the godown {g('name')}",
             "move_stock": lambda: f"Moved {qty_s(g('qty') or 0)} {g('item')} from {g('src')} to {g('dst')}",
             "count_stock": lambda: f"Counted the stock in {g('place')}, {g('changed') or 0} corrected",
@@ -1859,7 +1989,8 @@ def view(name, user, ask=None):
             bal, (cash, bank) = list(balances(con).values()), money_now(con)
             sold = con.execute("SELECT SUM(total) FROM sales WHERE date = ?", (t,)).fetchone()[0] or 0
             out["stats"] = {"get": sum(b for b in bal if b > 0), "give": -sum(b for b in bal if b < 0), "sales": sold,
-                            "cash_in": cash_in, "cash_out": cash_out, "cash": cash, "bank": bank}
+                            "cash_in": cash_in, "cash_out": cash_out, "cash": cash, "bank": bank,
+                            **({"banks": banks.balances(con)} if len(banks.names(con)) > 1 else {})}
         if name == "home" and "items.view" in perms:
             out["low"] = [dict(r) for r in con.execute("SELECT name, stock, unit FROM items WHERE low_alert > 0 AND "
                                                        "stock <= low_alert ORDER BY name")]
@@ -1929,6 +2060,8 @@ def state(user):
             out["accounts"] = [dict(r) for r in con.execute("SELECT name, grp FROM own_accounts ORDER BY name")]
         known = [n for _, n in places.names(con)]
         out["states"], out["places"] = STATES, known if len(known) > 1 and perms & {"items.view", "sale.add", "purchase.add"} else []
+        known = [n for _, n in banks.names(con)]
+        out["banks"] = known if perms & {"sale.add", "purchase.add", "payment.add", "expense.add", "transfer.add", "transfer.view", "reports.view"} else []
         out["closed"], out["shop"] = setting(con, "closed_to"), shop(con) if "admin" in perms else {}
         out["columns"] = [dict(r) for r in con.execute("SELECT tbl, col, type FROM custom_columns")]
         if "admin" in perms:
@@ -3037,6 +3170,55 @@ _DISC_VERB = re.compile(r"(?i)[\s,]+(?:(?:kar(?:ke)?|diya|di|dekar|de ke|aapi(?:
 
 
 def understand(said, user, call=None, model=None):
+    """A sentence → (action or None, question or None). A bank account it names is read as plain "bank" first, then put back."""
+    if perms_of(user):
+        with db() as con:
+            known = [n for _, n in banks.names(con)]
+            others = [r[0] for r in con.execute("SELECT name FROM parties UNION SELECT name FROM items UNION SELECT name FROM own_accounts")] if known != ["Bank"] else []
+        found = banks.said_banks(said, known, others) if known != ["Bank"] else []
+        found = banks.not_lender(said, found)
+        if banks.asked(said, found):
+            a, question = _with_place("bank book", user)
+            return (dict(a, account=found[0][0]) if a else None), question
+        day, rest = _day_apart(said) if found else (None, said)
+        if len(found) == 2 and found[0][0] != found[1][0]:
+            if day:
+                found = banks.said_banks(rest, known, others)
+            a, question = banks.between(rest if day else said, found) if day is not False and len(found) == 2 else (None, None)
+            if a or question:
+                return (dict(a, **({"date": day} if day else {})) if a else None), question
+        if len(found) == 1:
+            name, role = found[0][:2]
+            for text in banks.ways(said, found[0], gujarati.is_it(said)) if role != "whom" else ():
+                a, _ = _with_place(text, user)
+                if a and a.get("note") == text[:120]:
+                    a["note"] = said[:120]  # the note keeps what was typed
+                if banks.attach(a, name, role):
+                    return a, None
+            less = banks.not_lender(rest, banks.said_banks(rest, known, others)) if day else []
+            for text in banks.ways(rest, less[0], gujarati.is_it(said)) if len(less) == 1 and role != "whom" else ():
+                a, _ = _with_place(text, user)
+                if a and a.get("note") == text[:120]:
+                    a["note"] = said[:120]  # the note keeps what was typed
+                if banks.attach(a, name, role):
+                    return dict(a, date=day), None
+            a, question = _with_place(said, user, call, model)
+            if a and re.search(r"(?i)(?<!\w)(?:" + "|".join(map(re.escape, banks._words(name))) + r")(?!\w)", " ".join(str(a.get(f) or "") for f in ("party", "category", "item"))):
+                return None, f"{name} is your own bank account. Type it like: \"received 5000 from Ramesh in {name}\", \"paid rent 8000 from {name}\" or \"deposited 5000 in {name}\"."
+            return a, question
+    return _with_place(said, user, call, model)
+
+
+def _day_apart(said):
+    """(the day a sentence names or None, the sentence without it), False for a day that does not exist."""
+    day, rest = (None, said) if gujarati.is_it(said) else _said_date(said.lower())
+    if not day and day is not False:
+        day = _when({}, said.lower()).get("date")
+        rest = re.sub(r"(?i)\b(?:kal|yesterday)\b", " ", said) if day else said
+    return day, rest
+
+
+def _with_place(said, user, call=None, model=None):
     """A sentence → (action or None, question or None). A godown it names is taken out first: the rest is an ordinary entry."""
     perms = perms_of(user)
     if perms:
@@ -3048,10 +3230,7 @@ def understand(said, user, call=None, model=None):
             items, parties = ([r["name"] for r in con.execute(f"SELECT name FROM {t}")] for t in ("items", "parties"))
             found = places.said_places(said, known, parties)
             if found:
-                day, rest = (None, said) if gujarati.is_it(said) else _said_date(said.lower())
-                if not day and day is not False:
-                    day = _when({}, said.lower()).get("date")
-                    rest = re.sub(r"(?i)\b(?:kal|yesterday)\b", " ", said)
+                day, rest = _day_apart(said)
         if found:
             a, question = places.move(rest, known, items, parties) if day is not False else (None, None)
             if alone:

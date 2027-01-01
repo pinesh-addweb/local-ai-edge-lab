@@ -7,7 +7,9 @@ Nothing here is stored. The postings are worked out from the entries, so they ca
 Stock is kept at its moving average cost: a purchase changes the average, a sale takes goods out at the average of that day.
 Cancelled entries and their reverse entries are left out of both sides.
 """
-import datetime, math, os, threading
+import datetime, math, os, re, threading
+
+import banks
 
 LIVE = "COALESCE(t.cancelled, 0) = 0 AND t.cancels IS NULL"
 GROUPS = {  # group of an own account → (heading in the balance sheet or profit and loss, does it grow with debits)
@@ -108,7 +110,7 @@ def in_stock(con):
 
 def _work_out(con, to="9999"):
     """→ [(date, table, entry id, account key, amount)], amount + = debit, − = credit; every entry adds up to 0.
-    Account keys: "cash", "bank", "owner", "stock", "sales", "cost", "stock_gap", "gst_out", "gst_in", ("party", id),
+    Account keys: "cash", "bank" (the first account), ("bank", id), "owner", "stock", "sales", "cost", "stock_gap", "gst_out", "gst_in", ("party", id),
     ("expense", name), ("own", id)."""
     out = []
     add = lambda d, t, i, *lines: out.extend((d, t, i, acc, r2(x)) for acc, x in lines if abs(x) >= 0.005)  # noqa: E731
@@ -121,24 +123,25 @@ def _work_out(con, to="9999"):
             add(m["date"], "adjustments", m["id"], ("stock", m["worth"]), ("stock_gap", -m["worth"]))
     for pid, opening in con.execute("SELECT id, opening FROM parties WHERE opening != 0"):
         add("0000-00-00", "opening", pid, (("party", pid), opening), ("owner", -opening))
-    for i, d, party, amount, gst, total, paid in con.execute(
-            f"SELECT id, date, party_id, amount, gst, total, paid FROM sales t WHERE {LIVE} AND date <= ?", (to,)):
+    at = lambda how, bank: ("bank", bank) if how == "bank" and bank else how  # noqa: E731
+    for i, d, party, amount, gst, total, paid, bank in con.execute(
+            f"SELECT id, date, party_id, amount, gst, total, paid, bank FROM sales t WHERE {LIVE} AND date <= ?", (to,)):
         m = cost[("sales", i)]
-        add(d, "sales", i, (("party", party) if paid == "credit" else paid, total), ("sales", -amount), ("gst_out", -gst),
+        add(d, "sales", i, (("party", party) if paid == "credit" else at(paid, bank), total), ("sales", -amount), ("gst_out", -gst),
             ("cost", -m["worth"]), ("stock", m["worth"]))
-    for i, d, party, amount, gst, total, paid in con.execute(
-            f"SELECT id, date, party_id, amount, gst, total, paid FROM purchases t WHERE {LIVE} AND date <= ?", (to,)):
+    for i, d, party, amount, gst, total, paid, bank in con.execute(
+            f"SELECT id, date, party_id, amount, gst, total, paid, bank FROM purchases t WHERE {LIVE} AND date <= ?", (to,)):
         m = cost[("purchases", i)]
-        add(d, "purchases", i, (("party", party) if paid == "credit" else paid, -total), ("gst_in", gst), ("stock", m["worth"]),
+        add(d, "purchases", i, (("party", party) if paid == "credit" else at(paid, bank), -total), ("gst_in", gst), ("stock", m["worth"]),
             ("cost", amount - m["worth"]))
-    for i, d, party, direction, amount, mode in con.execute(
-            f"SELECT id, date, party_id, direction, amount, mode FROM payments t WHERE {LIVE} AND date <= ?", (to,)):
+    for i, d, party, direction, amount, mode, bank in con.execute(
+            f"SELECT id, date, party_id, direction, amount, mode, bank FROM payments t WHERE {LIVE} AND date <= ?", (to,)):
         sign = 1 if direction == "received" else -1
-        add(d, "payments", i, (mode, sign * amount), (("party", party), -sign * amount))
-    for i, d, cat, amount, mode in con.execute(f"SELECT id, date, category, amount, mode FROM expenses t WHERE {LIVE} AND date <= ?", (to,)):
-        add(d, "expenses", i, (("expense", cat.strip().lower()), amount), (mode, -amount))
+        add(d, "payments", i, (at(mode, bank), sign * amount), (("party", party), -sign * amount))
+    for i, d, cat, amount, mode, bank in con.execute(f"SELECT id, date, category, amount, mode, bank FROM expenses t WHERE {LIVE} AND date <= ?", (to,)):
+        add(d, "expenses", i, (("expense", cat.strip().lower()), amount), (at(mode, bank), -amount))
     own = {r[1].lower(): r[0] for r in con.execute("SELECT id, name FROM own_accounts")}
-    key = lambda n: n if n in BUILT_IN else ("own", own[n.lower()])  # noqa: E731
+    key = lambda n: n if n in BUILT_IN else ("bank", int(n[5:])) if re.fullmatch(r"bank:\d+", n) else ("own", own[n.lower()])  # noqa: E731
     for i, d, src, dst, amount in con.execute(f"SELECT id, date, src, dst, amount FROM transfers t WHERE {LIVE} AND date <= ?", (to,)):
         add(d, "transfers", i, (key(dst), amount), (key(src), -amount))
     return out, have
@@ -157,6 +160,7 @@ def names(con):
     """Account key → the name people read."""
     out = {"cash": "Cash", "bank": "Bank", "owner": "Owner's money", "stock": "Stock", "sales": "Sales", "cost": "Cost of goods sold",
            "stock_gap": "Stock corrections", "gst_out": "GST collected", "gst_in": "GST paid"}
+    out.update({("bank", i) if i else "bank": n for i, n in banks.names(con)})
     out.update({("party", r[0]): r[1] for r in con.execute("SELECT id, name FROM parties")})
     out.update({("own", r[0]): r[1] for r in con.execute("SELECT id, name FROM own_accounts")})
     return out
@@ -189,7 +193,7 @@ def balance_sheet(con, to):
     get, give = r2(sum(v for v in people.values() if v > 0)), r2(-sum(v for v in people.values() if v < 0))
     gst = r2(-(t.get("gst_out", 0) + t.get("gst_in", 0)))
     net = profit(con, "", to, posted)["net"]
-    own = [["Cash", t.get("cash", 0)], ["Bank", t.get("bank", 0)], ["Stock", t.get("stock", 0)], ["Customers owe you", get]]
+    own = [["Cash", t.get("cash", 0)], *([n, t.get(("bank", i) if i else "bank", 0)] for i, n in banks.names(con)), ["Stock", t.get("stock", 0)], ["Customers owe you", get]]
     owe = [["You owe suppliers", give]]
     for k, v in t.items():
         if isinstance(k, tuple) and k[0] == "own" and group.get(k[1]) in ("asset", "loan") and abs(v) >= 0.005:

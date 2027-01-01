@@ -101,6 +101,11 @@ def _action(table, row, fields):
         elif f in ("paid", "mode", "direction"):
             known = DIRECTION if f == "direction" else PAID
             a[f] = known.get(str(x).strip().lower())
+            if a[f] is None and f != "direction":  # the name of one of the bank accounts
+                a[f], a["bank"] = "bank", _words(x)
+                with books.db() as con:
+                    if not books.banks.get(con, x):
+                        a[f] = None
             if a[f] is None or f == "mode" and a[f] == "credit":
                 raise ValueError(f"\"{x}\": please write " + {"direction": "received or paid", "paid": "cash, bank or credit"}.get(f, "cash or bank") + ".")
         elif f in ("gst", "qty", "rate", "amount", "stock", "buy_price", "sell_price", "low_alert", "opening"):
@@ -224,7 +229,8 @@ def _rows(con, table, user, frm, to):
             [r["name"], r["phone"], r["gstin"], r["address"], books.STATES.get(r["state"], ""), r["opening"] or None][:6 if bal else 5] + ([owed.get(r["id"], 0)] if bal else []) + extra(r)
             for r in con.execute("SELECT * FROM parties ORDER BY name").fetchall()]
     day = lambda s: datetime.date.fromisoformat(s)  # noqa: E731
-    paid = {"cash": "Cash", "bank": "Bank", "credit": "Credit"}
+    known = dict(books.banks.names(con))
+    how = lambda r: {"cash": "Cash", "credit": "Credit"}.get(r["mode" if "mode" in r.keys() else "paid"]) or known.get(r["bank"] or 0, "Bank")  # noqa: E731
     status = lambda r: "cancelled" if r["cancelled"] else f"cancels #{r['cancels']}" if r["cancels"] else "goods back" if "is_return" in r.keys() and r["is_return"] else ""  # noqa: E731
     end = lambda r: [f"#{r['id']}", status(r), r["by_user"]]  # noqa: E731
     tail = ["No.", "Status", "Entered by"]
@@ -232,18 +238,18 @@ def _rows(con, table, user, frm, to):
     if table in ("sales", "purchases"):
         inv = ["Invoice"] if table == "sales" else []
         return [titles + ["Amount", "GST amount", "Total"] + inv + own_titles + tail] + [
-            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], paid.get(r["paid"]), r["note"]] + ([r["disc"] or None] if inv else []) + [
+            [day(r["date"]), r["party"], r["item"], r["qty"], r["unit"], r["rate"], r["gst_rate"], how(r), r["note"]] + ([r["disc"] or None] if inv else []) + [
              r["amount"], r["gst"], r["total"]] + ([books.invoice_no(r)] if inv else []) + extra(r) + end(r)
             for r in con.execute(f"SELECT t.*, p.name party, i.name item, i.unit FROM {table} t JOIN parties p ON p.id = t.party_id "
                                  "JOIN items i ON i.id = t.item_id WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.id", span)]
     if table == "transfers":
-        place = lambda n: books.ledger.BUILT_IN.get(n, n) if n != "owner" else "Owner"  # noqa: E731
+        place = lambda n: books.banks.shown(con, n) or books.ledger.BUILT_IN.get(n, n) if n != "owner" else "Owner"  # noqa: E731
         return [titles + own_titles + tail] + [[day(r["date"]), place(r["src"]), place(r["dst"]), r["amount"], r["note"]] + extra(r) + end(r)
                                                for r in con.execute("SELECT * FROM transfers WHERE date BETWEEN ? AND ? ORDER BY date, id", span)]
     who = "p.name party FROM payments t JOIN parties p ON p.id = t.party_id" if table == "payments" else "t.category party FROM expenses t"
     return [titles + own_titles + tail] + [
         [day(r["date"]), r["party"]] + ([r["direction"].capitalize()] if table == "payments" else [])
-        + [r["amount"], paid.get(r["mode"]), r["note"]] + extra(r) + end(r)
+        + [r["amount"], how(r), r["note"]] + extra(r) + end(r)
         for r in con.execute(f"SELECT t.*, {who} WHERE t.date BETWEEN ? AND ? ORDER BY t.date, t.id", span)]
 
 

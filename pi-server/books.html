@@ -280,7 +280,7 @@ function rich(t) {
 
 // ── one way to save anything: check → confirm → saved. "Back" returns to the form with everything still filled in ──
 function confirmCard(j, back, said) {
-  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details|add_place|edit_place|move_stock|count_stock)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
+  const lines = j.card.filter(Boolean), head = /^(sale|purchase|payment|expense|add_item|add_party|edit|edit_item|edit_party|set_perms|bill|transfer|shop_details|add_place|edit_place|add_bank|edit_bank|move_stock|count_stock)$/.test(j.action.action) ? 'Check and save' : 'Check and confirm';
   const my = show(head, (said ? '<p class="said">“' + esc(said) + '”</p>' : '') + '<div class="sum">' + lines.map(l =>
     '<p' + (l.startsWith('⚠') ? ' class="warn"' : '') + '>' + esc(plain(l)) + '</p>').join('') + '</div>', [
     [back ? 'Back' : 'Cancel', back || (() => panel.close())],
@@ -343,6 +343,11 @@ const own = (table, v = {}) => (S.columns || []).filter(c => c.tbl === table).ma
 const more = (table, v = {}) => own(table, v) + `<details ${v.note ? 'open' : ''}><summary>Date and note</summary><div>` + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>';
 const items = () => S.items || [], parties = () => S.parties || [];
 const HOW = {cash: 'Cash', bank: 'Bank / UPI'};
+// with several bank accounts each one is a choice of its own: "bank|SBI"
+const accounts = () => S.banks && S.banks.length > 1 ? S.banks : [];
+const how = more => accounts().length ? {cash: 'Cash', ...Object.fromEntries(accounts().map(b => ['bank|' + b, b])), ...more} : {...HOW, ...more};
+const payBy = (label, name, more, v, bank) => { const k = v === 'bank' && accounts().length ? 'bank|' + (bank || accounts()[0]) : v; return accounts().length ? select(label, name, Object.entries(how(more)), k) : pick(label, name, how(more), k); };
+const split = a => { for (const k of ['paid', 'mode']) if (/^bank\|/.test(a[k] || '')) { a.bank = a[k].slice(5); a[k] = 'bank'; } for (const k of ['src', 'dst']) if (/^bank\|/.test(a[k] || '')) a[k] = a[k].slice(5); return a; };
 function form(title, html, build, live) {
   let side;  // [label, action] for a delete / cancel button
   const o = typeof title === 'string' ? {title} : title;  // {title, edit, side}: a form that changes something that exists
@@ -354,7 +359,7 @@ function form(title, html, build, live) {
     const b = $('pfoot').lastChild, my = seq; if (b.disabled) return; b.disabled = true;
     const err = $('pbody').querySelector('.err'); if (err) err.remove();
     let a, extra = {};
-    try { a = Object.fromEntries(Object.entries(build(Object.fromEntries(new FormData(f)), f)).filter(([, v]) => v !== '')); } catch (x) { fail(x.message); b.disabled = false; return; }
+    try { a = split(Object.fromEntries(Object.entries(build(Object.fromEntries(new FormData(f)), f)).filter(([, v]) => v !== ''))); } catch (x) { fail(x.message); b.disabled = false; return; }
     for (const k of Object.keys(a)) if (k.startsWith('x:')) { extra[k.slice(2)] = a[k]; delete a[k]; }
     if (Object.keys(extra).length) a.extra = extra;
     const send = o.edit ? {...o.edit, changes: a} : a;
@@ -380,7 +385,7 @@ function trade(kind, e) {
   const f = form({title: sale ? 'New sale' : 'New purchase', ...editing(e)},
     field(sale ? 'Customer' : 'Supplier', 'party', {req: 1, list: parties(), val: v.party}) + '<div class="lines">' + lineHtml(v) + '</div>' +
     (e ? '' : '<div><button type="button" class="link" id="addline">Add another item</button></div>') + placeField(sale !== !!back ? 'Goods from' : 'Goods into', 'place', v.place) +
-    pick('Payment', 'paid', {...HOW, credit: 'Credit'}, v.paid) + `<details ${v.note || v.disc ? 'open' : ''}><summary>${sale && !back ? 'GST, discount, date and note' : 'GST, date and note'}</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
+    payBy('Payment', 'paid', {credit: 'Credit'}, v.paid, v.bank) + `<details ${v.note || v.disc ? 'open' : ''}><summary>${sale && !back ? 'GST, discount, date and note' : 'GST, date and note'}</summary><div>` + field('GST %', 'gst', {num: 1, ph: 'from the item', val: v.gst}) +
     own(kind + 's', v) + (sale && !back ? field('Discount %', 'disc', {num: 1, val: v.disc}) : '') + field('Date', 'date', {type: 'date', val: v.date || iso(new Date())}) + field('Note', 'note', {val: v.note}) + '</div></details>' +
     '<div class="total"><span>Total</span><b class="num"></b></div>',
     (o, f) => {
@@ -417,25 +422,27 @@ const stateField = v => select('State', 'state', [['', 'Not said'], ...Object.en
 const FORMS = {
   sale: () => trade('sale'), purchase: () => trade('purchase'),
   payment: (o = {}, e) => form({title: 'Payment', ...editing(e)}, pick('Direction', 'direction', {received: 'I received', paid: 'I paid'}, o.direction) +
-    field('Person or shop', 'party', {req: 1, list: parties(), val: o.party}) + field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + pick('Payment by', 'mode', HOW, o.mode) + more('payments', o),
+    field('Person or shop', 'party', {req: 1, list: parties(), val: o.party}) + field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + payBy('Payment by', 'mode', {}, o.mode, o.bank) + more('payments', o),
     f => ({action: 'payment', ...f})),
   expense: (o = {}, e) => form({title: 'Expense', ...editing(e)}, field('What for', 'category', {req: 1, val: o.category, list: ['Rent', 'Electricity', 'Salary', 'Transport', 'Tea', 'Repair', 'Phone', 'Internet']}) +
-    field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + pick('Payment by', 'mode', HOW, o.mode) + more('expenses', o), f => ({action: 'expense', ...f})),
+    field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + payBy('Payment by', 'mode', {}, o.mode, o.bank) + more('expenses', o), f => ({action: 'expense', ...f})),
   // money that is no sale, purchase, payment or expense. Each choice is a plain "from → to".
   transfer: (o, e) => {
     if (e) return form({title: 'Transfer', ...editing(e)}, select('From', 'src', places(), o.src) + select('To', 'dst', places(), o.dst) + field('Amount (₹)', 'amount', {num: 1, req: 1, val: o.amount}) + more('transfers', o), f => ({action: 'transfer', ...f}));
     const KIND = {'cash>bank': ['Put cash in the bank'], 'bank>cash': ['Take cash from the bank'], 'owner>': ['Owner puts money in'], '>owner': ['Owner takes money out'],
       'loan>': ['Take a loan', 'From whom', 'loan'], '>loan': ['Pay back a loan', 'To whom', 'loan'], '>asset': ['Buy something to keep (computer, shop fitting)', 'What', 'asset'],
-      'asset>': ['Sell something you kept', 'What', 'asset'], 'income>': ['Other income (commission, interest)', 'What', 'income']};
+      'asset>': ['Sell something you kept', 'What', 'asset'], 'income>': ['Other income (commission, interest)', 'What', 'income'], ...(accounts().length ? {'from>to': ['Move money between two bank accounts']} : {})};
     const kind = f => KIND[f.kind.value], names = g => (S.accounts || []).filter(a => a.grp === g).map(a => a.name);
     const f = form('Transfer', select('What happened', 'kind', Object.entries(KIND).map(([k, v]) => [k, v[0]])) + field('Name', 'name', {list: []}) + field('Amount (₹)', 'amount', {num: 1, req: 1}) +
-      pick('Cash or bank', 'place', HOW) + more('transfers'), (o, f) => {
-        const [a, b] = o.kind.split('>'), k = kind(f), side = x => ['cash', 'bank', 'owner'].includes(x) ? x : x ? o.name : o.place, {kind: _, name, place, ...rest} = o;
+      `<div data-one>${payBy('Cash or bank', 'place', {})}</div>` + (accounts().length ? `<div data-in>${select('Bank account', 'acc', accounts().map(b => [b, b]))}</div><div class="two" data-two>${select('From', 'from', accounts().map(b => [b, b]))}${select('To', 'to', accounts().map(b => [b, b]), accounts()[1])}</div>` : '') + more('transfers'), (o, f) => {
+        const [a, b] = o.kind.split('>'), k = kind(f), side = x => x === 'bank' && o.acc ? o.acc : x === 'from' || x === 'to' ? o[x] : ['cash', 'bank', 'owner'].includes(x) ? x : x ? o.name : o.place, {kind: _, name, place, acc, from, to, ...rest} = o;
         return {action: 'transfer', ...rest, src: side(a), dst: side(b), ...(k[2] ? {group: k[2]} : {})};
       }, f => { const k = kind(f), n = f.elements.name; n.closest('label').hidden = !k[1]; n.required = !!k[1]; if (k[1]) { n.previousElementSibling.textContent = k[1]; n.list.innerHTML = names(k[2]).map(x => `<option value="${esc(x)}">`).join(''); }
-        f.querySelector('fieldset').hidden = /^(cash|bank)>/.test(f.kind.value); });
+        const v = f.kind.value, hide = (q, no) => { const x = f.querySelector(q); if (x) x.hidden = no; }; hide('[data-one]', /^(cash|bank|from)>/.test(v)); hide('[data-in]', !/^(cash|bank)>/.test(v)); hide('[data-two]', v !== 'from>to'); });
     f.amount.focus();
   },
+  bank: () => form('New bank account', field('Name', 'name', {req: 1, ph: 'SBI'}) + field('Money in it now (₹)', 'opening', {num: 1}) + '<p class="said">Money from before stays in the first account. Rename that one to the name of your bank.</p>', f => ({action: 'add_bank', ...f})),
+  editbank: n => form({title: 'Change ' + n, side: n === S.banks[0] ? null : ['Delete', {action: 'delete_bank', name: n}]}, field('Name', 'new_name', {req: 1, val: n}), f => ({action: 'edit_bank', name: n, ...f})),
   godowns: () => godownsPanel(),
   godown: () => form('New godown', field('Name', 'name', {req: 1, ph: 'Godown'}), f => ({action: 'add_place', ...f})),
   renamegodown: n => form({title: 'Change ' + n, side: n === godowns()[0] ? null : ['Delete', {action: 'delete_place', name: n}]}, field('Name', 'new_name', {req: 1, val: n}), f => ({action: 'edit_place', name: n, ...f})),
@@ -465,7 +472,7 @@ const FORMS = {
   column: () => form('New column', select('Add to', 'table', [['items', 'Stock items'], ['sales', 'Sales'], ['purchases', 'Purchases'], ['parties', 'People'], ['payments', 'Payments'], ['expenses', 'Expenses'], ['transfers', 'Transfers']]) +
     field('Column name', 'column', {req: 1, ph: 'batch no'}) + pick('It holds', 'type', {text: 'Text', number: 'Number', date: 'Date'}), f => ({action: 'add_column', ...f})),
 };
-const places = () => [['cash', 'Cash'], ['bank', 'Bank'], ['owner', 'Owner'], ...(S.accounts || []).map(a => [a.name, a.name])];
+const places = () => [['cash', 'Cash'], ...(accounts().length ? accounts().map(b => [b, b]) : [[(S.banks || ['bank'])[0], 'Bank']]), ['owner', 'Owner'], ...(S.accounts || []).map(a => [a.name, a.name])];
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 
 // ── views ──
@@ -483,7 +490,7 @@ const entryTable = (list, act) => {
     const income = e.table === 'sales' && !e.back || e.table === 'purchases' && e.back || e.direction === 'received', details = [e.what, e.note].filter(Boolean).join(' · ');
     const state = e.status === 'reverse' ? 'takes back #' + e.cancels : e.status ? 'cancelled' : '';
     return `<tr class="${e.status ? 'gone' : ''}" title="Entered by ${esc(e.by)}"><td class="d num">${dayS(e.date)}</td><td class="d num s dim">${kindOf(e)} #${e.id}${state ? ', ' + state : ''}</td>
-      <td class="m"><b>${esc(cap(e.who))}</b><small>${[dayS(e.date), kindOf(e) + ' #' + e.id, esc(details), state].filter(Boolean).join(' · ')}</small></td><td class="d">${esc(details)}</td><td class="d num dim">${PAID[e.paid] || ''}</td>
+      <td class="m"><b>${esc(cap(e.who))}</b><small>${[dayS(e.date), kindOf(e) + ' #' + e.id, esc(details), state].filter(Boolean).join(' · ')}</small></td><td class="d">${esc(details)}</td><td class="d num dim">${esc(e.bank || PAID[e.paid] || '')}</td>
       <td class="n num ${e.status ? '' : income ? 'in' : ''}">${rs(Math.abs(e.amount))}</td>${edit ? `<td class="a">${bill(e) ? `<a class="link" href="/books/invoice/${e.id}" target="_blank" aria-label="Invoice of sale ${e.id}">${e.back ? 'Credit note' : 'Invoice'}</a>` : ''}${e.can_cancel ? `<button class="link" data-edit="${e.table}:${e.id}" aria-label="Change ${NAMES[e.table].toLowerCase()} ${e.id}">Change</button>` : ''}</td>` : ''}</tr>`; }).join('') + '</tbody></table>';
 };
 const editEntry = list => on('[data-edit]', b => { const e = list.find(x => x.table + ':' + x.id === b.dataset.edit); e.table === 'payments' ? FORMS.payment(e.raw, e) : e.table === 'expenses' ? FORMS.expense(e.raw, e) : e.table === 'transfers' ? FORMS.transfer(e.raw, e) : trade(e.table.slice(0, -1), e); });
@@ -526,12 +533,12 @@ const DRAW = {
     const d = await post('view', {view: 'home'}), s = d.stats, adds = Object.entries(ADD).filter(([, [, p]]) => can(p));
     return [head('Home') + (adds.length ? '<div class="add">' + adds.map(([k, [n]]) => `<button class="btn" data-add="${k}">${icon(k)}${n}</button>`).join('') + '</div>' : '') +
       (s ? `<div class="stats"><div><span>You will get</span><b class="num in">${rs(s.get)}</b></div><div><span>You will give</span><b class="num ${s.give ? 'out' : ''}">${rs(s.give)}</b></div>
-        <div><span>Sales today</span><b class="num">${rs(s.sales)}</b></div><div><span>Cash in hand</span><b class="num ${s.cash < 0 ? 'out' : ''}">${rs(s.cash)}</b></div><div><span>In the bank</span><b class="num ${s.bank < 0 ? 'out' : ''}">${rs(s.bank)}</b></div></div>` : '') +
+        <div><span>Sales today</span><b class="num">${rs(s.sales)}</b></div><div><span>Cash in hand</span><b class="num ${s.cash < 0 ? 'out' : ''}">${rs(s.cash)}</b></div><div><span>In the bank</span><b class="num ${s.bank < 0 ? 'out' : ''}">${rs(s.bank)}</b></div></div>` + ((s.banks || []).length ? `<p class="said" style="margin-top:10px">${s.banks.map(([n, x]) => `<button class="link" data-book="${esc(n)}">${esc(n)}</button> ${rs(x)}`).join(' · ')}</p>` : '') : '') +
       (s && (s.cash < 0 || s.bank < 0) && can('transfer.add') ? '<p class="said">Below zero: the money you started with is missing. <button class="link" data-open="1">Enter opening money</button></p>' : '') +
       ((d.low || []).length ? `<h2>Running low${d.low.length > 4 ? '<button class="link" data-low="1">See all ' + d.low.length + '</button>' : ''}</h2><ul class="kv">${d.low.slice(0, 4).map(i => `<li><span>${esc(i.name)}</span><span class="num tag">${esc(i.stock.toLocaleString('en-IN', {maximumFractionDigits: 2}) + ' ' + i.unit)} left</span></li>`).join('')}</ul>` : '') +
       (VIEWS.entries[1]() ? `<h2>Latest entries${d.entries.length ? '<button class="link" data-go="entries">See all</button>' : ''}</h2>` +
-        (d.entries.length ? entryTable(d.entries) : empty('No entries yet', 'Add your first one with a button above, or type it in the bar at the top.')) : ''), () => { on('[data-low]', () => jump('stock', {kind: 'low'})); on('[data-open]', () => form('Opening money', '<p class="said">How much you had on the day you started these books.</p>' +
-        pick('Where', 'dst', HOW, s.cash < 0 ? 'cash' : 'bank') + field('Amount (₹)', 'amount', {num: 1, req: 1}) + field('Date', 'date', {type: 'date', val: iso(new Date())}), f => ({action: 'transfer', src: 'owner', note: 'Opening balance', ...f}))); }];
+        (d.entries.length ? entryTable(d.entries) : empty('No entries yet', 'Add your first one with a button above, or type it in the bar at the top.')) : ''), () => { on('[data-low]', () => jump('stock', {kind: 'low'})); on('[data-book]', b => { Q.reports = {kind: 'ledger', per: 'month', acc: b.dataset.book}; location.hash = 'reports'; }); on('[data-open]', () => form('Opening money', '<p class="said">How much you had on the day you started these books.</p>' +
+        payBy('Where', 'dst', {}, s.cash < 0 ? 'cash' : 'bank') + field('Amount (₹)', 'amount', {num: 1, req: 1}) + field('Date', 'date', {type: 'date', val: iso(new Date())}), f => ({action: 'transfer', src: 'owner', note: 'Opening balance', ...f}))); }];
   },
   async entries() {
     const q = Q.entries; if (q.cancelled === undefined) q.cancelled = false;
@@ -570,7 +577,7 @@ const DRAW = {
   async reports() {
     const R = {Accounts: {profit: 'Profit and loss', balance_sheet: 'Balance sheet', trial_balance: 'Trial balance', ledger: 'Ledger'}, Money: {money: 'Cash and bank now', overdue: 'Overdue', expenses: 'Expenses'},
       Business: {daybook: 'Day book', sales: 'Sales by item', purchases: 'Purchases by item', gst: 'GST'}};
-    const was = Q.reports || (Q.reports = {}), names = [...new Set(['Cash', 'Bank', ...parties(), ...items().map(i => i.name), ...(S.accounts || []).map(a => a.name)])];
+    const was = Q.reports || (Q.reports = {}), names = [...new Set(['Cash', ...(S.banks || ['Bank']), ...parties(), ...items().map(i => i.name), ...(S.accounts || []).map(a => a.name)])];
     return [head('Reports', (can('data.export') ? '<button class="btn" id="xl">Excel</button>' : '') + '<button class="btn" id="pr">Print</button>') +
       '<div class="filters"><select id="rep1" aria-label="Report">' + Object.entries(R).map(([g, o]) => `<optgroup label="${g}">` + Object.entries(o).map(([k, n]) => `<option value="${k}" ${was.kind === k ? 'selected' : ''}>${n}</option>`).join('') + '</optgroup>').join('') + '</select>' +
       `<select id="per" aria-label="Period">` + [['today', 'Today'], ['yesterday', 'Yesterday'], ['month', 'This month'], ['last', 'Last month'], ['year', 'This financial year'], ['lastyear', 'Last financial year'], ['own', 'Choose dates']].map(([k, n]) => `<option value="${k}" ${(was.per || 'month') === k ? 'selected' : ''}>${n}</option>`).join('') + '</select>' +
@@ -603,8 +610,9 @@ const DRAW = {
       '<h2>Roles<button class="link" data-add="role">New role</button></h2><ul class="rows">' + Object.entries(S.roles || {}).map(([r, p]) => `<li><div class="t"><b>${esc(cap(r))}</b><span>${Object.keys(pn).every(k => p.includes(k)) ? 'Everything except the team' : Object.keys(pn).every(k => k.startsWith('data.') || p.includes(k)) ? 'Everything except the team and import / export' : esc(cap(p.map(x => pn[x] || x).join(', ') || 'nothing yet'))}</span></div><button class="link" data-perms="${esc(r)}" aria-label="Change role ${esc(r)}">Change</button></li>`).join('') + '</ul>' +
       '<h2>Shop and books</h2><ul class="rows">' + `<li><div class="t"><b>${esc((S.shop || {}).name || 'Shop details')}</b><span>${esc([(S.shop || {}).address, (S.shop || {}).gstin && 'GSTIN ' + S.shop.gstin].filter(Boolean).join(' · ') || 'Name, address and GSTIN for your invoices')}</span></div><button class="link" data-add="shop">Change</button></li>` +
       `<li><div class="t"><b>${S.closed ? 'Closed up to ' + esc(day(S.closed)) : 'All periods are open'}</b><span>A closed period can't be changed by anyone</span></div>${S.closed ? '<button class="link" id="reopen">Open</button>' : ''}<button class="link" data-add="close">Close a period</button></li></ul>` +
+      '<h2>Bank accounts<button class="link" data-add="bank">New bank account</button></h2><ul class="rows">' + (S.banks || []).map((b, i) => `<li><div class="t"><b>${esc(b)}</b></div><button class="link" data-bank="${i}" aria-label="Change ${esc(b)}">Change</button></li>`).join('') + '</ul>' +
       '<h2>Your own columns<button class="link" data-add="column">New column</button></h2>' + ((S.columns || []).length ? '<ul class="rows">' + S.columns.map(c => `<li><div class="t"><b>${esc(cap(c.col.replace(/_/g, ' ')))}</b><span>In ${esc({items: 'stock items', parties: 'people'}[c.tbl] || c.tbl)}, holds ${esc(c.type)}</span></div></li>`).join('') + '</ul>' : '<div class="empty">Add a column when you want to keep something extra, like a batch number.</div>'),
-      () => { on('[data-role]', b => FORMS.setrole(users[b.dataset.role])); on('[data-perms]', b => FORMS.perms(b.dataset.perms)); $('act').onclick = () => activity(); if ($('reopen')) $('reopen').onclick = () => ask({action: 'lock_books', date: ''}); }];
+      () => { on('[data-bank]', b => FORMS.editbank(S.banks[b.dataset.bank])); on('[data-role]', b => FORMS.setrole(users[b.dataset.role])); on('[data-perms]', b => FORMS.perms(b.dataset.perms)); $('act').onclick = () => activity(); if ($('reopen')) $('reopen').onclick = () => ask({action: 'lock_books', date: ''}); }];
   },
 };
 // ── godowns: what lies where, moving goods, counting them ──
