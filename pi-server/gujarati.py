@@ -80,7 +80,7 @@ _UNITS = {"bag": "બોરી ગુણી બેગ થેલી થેલા 
 _SPEND = {"rent": "ભાડું ભાડા ભાડુ દુકાન_ભાડું દુકાનનું_ભાડું | dukan_nu_bhadu bhadu bhada rent", "transport": "ટેમ્પો_ભાડું ગાડી_ભાડું ટેમ્પો ટ્રાન્સપોર્ટ ડ્રાઇવર ડ્રાઈવર | tempo_bhadu tempo transport driver",
           "electricity": "લાઇટ_બિલ લાઈટ_બિલ લાઇટબિલ વીજળી વીજળી_બિલ વીજળીનું_બિલ લાઇટનું_બિલ લાઈટનું_બિલ | light_bill light_nu_bill vijli_bill vijli vijli_nu_bill",
           "salary": "પગાર પગારના | pagar salary", "fuel": "પેટ્રોલ ડીઝલ | petrol diesel", "tea": "ચા ચા_નાસ્તો ચાનાસ્તો નાસ્તો | cha chaa cha_nasto nasto tea",
-          "repair": "રિપેરિંગ રિપેર રીપેરીંગ સમારકામ | repairing repair samarkam", "internet": "ઇન્ટરનેટ ઇન્ટરનેટ_બિલ | internet internet_bill",
+          "repairs": "રિપેરિંગ રિપેર રીપેરીંગ સમારકામ | repairing repair samarkam", "internet": "ઇન્ટરનેટ ઇન્ટરનેટ_બિલ | internet internet_bill",
           "phone": "ફોન ફોન_બિલ ફોનનું_બિલ મોબાઇલ_બિલ મોબાઇલ મોબાઈલ | phone phone_bill mobile mobile_bill", "water": "પાણી પાણીનું_બિલ | pani paani", "cleaning": "સફાઈ | safai",
           "packing": "પેકિંગ | packing"}
 # goods: what the shop may have written in English → how it is said
@@ -88,7 +88,7 @@ _GOODS = {"rice|chawal|chokha": "ચોખા રાઇસ રાઈસ | chokha
           "soap|sabun|sabu": "સાબુ સોપ | sabu", "biscuits|biscuit": "બિસ્કિટ બિસ્કીટ બિસ્કુટ | biscuit biskit", "wheat flour|atta|flour": "ઘઉંનો_લોટ ઘઉંનાં_લોટ લોટ આટો | ghau_no_lot ghauno_lot lot",
           "wheat|gehu|gehun|ghau": "ઘઉં | ghau ghaun", "cooking oil|oil|tel": "તેલ ખાદ્ય_તેલ ખાવાનું_તેલ રસોઈનું_તેલ | tel khavanu_tel", "toor dal|tuver dal|dal": "તુવેર_દાળ તુવેરદાળ તુવેરની_દાળ દાળ | tuver_dal tuverdal",
           "salt|namak|mithu": "મીઠું | mithu", "milk|doodh|dudh": "દૂધ | dudh", "ghee|ghi": "ઘી | ghee", "jaggery|gol|gud": "ગોળ | gol", "potato|potatoes|aloo|bataka": "બટાકા બટેટા | bataka bateta",
-          "onion|onions|pyaz|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|moongfali tel|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks|copy": "નોટબુક | notebook copies",
+          "onion|onions|pyaz|dungli": "ડુંગળી | dungli kanda", "gram flour|besan": "બેસન ચણાનો_લોટ | besan", "groundnut oil|moongfali tel|sing tel": "સીંગતેલ સિંગતેલ | singtel", "notebook|notebooks|copy": "નોટબુક | notebook copies notbuk notbook",
           "pen|pens": "પેન | pen",
           "cement": "સિમેન્ટ | siment", "paint|rang": "પેઇન્ટ પેઈન્ટ | peint", "wire|wires": "વાયર | vayar", "led bulb|led bulbs|bulb": "એલઇડી_બલ્બ એલઈડી_બલ્બ બલ્બ | elaidi_balb balb",
           "moong|mung": "મગ | mag", "chilli powder|mirchi powder|lal mirch": "મરચું_પાવડર મરચું લાલ_મરચું | marchu_pavadar marchu", "turmeric|haldi": "હળદર | haldar haladar",
@@ -893,6 +893,18 @@ def goods_in(text, whole=False):
         if n:
             found.add(k)
     return set() if whole and low.strip() else found
+
+
+def goods_phrase(item, said):
+    """The whole name of common goods when the model copied only a part of it ("પાવડર" from "મરચું પાવડર"), else None."""
+    goods_in("")  # fills the list
+    low, part = said.lower(), item.lower().split()
+    for rx, _ in _GOODS_SAID:
+        m = rx.search(low)
+        words = m[0].split() if m else []
+        if len(words) > len(part) and (set(part) < set(words) or {latin(w) for w in words} > {latin(w) for w in part}):
+            return m[0]
+    return None
 
 
 # ── Gujarati in English letters, the way people type it ───────────────────────────────────────────────────────

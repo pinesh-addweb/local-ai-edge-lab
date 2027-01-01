@@ -122,6 +122,38 @@ class FoundInTheBrowserTest(Shop):
             self.assertEqual(a, {"action": "edit_item", "name": "Rice", "stock": 29}, question)
         self.assertNotEqual((self.say("Gita returned 2 bag rice, damaged")[0] or {}).get("action"), "edit_item")
 
+    def test_what_the_model_got_wrong_on_new_sentences(self):
+        """A first look at 180 unseen sentences on 1 Jan 2027: these readings of the model were wrong, the words settle them."""
+        for text, reply, want in (
+                ("vijay ne hamari dukaaan se 158 kilo moong 34 ke bhav uthaya", {"action": "purchase", "party": "Vijay", "item": "Moong", "qty": 158, "rate": 34}, {"action": "sale", "party": "Vijay"}),
+                ("gaikale me rekha ne 3010 na bhave 27 nang led bulb aaypa", {"action": "purchase", "party": "Rekha", "item": "LED Bulb", "qty": 27, "rate": 3010}, {"action": "sale", "party": "Rekha"}),
+                ("mistri ka 93706 bhara", {"action": "transfer", "src": "cash", "dst": "bank", "amount": 93706}, {"action": "expense", "category": "repairs", "amount": 93706}),
+                ("ghar ke liye 553 galle se liye", {"action": "transfer", "src": "cash", "dst": "bank", "amount": 553}, {"action": "transfer", "src": "cash", "dst": "owner"}),
+                ("meenane 434 no chek lakhi aapyo", {"action": "payment", "party": "me", "direction": "paid", "amount": 434}, {"action": "payment", "party": "Meena", "direction": "paid"}),
+                ("pement nambar 176 kadhi nakho", {"action": "delete", "table": "payments", "id": 176}, {"action": "cancel", "table": "payments", "id": 176}),
+                ("તુષારના માણસ 354 મરચું પાવડર પાછા આપી ગયો", {"action": "purchase", "party": "Tushar", "item": "પાવડર", "qty": 354, "back": True}, {"action": "sale", "item": "મરચું પાવડર"}),
+                ("મીનાના ટ્રક આવી, 58 ના ભાવે 54 કિલો રાઈ ઉતારી ગઈ", {"action": "purchase", "party": "મીનાના", "item": "રાઈ", "qty": 54, "rate": 58}, {"action": "purchase", "party": "મીના"})):
+            with self.subTest(text):
+                a, question = self.say(text, reply)
+                self.assertEqual({k: (a or {}).get(k) for k in want}, want, question)
+
+    def test_goods_are_no_person_and_no_money(self):
+        a, question = self.say("Kumar Traders પાસેથી મંગાવેલો માલ આવ્યો: વાયર 25 rolls", {"action": "purchase", "party": "વાયર", "item": "wire", "qty": 25})
+        self.assertNotEqual((a or {}).get("party"), "વાયર", question)
+        a, question = self.say("aaje royal hotele aapne tya mag 150 chekthi utarya", {"action": "payment", "party": "Royal Hotel", "direction": "paid", "amount": 150, "mode": "bank"})
+        self.assertIsNone(a, a)
+        a, question = self.say("47 kilo tea came baack from Gita", {"action": "purchase", "party": "Gita", "item": "Tea", "qty": 47})
+        self.assertTrue(a is None or a["action"] == "sale" and a["back"], (a, question))
+
+    def test_nothing_moved_between_cash_and_bank(self):
+        a, question = self.say("somnath wala 900 thayu", {"action": "transfer", "src": "cash", "dst": "bank", "amount": 900})
+        self.assertIsNone(a, a)
+
+    def test_profit_and_files_in_other_words(self):
+        for text in ("is mahine kitna kamaya kitna hai?", "kal kitna kamaya", "આ મહિને કેટલી કમાણી થઈ"):
+            self.assertEqual((self.say(text)[0] or {}).get("kind"), "profit", text)
+        self.assertEqual(self.say("ચૂકવણી ની CSV ફાઇલ આપો!")[0], {"action": "export", "table": "payments", "format": "csv"})
+
     def test_small_words(self):
         self.assertEqual(self.say("ચાનો ખરચો 150 થ્યો")[0]["category"], "Tea")
         self.assertEqual(self.say("Gita no hisab")[0]["party"], "Gita")

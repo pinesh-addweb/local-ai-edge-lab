@@ -27,7 +27,8 @@ SUPPLIER = _rx(r"suppliers?|vendors?")
 COMPARE = _rx(r"compared?|vs|versus|than|sarkhamni|સરખામણી")
 NOT_THIS = _rx(r"cancel\w*|delete|edit|change|update|export|excel|csv|file|import|invoice|staff|user|role|permissions?|allow|let|add|column|field|create|make|quotation|quote|radd?|"
                r"return\w*|wapas|pach\w*|પાછ" + G + "|રદ|stock|batch|expiry|price|rate|bhav|ભાવ|balance|baki|baaki|બાકી|udhaa?r\w*|ઉધાર|owes?")
-EARNED = _rx(r"profit|nafo|munafa|fayda|નફો|gst|જીએસટી")
+_MADE = r"kama(?:ya|yi|ye|i|ni)|earn(?:ed|ings?)|કમાણી|કમાયા|કમાયો"  # "kitna kamaya" is the profit
+EARNED = _rx(r"profit|nafo|munafa|fayda|નફો|gst|જીએસટી|" + _MADE)
 OURS = _rx(r"i|we|maine|humne|hamne|me|ame|apne|aapne|મેં|અમે|આપણે")
 FROM = r"\s*(?:se|thi|mathi|pase ?thi|પાસેથી|થી|માંથી)"
 _DAYS_BACK = _rx(r"(?:last|past|pichh?l[ei]|chhella|chella|છેલ્લા)\s+(\d{1,3})\s+(days?|din|divas|દિવસ" + G + r"|weeks?|hafte|months?|mahin[ae]|મહિના)" + "")
@@ -117,7 +118,7 @@ def read(said, items, parties, categories, tools):
     goods = _items(low, low, items, tools["all_names"])
     a = {"action": "report"}
     if earned:
-        if people or goods or not odd_days:
+        if people or goods or not odd_days and not re.search(_MADE, low):
             return None, None
         a["kind"] = "gst" if earned[0] in ("gst", "જીએસટી") else "profit"
     elif spend or cost and (when or ASK.search(low)) and not sell and not buy and not people and not most:

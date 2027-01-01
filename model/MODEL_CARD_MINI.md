@@ -57,13 +57,12 @@ The base model scores 0 because the short prompt does not describe the JSON: it 
 
 | Test | Right | Asked the person | Wrong |
 |---|---|---|---|
-| 60 generated sentences, sentence patterns not in the training | 37 | 23 | 0 |
-| 80 harder sentences written for the test | 59 | 19 | 2 |
+| 180 new generated sentences, first look | 145 | 31 (22 of them had to be asked) | 4 |
 
 Measured 2027-01-01. How to read this:
 
-- The samples are small. 0 wrong of 60 can still mean up to about 6 in 100.
-- We corrected the app's checks with the help of earlier tests, the 80 sentences included, so that row is kinder than a first look would be.
+- None of these 180 sentences was used to correct the app before they were counted. 4 wrong of 180 can mean between about 1 and 6 in 100.
+- On an earlier set of 180, before the last corrections, it was 10 wrong. Sets the app was already corrected with score better (1 wrong of 540); that is not a fair test.
 - The sentences come from a program or from the developers. **No test with sentences of real shopkeepers has been done yet.**
 
 ## Use it with Ollama

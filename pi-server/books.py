@@ -2639,9 +2639,9 @@ def _who(name, known):
 
 _EXPENSE_WORDS = {"rent": "rent", "kiraya": "rent", "bijli": "electricity", "electricity": "electricity", "light": "electricity",
                   "salary": "salary", "pagar": "salary", "pagaar": "salary", "tankhwah": "salary", "transport": "transport", "bhada": "transport", "petrol": "fuel",
-                  "diesel": "fuel", "tea": "tea", "chai": "tea", "repair": "repair", "internet": "internet", "phone": "phone",
-                  "mobile": "phone", "water": "water", "paani": "water", "driver": "transport", "truck": "transport", "tempo": "transport", "electrician": "repair", "plumber": "repair",
-                  "fix": "repair", "fixing": "repair", "mechanic": "repair", "cleaning": "cleaning", "safai": "cleaning", "sweeper": "cleaning", "packing": "packing"}
+                  "diesel": "fuel", "tea": "tea", "chai": "tea", "repair": "repairs", "internet": "internet", "phone": "phone",
+                  "mobile": "phone", "water": "water", "paani": "water", "driver": "transport", "truck": "transport", "tempo": "transport", "electrician": "repairs", "plumber": "repairs",
+                  "fix": "repairs", "fixing": "repairs", "mechanic": "repairs", "mistri": "repairs", "mistry": "repairs", "carpenter": "repairs", "servicing": "repairs", "ac service": "repairs", "cleaning": "cleaning", "safai": "cleaning", "sweeper": "cleaning", "packing": "packing"}
 
 
 def _quick_money(s, parties):
@@ -3491,6 +3491,10 @@ def understand(said, user, call=None, model=None):
     plain = _standard(said) if perms_of(user) else said
     if re.search("[\u0900-\u0963]", plain) and perms_of(user):
         return None, "Please type Hindi in English letters, like: \"ramesh ko 5 bori chawal 1200 me becha\"."
+    if perms_of(user) and _A_FILE.search(plain) and gujarati.is_it(plain) and not re.search(r"\d", plain):
+        table = next((t for t, rx in _LISTS if re.search(rx, plain, re.I)), None)
+        if table:
+            return {"action": "export", "table": table, "format": "csv" if re.search("(?i)csv|સીએસવી", plain) else "xlsx"}, None
     a, question = (_spoiled(plain), None) if perms_of(user) else (None, None)
     a, question = (a, None) if a or not perms_of(user) else _asked(plain)
     if a or question:
@@ -3525,6 +3529,11 @@ def _spoiled(said):
         left = _item_row(con, what[0])["stock"]
     qty = float(numbers[0].replace(",", ""))
     return {"action": "edit_item", "name": what[0], "stock": r2(left - qty)} if qty <= left else None  # the card shows "Stock: 25 → 23"
+
+
+_A_FILE = re.compile(r"(?i)\b(?:excel|csv|file|fail)\b|ફાઇલ|ફાઈલ|એક્સેલ|સીએસવી")
+_LISTS = (("payments", "ચૂકવણી|ચુકવણી|પેમેન્ટ|chuk[au]vni|payment"), ("sales", "વેચાણ|vechan|sale"), ("purchases", "ખરીદી|kharidi|purchase"), ("expenses", "ખર્ચ|ખરચ|kharch|expense"),
+          ("items", "સ્ટોક|માલ|આઇટમ|stock|items?"), ("parties", "ગ્રાહક|વેપારી|grahak|vepari|customer|supplier"))
 
 
 def _asked(said):
@@ -3563,6 +3572,7 @@ def _standard(said):
     with db() as con:
         names = [r[0] for r in con.execute("SELECT name FROM parties UNION SELECT name FROM items")]
     said = re.sub(r"(?i)(?<![\w.])(\d+(?:\.\d+)?)\s+sau\b", lambda m: fmt_plain(float(m[1]) * 100), _PART_OF.sub(_part_number, said))  # "dedh sau" is 150
+    said = re.sub(r"(?i)\bh[ua]m+s+e+\b", "humse", re.sub(r"(?i)\baa?(?:ypa|pay|ypya)\b", "aapya", re.sub(r"(?i)\bba+c+k+\b", "back", said))) if not re.search(r"(?i)\b(?:aapay|apay)\b", " ".join(names)) else said  # slips of the finger
     said = _WAS_DUE.sub(" ", dialects.standard(said, names))
     return _LATER.sub(" on credit", said) if _GOODS_MOVED.search(said) else said
 
@@ -3761,7 +3771,7 @@ def _understand(said, user, call=None, model=None):
 
 # words that settle who sold to whom; the first trained model read the goods right and this wrong
 _SIDE_WORDS = {
-    "sale": re.compile(r"\b(?:humse|hamse|mujhse|from us|fr?o?m our shop|vechan ?:|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
+    "sale": re.compile(r"\b(?:(?:hamari|humari|apni) du[ck]+a+n se|humse|hamse|mujhse|from us|fr?o?m our shop|vechan ?:|hamari dukaan se|aapni pasethi|aapni pase thi|le gay[aie]|utha le gay[aie]|"
                        r"lai gay[ao]|upadi gay[ao])\b|આપણી પાસેથી|ઉપાડી ગયા|લઈ ગયા|વેચાણ ?:|^(?!.*\bfrom (?!us\b|our\b)).*\bpicked\b|^(?!.*\b(?:aa?pa?ne|aa?pe?n|ame|me) fon).*\bfon karyo etle|^(?!.*(?:આપણે|અમે|મેં) ફોન).*ફોન કર્યો એટલે"),
     "purchase": re.compile(r"\b(?:humko|hame|hamein|to us|sent us|sold us|charged us|mangavel[aiou]|(?:aa?pa?ne|ame|me) fon karyo|nakhi gay[ao]|daal gay[ae]|supplied us|bill aaya|bil aavyu|bill received|(?<!cash )(?<!paise )(?<!paisa )(?<!nakad )(?<!nagad )(?<!rokda )(?:de gay[aie]|aapi gay[ao])|"
                            r"lavya|le aaye|laye)\b|આપણને|(?:આપણે|અમે|મેં) ફોન કર્યો|મંગાવેલ|નાખી ગ|બિલ આવ્યું|બિલ મળ્યું|(?<![\u0a80-\u0aff])લાવ્યા|(?<!રોકડા )(?<!પૈસા )આપી ગયા")}
@@ -3872,11 +3882,10 @@ def _spent_on(said):
     low = said.lower()
     kinds = {v for k, v in _EXPENSE_WORDS.items() if re.search(r"\b" + k + r"\b", low)} | gujarati.spent_on(said)
     if re.search(r"\btheek kar|\bmarammat\b|\brepair", low):
-        kinds = {"repair"}  # "mobile repair" is a repair
+        kinds = {"repairs"}  # "mobile repair" is a repair
     if len(kinds) != 1 or kinds == {"rent"}:  # "bhadu" alone may be for the tempo
         return None
-    kind = kinds.pop()
-    return "repairs" if kind == "repair" else kind
+    return kinds.pop()
 
 
 def _by_grammar(d, said):
@@ -3900,6 +3909,12 @@ def _side_cue(said):
     """{"sale"}, {"purchase"}, both or none: what the words say that do not need the name ("… unloaded here", "humse liya")."""
     low = said.lower()
     return {k for k, rx in _SIDE_WORDS.items() if rx.search(low)} | ({"purchase"} if _UNLOADED.search(low) or _CAME_HERE.search(said) else set())
+
+
+_FOR_HOME = re.compile(r"(?i)\b(?:ghar (?:ke liye|kharch\w*|mate)|for (?:home|the house|my house|myself)|personal|khud ke liye|apne liye)\b|ઘર (?:માટે|ખર્ચ)")
+_MOVED = re.compile(r"(?i)\b(?:bank\w*|atm|cash|gal+[aeo]\w*|transfer\w*|deposit\w*|withdr\w*|jama|upad\w*|nikal\w*|owner|malik|sheth|capital|moved?|personal|loan|rokda?|account|khata)\b|"
+                    r"બેંક|બેન્ક|ગલ્લ|ગલ્લા|રોકડ|ઉપાડ|જમા|માલિક|શેઠ|ઘર|લોન|ખાતા|કેશ")
+_NOBODY = set("me us we i you he she they them mai main hum mein humne hamne maine ame apne aapne apde mane tamne koi someone somebody".split())
 
 
 def _by_model(said, perms, items, parties, call, model):
@@ -3931,6 +3946,18 @@ def _by_model(said, perms, items, parties, call, model):
         return None, "I could not read that. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     if d.get("action") == "unclear":
         return None, str(d.get("question") or "Could you say that again with the item, quantity and rate?")[:300]
+    if str(d.get("party") or "").lower() in _NOBODY and str(d["party"]).lower() not in {p.lower() for p in parties}:  # "meenane 434 …": that is Meena, not "me"
+        new = re.match(r"(?i)\s*([a-z]{4,}?)(?:bhai|ben)?ne\b", said) if gujarati.is_it(said) else None
+        if not new or new[1].lower() in _NOBODY:
+            return None, "Who was it? Please write the name too."
+        d["party"] = gujarati.known_party(new[1], parties) or new[1].title()
+    if d.get("party") and d.get("item") and gujarati.same_goods(str(d["party"]), str(d["item"])) and not any(p.lower() == str(d["party"]).lower() for p in parties):
+        hit = _all_names(gujarati.names_in(said, parties).lower(), parties)  # "… માલ આવ્યો: વાયર 25": the goods are not the person
+        if len(set(hit)) != 1:
+            return None, "Who was it? Please write the name too."
+        d["party"] = hit[0]
+    if d["action"] == "payment" and _UNLOADED.search(said.lower()) and gujarati.goods_in(said):
+        return None, "Is that goods or money? Say it like: \"bought 5 bags rice from Kumar at 1000\" or \"paid 500 to Kumar\"."
     if _invented(d, gujarati.names_in(said, items + parties) if gujarati.is_it(said) or gujarati.SCRIPT.search(str(d.get("party") or "")) else said):
         return None, "I'm not sure I read that right. Please say it like: \"sold 5 bags rice to Ramesh at 1200 cash\"."
     if told in ("bought", "sold", "they returned", "we returned") and d["action"] in ("sale", "purchase"):
@@ -3946,6 +3973,8 @@ def _by_model(said, perms, items, parties, call, model):
         if len(hit) != 1:
             return None, "Who was it? Please write the name too."
         d["party"] = hit[0]
+    if d.get("party") and re.search(re.escape(str(d["party"])) + r"\s+(?:ટ્રક|ટેમ્પો|માણસ|છોકર|ડ્રાઇવર|દુકાન|ગોડાઉન|ઘર|ત્યાં)", said):
+        d["party"] = re.sub("(?<=[^ ]{2})(?:ના|ની|નો|નું)$", "", str(d["party"]))  # "ગીતાના ટ્રક આવી": that is ગીતા
     if d.get("party") and gujarati.SCRIPT.search(str(d["party"])):  # કિરણ or કિરણભાઈ, and the shop has a Kiran
         hit = gujarati.known_party(str(d["party"]), parties)
         d["party"] = hit or d["party"]
@@ -3962,6 +3991,8 @@ def _by_model(said, perms, items, parties, call, model):
         if str(d.get("party") or "").lower() in {str(d["item"]).lower()} | {i.lower() for i in items} - {p.lower() for p in parties}:
             d["party"] = ""  # "from Biscuits": that is the item, so ask who it was
         d["party"] = d.get("party") or who or ""
+        whole = None if what or not d["item"] else gujarati.goods_phrase(str(d["item"]), said)  # "પાવડર" of "મરચું પાવડર"
+        d["item"] = whole or d["item"]
         other = _other_item(d["item"], said, items)
         if other:
             d["item"] = other
@@ -4013,6 +4044,15 @@ def _by_model(said, perms, items, parties, call, model):
             return None, "Which days? Ask like: \"this month\", \"last week\", \"in december\" or \"on 12 dec\"."
         d.pop("from", None), d.pop("to", None)
         d.update({"from": when[0][0], "to": when[0][1]} if when else {})
+    if d.get("action") == "delete" and d.get("table") in VIEW_PERM and d.get("id"):  # an entry is cancelled, never deleted
+        d["action"] = "cancel"
+    if d.get("action") == "transfer" and not _MOVED.search(said):
+        kind = _spent_on(said)  # "mistri ka 93706 bhara" moved nothing between cash and bank
+        if not kind or not d.get("amount"):
+            return None, "Is that a payment, an expense, or money moved between cash and bank? Say it like: \"paid 500 to Ramesh\", \"rent 8000 paid\" or \"transfer 2000 from cash to bank\"."
+        d = {"action": "expense", "category": kind, "amount": d["amount"], "mode": d.get("mode") or "cash"}
+    if d.get("action") == "transfer" and _FOR_HOME.search(said) and d.get("src") in ("cash", "bank", None):
+        d["dst"] = "owner"
     if d.get("action") == "expense":
         d["category"] = _spent_on(said) or d.get("category")
     if d.get("action") == "payment":
