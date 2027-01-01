@@ -866,6 +866,53 @@ def goods_in(text, whole=False):
     return set() if whole and low.strip() else found
 
 
+# ── Gujarati in English letters, the way people type it ───────────────────────────────────────────────────────
+_ROMAN = dict(zip("કખગઘચછજઝટઠડઢણતથદધનપફબભમયરલવશષસહળ", "k kh g gh ch chh j z t th d dh n t th d dh n p f b bh m y r l v sh sh s h l".split()))
+_ROMAN_V = {"ા": "a", "િ": "i", "ી": "i", "ુ": "u", "ૂ": "u", "ે": "e", "ૈ": "ai", "ો": "o", "ૌ": "au", "ૅ": "e", "ૉ": "o", "ૃ": "ru"}
+_ROMAN_I = {"અ": "a", "આ": "aa", "ઇ": "i", "ઈ": "i", "ઉ": "u", "ઊ": "u", "એ": "e", "ઐ": "ai", "ઓ": "o", "ઔ": "au", "ઑ": "o"}
+
+
+@functools.lru_cache(20000)
+def latin(w):
+    """ચોખા → chokha, ખરીદ્યા → kharidya, રમેશને → rameshne."""
+    w = w.replace("જ્ઞ", "gn")
+    out, n = [], len(w)
+    for i, c in enumerate(w):
+        nxt = w[i + 1] if i + 1 < n else ""
+        if c in _ROMAN:
+            out.append(_ROMAN[c])
+            if nxt in _ROMAN_V or nxt == "્" or not nxt:
+                continue
+            after = w[i + 2] if i + 2 < n else ""
+            vowels = any(x[-1] in "aeiou" for x in out[:-1])
+            if not (vowels and nxt in _ROMAN and after in _ROMAN_V and (i < 2 or w[i - 1] != "્") and out[-2:-1] != ["a"]):  # ખબરને: the weak a goes
+                out.append("a")
+        elif c in _ROMAN_V:
+            out.append(_ROMAN_V[c])
+        elif c in _ROMAN_I:
+            out.append(_ROMAN_I[c])
+        elif c == "ં":
+            out.append("m" if nxt and nxt in "પફબભમ" else "n" if nxt else "")
+        elif c != "્":
+            out.append(c)
+    return "".join(out)
+
+
+def latin_text(text):
+    return re.sub("[\u0a80-\u0aff]+", lambda m: latin(m[0]), text)
+
+
+def own_script(name, said):
+    """A new name that the model read in English letters, as it was typed: "kiran" + "કિરણને 400 આપ્યા" → કિરણ. Else the name as it is."""
+    out = []
+    for w in name.split():
+        typed = next((t[:n] for t in re.findall("[\u0a80-\u0aff]+", said) for n in range(len(t), 1, -1) if latin(t[:n]) == w.lower()), None)
+        if not typed:
+            return name
+        out.append(typed)
+    return " ".join(out) or name
+
+
 @functools.lru_cache(20000)
 def _heard(word):
     """A word of any script as (its letters, how it sounds, only the consonants of that)."""
@@ -879,9 +926,19 @@ def _name_heard(name):
     return tuple(_heard(p) for p in _parts(name)), frozenset(goods_in(name))
 
 
-def nearest(names, said, most):
+@functools.lru_cache(20000)
+def _only_goods(name):
+    return frozenset(goods_in(name, True))
+
+
+def same_goods(a, b):
+    """Sugar and ખાંડ: one thing with two names."""
+    return bool(_only_goods(a) & _only_goods(b))
+
+
+def nearest(names, said, most, only=False):
     """The names of a big shop that a sentence may be about, the likeliest first: the same letters, the same sound in the other script
-    with any ending (રમેશે, rameshbhai → Ramesh), or the same goods (ખાંડ, khand → Sugar)."""
+    with any ending (રમેશે, rameshbhai → Ramesh), or the same goods (ખાંડ, khand → Sugar). only: without those that fit nothing in it."""
     words, goods = {_heard(w) for w in re.findall(r"[^\s,.;:!?()@/]+", said.translate(_DIGITS)) if not re.match(r"\d", w)}, goods_in(said)
 
     def like(part):
@@ -904,7 +961,8 @@ def nearest(names, said, most):
         parts, kinds = _name_heard(name)
         fit = [like(p) for p in parts] or [0]
         return max(fit) + sum(fit) / len(fit) + (4 if kinds & goods else 0)
-    return sorted(names, key=lambda n: -score(n))[:most]
+    fits = sorted(((-score(n), at, n) for at, n in enumerate(names)))[:most]
+    return [n for s, _, n in fits if s or not only]
 
 
 def about_books(text, items, parties):

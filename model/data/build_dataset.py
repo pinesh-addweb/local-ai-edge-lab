@@ -883,7 +883,40 @@ def dedupe(rows):
 
 def _asked(row):
     """What was said, without the names and the date around it: the same sentence with another shop list is still the same sentence."""
-    return row["skill"], re.sub(r"\s+", " ", row["messages"][1]["content"].split("\nSaid: ")[-1]).strip().lower()
+    said = row["messages"][1]["content"].split("\nSaid: ")[-1]
+    return row["skill"], re.sub(r"\s+", " ", said.split("\n")[-1] if row["meta"].get("mini") else said).strip().lower()
+
+
+def mini(rng, rows, log=print):
+    """Lean examples → what the mini model gets and answers, written by the app's own functions (books.mini_user). The shop gets more names
+    than the sentence needs, so that the model meets those that only look alike. Left out: what code decides now (may this person do it?)."""
+    books, gujarati = common.app_module("books"), common.app_module("gujarati")
+    parts = [re.match(r"(?s)Today: (.*?)\nKnown items: (.*?)\nKnown parties: (.*?)\nAllowed actions: (.*?)\n\nSaid: (.*)", r["messages"][1]["content"]).groups() for r in rows]
+    names = lambda s: [x for x in s.split(", ") if x]  # noqa: E731
+    pools = [sorted({n for p in parts for n in names(p[k])}) for k in (1, 2)]
+    system, out, lost = books.PARSE_PROMPT_MINI, [], 0
+    for r, (day, items, parties, _, said) in zip(rows, parts):
+        reply = json.loads(r["messages"][2]["content"])
+        if str(reply.get("question") or "").startswith("You are not allowed"):
+            continue
+        shop = []
+        for own, pool in ((names(items), pools[0]), (names(parties), pools[1])):
+            taken = {gujarati.latin_text(n).lower() for n in own}
+            shop.append(own + [n for n in rng.sample(pool, min(len(pool), 25)) if gujarati.latin_text(n).lower() not in taken and not any(gujarati.same_goods(n, o) for o in own)])
+        text, shown = books.mini_user(said, shop[0], shop[1], datetime.date.fromisoformat(day))
+        if reply["action"] in ("sale", "purchase", "payment", "expense"):
+            if reply.pop("date", None) and not books._day_meant(said, datetime.date.fromisoformat(day))[0]:
+                reply["date"] = "?"  # the day is worked out by code; where it can't ("gai klae"), the app asks which day it was
+        reply = {k: gujarati.latin_text(v.translate(gujarati._DIGITS)) if isinstance(v, str) else v for k, v in reply.items()}
+        heard = text.lower()
+        if any(reply.get(k) and reply[k] not in shown and reply[k].lower() not in heard for k in ("item", "party")):
+            lost += 1  # nothing in the text leads to this name: learning it would be learning to guess
+            continue
+        out.append(dict(r, meta=dict(r["meta"], mini=True), messages=[
+            {"role": "system", "content": system}, {"role": "user", "content": text},
+            {"role": "assistant", "content": json.dumps(reply, ensure_ascii=False, separators=(",", ":"))}]))
+    log("mini: {} of {} examples kept, {} without a way to the name".format(len(out), len(rows), lost))
+    return out
 
 
 def unseen(val, train):
@@ -893,10 +926,11 @@ def unseen(val, train):
 
 
 def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1, prompts=None, use_logs=True,
-          private_evals=False, evals_in_train=False, log=print, lean=False):
+          private_evals=False, evals_in_train=False, log=print, lean=False, small=False):
     """Write train.jsonl + val.jsonl; returns {skill: (train, val)}. prompts overrides the app's (tests only)."""
     skills = skills or common.SKILLS
     prompts = dict(common.system_prompts(), **(prompts or {}))
+    lean = lean or small
     if lean:  # the books only, a one-line prompt and answers without spaces: a smaller model learns it, and answers sooner
         skills = ["books"]
         prompts["books"] = common.app_constant("books", "PARSE_PROMPT_LEAN") or prompts.get("books")
@@ -931,6 +965,8 @@ def build(skills=None, out_dir=common.DATA_OUT, seed=42, scale=1.0, val_frac=0.1
                 rows += ev
             else:
                 extra_val = ev
+        if small:
+            rows, extra_train, extra_val = (mini(rng, x, log) for x in (rows, extra_train, extra_val))
         tr, va = split(rng, dedupe(rows), val_frac)
         tr = dedupe(tr + extra_train)
         va = unseen(dedupe(va + extra_val), tr)
@@ -963,6 +999,7 @@ def main():
     ap.add_argument("--private-evals", action="store_true", help="also use tests/eval/private/*.json")
     ap.add_argument("--evals-in-train", action="store_true", help="train on tests/eval questions too (makes make eval unfair)")
     ap.add_argument("--lean", action="store_true", help="the books only, with a one-line prompt and short answers: for a small, fast model (name it …-lean)")
+    ap.add_argument("--mini", action="store_true", help="like --lean with a third of the tokens: days, rights and spelling are left to the app (name it …-mini)")
     a = ap.parse_args()
     skills = [s.strip() for s in a.skills.split(",") if s.strip()]
     bad = [s for s in skills if s not in common.SKILLS]
@@ -970,7 +1007,7 @@ def main():
         ap.error("unknown skill(s): " + ", ".join(bad))
     os.umask(0o077)  # may contain private chat logs
     counts = build(skills, a.out, a.seed, a.scale, a.val, use_logs=not a.no_logs, private_evals=a.private_evals,
-                   evals_in_train=a.evals_in_train, lean=a.lean)
+                   evals_in_train=a.evals_in_train, lean=a.lean, small=a.mini)
     print("\n{:<12} {:>7} {:>6}".format("skill", "train", "val"))
     for s, (t, v) in counts.items():
         print("{:<12} {:>7} {:>6}".format(s, t, v))

@@ -8,7 +8,9 @@ the sentence, so a new way of saying it cannot get a wrong answer.
 Every 7th way of saying things (FRAMES) is HELD OUT: it is never trained on, only used in the test. So the test asks
 "does it understand a sentence it has not seen?", not "does it remember the pattern?".
 """
-import datetime, re, zlib
+import datetime, os, re, sys, zlib
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "pi-server"))
 
 # ── names and goods: (as the shop writes it, in Gujarati) ─────────────────────────────────────────────────────
 PEOPLE = [tuple(x.split("=")) for x in """Ramesh=રમેશ;Sita=સીતા;Mohan=મોહન;Anita=અનિતા;Raju=રાજુ;Meena=મીના;Joseph=જોસેફ;Fatima=ફાતિમા;Ali=અલી;Hetal=હેતલ;Bhavesh=ભાવેશ;
@@ -26,35 +28,7 @@ UNIT = {"bag": (["bag", "bags", "sacks"], ["bori", "bag", "katta"], ["બોર�
         "tin": (["tins", "tin"], ["dabba", "tin"], ["ડબ્બા"]), "roll": (["rolls", "roll"], ["roll"], ["રોલ"]), "piece": (["pcs", "pieces"], ["piece", "nag"], ["નંગ"]), "metre": (["metres", "metre"], ["metre"], ["મીટર"])}
 
 # ── Gujarati in English letters, the way people type it ───────────────────────────────────────────────────────
-_C = dict(zip("કખગઘચછજઝટઠડઢણતથદધનપફબભમયરલવશષસહળ", "k kh g gh ch chh j z t th d dh n t th d dh n p f b bh m y r l v sh sh s h l".split()))
-_V = {"ા": "a", "િ": "i", "ી": "i", "ુ": "u", "ૂ": "u", "ે": "e", "ૈ": "ai", "ો": "o", "ૌ": "au", "ૅ": "e", "ૉ": "o", "ૃ": "ru"}
-_I = {"અ": "a", "આ": "aa", "ઇ": "i", "ઈ": "i", "ઉ": "u", "ઊ": "u", "એ": "e", "ઐ": "ai", "ઓ": "o", "ઔ": "au", "ઑ": "o"}
-
-
-def latin(w):
-    """ચોખા → chokha, ખરીદ્યા → kharidya, રમેશને → rameshne."""
-    w = w.replace("જ્ઞ", "gn")
-    out, n = [], len(w)
-    for i, c in enumerate(w):
-        nxt = w[i + 1] if i + 1 < n else ""
-        if c in _C:
-            out.append(_C[c])
-            if nxt in _V or nxt == "્" or not nxt:
-                continue
-            after = w[i + 2] if i + 2 < n else ""
-            vowels = any(x[-1] in "aeiou" for x in out[:-1])
-            if not (vowels and nxt in _C and after in _V and (i < 2 or w[i - 1] != "્") and out[-2:-1] != ["a"]):  # ખબરને: the weak a goes
-                out.append("a")
-        elif c in _V:
-            out.append(_V[c])
-        elif c in _I:
-            out.append(_I[c])
-        elif c == "ં":
-            out.append("m" if nxt and nxt in "પફબભમ" else "n" if nxt else "")
-        elif c != "્":
-            out.append(c)
-    return "".join(out)
-
+from gujarati import _ROMAN as CONSONANTS, latin, latin_text  # noqa: E402  (pi-server: the app writes it the same way)
 
 DIGITS = str.maketrans("0123456789", "૦૧૨૩૪૫૬૭૮૯")
 SCRIPT = re.compile("[઀-૿]")
@@ -349,7 +323,7 @@ class Talk:
                 gap = r.choice([" ", " ", ""])
                 s = {"to": n + gap + "ને", "by": n + ("e" if n[-1] not in "aeiou" else r.choice([" e", "e"])), "from": n + r.choice([" પાસેથી", " પાસે થી", " તરફથી"]), "of": n + r.choice([" ના", "ના"])}
             else:
-                s = {"to": n + "ને", "by": n + ("ે" if n[-1] in _C else "એ"), "from": n + r.choice([" પાસેથી", " પાસેથી", " તરફથી"]), "of": n + "ના"}
+                s = {"to": n + "ને", "by": n + ("ે" if n[-1] in CONSONANTS else "એ"), "from": n + r.choice([" પાસેથી", " પાસેથી", " તરફથી"]), "of": n + "ના"}
                 if r.random() < .12 and " " not in n and n == self.person[1]:  # રમેશભાઈને
                     s = {"to": n + "ભાઈને", "by": n + "ભાઈએ", "from": n + "ભાઈ પાસેથી", "of": n + "ભાઈના"} if self.person[0] not in ("Sita", "Anita", "Meena", "Fatima", "Hetal", "Pooja", "Kavita", "Rekha", "Geeta", "Farida", "Nita", "Usha", "Lata") else \
                         {"to": n + "બેનને", "by": n + "બેને", "from": n + "બેન પાસેથી", "of": n + "બેનના"}
@@ -572,10 +546,6 @@ class Talk:
         ps, gs = [self.party(x) for x in p + more_p], [self.item(x) for x in g + more_g]
         r.shuffle(ps), r.shuffle(gs)
         return gs, ps
-
-
-def latin_text(text):
-    return re.sub("[઀-૿]+", lambda m: latin(m[0]), text)
 
 
 def generate(rng, n, held):

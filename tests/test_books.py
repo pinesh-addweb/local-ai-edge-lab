@@ -361,6 +361,45 @@ class WarmUpTest(unittest.TestCase):
             self.assertTrue(books.parse_user("sold 1 rice", books.perms_of(who)).startswith(calls[0][2].rstrip()), real)  # the same beginning: already read
 
 
+class MiniModelTest(unittest.TestCase):
+    ITEMS, PEOPLE = ["Rice", "Sugar", "ખાંડ ઝીણી"], ["Ramesh", "Sita", "કિરણ"]
+
+    def read(self, said, reply):
+        seen = []
+
+        def call(model, system, user, **k):
+            seen.append((system, user))
+            return dict(reply)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, ACCOUNTS_DIR=tmp):
+            perms = books.perms_of({"name": "o", "admin": True})
+            return books._by_model(said, perms, self.ITEMS, self.PEOPLE, call, "edge-lab-0.6b-mini"), seen
+
+    def test_short_text_and_the_names_of_the_shop(self):
+        (a, q), seen = self.read("ગઈકાલે રમેશને 5 બોરી ચોખા 1200 ના ભાવે આપ્યા", {"action": "sale", "party": "ramesh", "item": "Rice", "qty": 5, "rate": 1200})
+        system, user = seen[0]
+        self.assertEqual(system, books.PARSE_PROMPT_MINI)
+        self.assertNotRegex(user, "[\u0a80-\u0aff]")
+        self.assertLess(len(user), 120)
+        self.assertNotIn("Sita", user)
+        self.assertEqual((a["party"], a["item"], a["qty"]), ("Ramesh", "Rice", 5), q)
+        self.assertEqual(str(a["date"]), (datetime.date.today() - datetime.timedelta(1)).isoformat())
+
+    def test_a_name_in_gujarati_comes_back_as_written(self):
+        said = "કિરણને 400 રોકડા આપ્યા"
+        text, shown = books.mini_user(said, self.ITEMS, self.PEOPLE)
+        self.assertIn("kiran", text)
+        self.assertEqual(books.mini_reply({"action": "payment", "party": "kiran"}, said, shown)["party"], "કિરણ")
+        self.assertEqual(books.mini_reply({"action": "payment", "party": "suresh"}, "સુરેશને 400 રોકડા આપ્યા", {})["party"], "સુરેશ")
+
+    def test_a_question_about_today_keeps_the_day(self):
+        self.assertIn("Today: ", books.mini_user("aaj ni kharidi janavo", self.ITEMS, self.PEOPLE)[0])
+
+    def test_a_day_nobody_can_read_is_asked(self):
+        (a, q), _ = self.read("gai klae ramesh ne 400 rokda aapya", {"action": "payment", "party": "Ramesh", "direction": "paid", "amount": 400, "date": "?"})
+        self.assertIsNone(a)
+        self.assertIn("day", q)
+
+
 class WhoPaidTest(unittest.TestCase):
     def test_a_name_and_money_alone_say_nothing(self):
         for said in ("sita 400 rokda", "Ramesh 500 payment done", "sita: Rs 1,200/- gpay", "sita 400 રોકડા"):

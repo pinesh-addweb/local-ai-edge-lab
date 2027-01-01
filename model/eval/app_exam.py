@@ -7,9 +7,9 @@
 
 right = every field said is the same (item and rate too); asked = nothing would be saved; WRONG = a wrong entry on the card.
 Look at the mistakes of one seed, fix, then score on ANOTHER seed: the same sentences again only show that they were fixed.
-Never touches the real books: every sentence gets its own temporary folder. Dates are not scored.
+Never touches the real books: every sentence gets its own temporary folder, and "today" is the day its author had in mind.
 """
-import argparse, collections, json, os, random, sys, tempfile, time
+import argparse, collections, datetime, json, os, random, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -26,7 +26,26 @@ def same(want, got):
         if isinstance(v, (int, float)):
             return round(float(v), 2)
         return str(v).strip().lower()
-    return [k for k in FIELDS if (k in want or k == "back") and norm(want.get(k)) != norm(got.get(k))]
+    wrong = [k for k in FIELDS if (k in want or k == "back") and norm(want.get(k)) != norm(got.get(k))]
+    entry = want.get("action") in ("sale", "purchase", "payment", "expense")
+    now = datetime.date.today().isoformat()  # an entry without a day is one of today
+    return wrong + (["date"] if entry and str(want.get("date") or now) != str(got.get("date") or now) else [])
+
+
+class _Kind(type):
+    def __instancecheck__(cls, x):
+        return isinstance(x, _REAL)
+
+
+_REAL = datetime.date
+
+
+def set_today(day):
+    """The whole app believes it is that day (None: the real one)."""
+    if day is None:
+        datetime.date = _REAL
+        return
+    datetime.date = _Kind("date", (_REAL,), {"today": classmethod(lambda cls: _REAL.fromisoformat(day))})
 
 
 def held_out(seed, per_lang):
@@ -34,10 +53,10 @@ def held_out(seed, per_lang):
     by, seen = collections.defaultdict(list), set()
     rows = talk.generate(random.Random(seed), 1200, True)
     random.Random(seed).shuffle(rows)
-    for said, want, items, parties, _, meta in rows:
+    for said, want, items, parties, day, meta in rows:
         if said not in seen and len(by[meta["lang"]]) < per_lang and not books.quick(said, items, parties):
             seen.add(said)
-            by[meta["lang"]].append((meta["lang"], said, want, items, parties))
+            by[meta["lang"]].append((meta["lang"], said, want, items, parties, day))
     return [x for lang in sorted(by) for x in by[lang]]
 
 
@@ -45,7 +64,7 @@ def by_hand(name):
     with open(os.path.join(HERE, name), encoding="utf8") as f:
         rows = [json.loads(line) for line in f if line.strip()]
     shop = (["Rice", "Sugar", "Cement", "Soap"], ["Ramesh", "Sita", "Kumar Traders", "Gupta Store"])
-    return [(r["lang"], r["said"], r["want"]) + shop for r in rows]
+    return [(r["lang"], r["said"], r["want"]) + shop + (None,) for r in rows]
 
 
 def main():
@@ -75,7 +94,8 @@ def main():
     out = open(a.out, "w", encoding="utf8") if a.out else None
     if out:
         out.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in log)
-    for lang, said, want, items, parties in rows:
+    for lang, said, want, items, parties, day in rows:
+        set_today(day)
         with tempfile.TemporaryDirectory() as tmp:
             os.environ["ACCOUNTS_DIR"] = tmp
             for n in items:

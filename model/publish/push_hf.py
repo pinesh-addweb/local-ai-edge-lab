@@ -50,7 +50,7 @@ def write_card(out, name, repo, cfg, r):
     if os.path.isfile(os.path.join(out, "train_info.json")):
         with open(os.path.join(out, "train_info.json")) as f:
             info = json.load(f)
-    lean = "-lean" in name
+    lean = "-lean" in name or "-mini" in name
     with open(CARD_LEAN if lean else CARD, encoding="utf8") as f:
         text = f.read()
     counts = ", ".join("%s %d" % kv for kv in info.get("skills", {}).items() if kv[1]) or "see train_info.json"

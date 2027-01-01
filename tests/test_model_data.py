@@ -261,6 +261,26 @@ class LeanTest(unittest.TestCase):
             self.assertTrue(json.loads(reply)["action"])
 
 
+class MiniTest(unittest.TestCase):
+    def test_trained_on_what_the_app_sends(self):
+        sys.path.insert(0, os.path.join(ROOT, "model", "data"))
+        import build_dataset
+        with tempfile.TemporaryDirectory() as d:
+            build_dataset.build(out_dir=d, scale=0.05, use_logs=False, log=lambda *a: None, small=True)
+            with open(os.path.join(d, "train.jsonl"), encoding="utf-8") as f:
+                rows = [json.loads(line) for line in f]
+        self.assertGreater(len(rows), 300)
+        for r in rows:
+            system, user, reply = (m["content"] for m in r["messages"])
+            self.assertLess(len(system), 30)
+            self.assertNotRegex(user + reply, "[\u0a80-\u0aff]")  # Gujarati letters cost 3 times the tokens
+            a = json.loads(reply)
+            if a["action"] in ("sale", "purchase", "payment", "expense"):
+                self.assertIn(a.get("date"), (None, "?"), user)
+            elif any(re.match(r"\d{4}-\d\d-\d\d", str(v)) for v in a.values()):
+                self.assertIn("Today: ", user)  # else it would learn to make up a day
+
+
 class ResumeTest(unittest.TestCase):
     def test_last_complete_checkpoint(self):
         sys.path.insert(0, os.path.join(ROOT, "model", "train"))
@@ -276,7 +296,7 @@ class ResumeTest(unittest.TestCase):
 
 class NotebookTest(unittest.TestCase):
     def test_cells_are_python_and_files_exist(self):
-        for name in ("colab.ipynb", "kaggle.ipynb"):
+        for name in ("colab.ipynb", "colab_lean.ipynb", "kaggle.ipynb"):
             with open(os.path.join(ROOT, "model", "train", name), encoding="utf-8") as f:
                 cells = ["".join(c["source"]) for c in json.load(f)["cells"] if c["cell_type"] == "code"]
             for c in cells:

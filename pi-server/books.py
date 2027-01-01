@@ -2363,10 +2363,10 @@ _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 _DAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 
 
-def _said_date(s):
+def _said_date(s, now=None):
     """The day an entry sentence names → (date or None, the sentence without it), (False, s) for one that does not exist.
     "on 12 dec", "dec 12 2026", "12/12/2026" (day first), "yesterday", "last monday". Never in the future."""
-    now = datetime.date.today()
+    now = now or datetime.date.today()
     m = re.search(r"\b(?:on\s+)?(?:last\s+)?(" + "|".join(_DAYS) + r")\b", s)
     if m:
         back = (now.weekday() - _DAYS.index(m[1])) % 7 or 7
@@ -2423,9 +2423,9 @@ _DAY_AGO = re.compile(rf"(?<!{_W})(?:(?:gai|gayi|gaye|gaya|gay|gi|ga|gia)\s*ka+l
 _TWO_AGO = re.compile(rf"(?<!{_W})(?:parso+n?|par(?:am)?\s*di(?:vas|wa[sh]?)e?|day before yesterday|પરમ\s*દિવસે|પરમદિવસે)(?!{_W})")
 
 
-def _day_meant(said):
+def _day_meant(said, now=None):
     """The day a sentence names, in any of the languages → like _said_date. Worked out here, never by the model: "4 tarikhe" is the last 4th there was."""
-    s, now = said.translate(gujarati._DIGITS).lower(), datetime.date.today()
+    s, now = said.translate(gujarati._DIGITS).lower(), now or datetime.date.today()
     cut = lambda m: s[:m.start()] + " " + s[m.end():]  # noqa: E731
     for rx, n in ((_TWO_AGO, 2), (_DAY_AGO, 1)):
         m = rx.search(s)
@@ -2453,7 +2453,7 @@ def _day_meant(said):
                 return day.isoformat(), cut(m)
             first = (first - datetime.timedelta(days=1)).replace(day=1)
         return False, s
-    return _said_date(s)
+    return _said_date(s, now)
 
 
 def _quick_entry(s, known_items, known_parties):
@@ -3324,6 +3324,44 @@ def _for_model(names, said, most=10):
     return names if len(names) <= most else sorted(gujarati.nearest(names, said, most), key=str.lower)
 
 
+# The mini model ("edge-lab-…-mini") gets a third of the text: what code does better is not in it. The day is worked out by _day_meant, what a
+# person may do is checked when the entry is, only names that fit the sentence are shown, and Gujarati is written in English letters, which
+# takes 3 times fewer tokens. The training data is made with these same functions (model/data/build_dataset.py --mini).
+PARSE_PROMPT_MINI = "Shop entry as JSON."
+_PERIOD = re.compile(r"(?i)\b(?:aaj\w*|today|kal|gai ?kal\w*|yesterday|week\w*|hafte|hafta|athvadiy\w*|months?|mahin\w*|years?|sal|saal|varsh\w*|varas\w*|days?|din|divas\w*|since|until|till|from .+ to)\b|"
+                     + "|".join(_DAYS))
+
+
+def mini_user(said, items, parties, now=None):
+    """The user message for PARSE_PROMPT_MINI → (text, {what the model sees: the name in the books})."""
+    day, rest = _day_meant(said, now)
+    day = day if re.search(r"\d", rest.translate(gujarati._DIGITS)) else None  # "today's sales" has no number: a question, and the day is the answer
+    text = re.sub(r"\s+", " ", gujarati.latin_text((rest if day else said).translate(gujarati._DIGITS))).strip()[:400]
+    shown, lines = {}, []
+    for title, names in (("Items", items), ("People", parties)):
+        own = {gujarati.latin_text(n): n for n in gujarati.nearest(names, said, 6, only=True)}
+        shown.update(own)
+        lines += [title + ": " + ", ".join(own)] if own else []
+    if not day and _PERIOD.search(text):
+        lines.insert(0, "Today: " + (now.isoformat() if now else today()))
+    return "\n".join(lines + [text]), shown
+
+
+def mini_reply(d, said, shown):
+    """What the mini model answered, with the names as the shop writes them."""
+    same = {k.lower(): v for k, v in shown.items()}
+    for k in ("item", "party", "name"):
+        if isinstance(d.get(k), str) and d[k]:
+            d[k] = same.get(d[k].lower()) or gujarati.own_script(d[k], said)
+    if d.get("action") == "unclear" and gujarati.SCRIPT.search(said):
+        d["question"] = gujarati.say("unread", said)
+    return d
+
+
+def is_mini(model):
+    return str(model).split(":")[0].startswith("edge-lab") and "-mini" in str(model)
+
+
 _warmed = {}
 
 
@@ -3337,6 +3375,8 @@ def warm_up(user, call, model):
     lean = "lean" in str(model)
 
     def work():  # the answer is not used: only the loading and reading count
+        if is_mini(model):
+            return call(model, PARSE_PROMPT_MINI, "ok", num_predict=1, num_ctx=1024)
         call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user("", perms), num_predict=1, num_ctx=1024 if lean else 3072)
     threading.Thread(target=work, daemon=True).start()
     return True
@@ -3702,7 +3742,12 @@ def _by_model(said, perms, items, parties, call, model):
     lean = "lean" in str(model)
     told = _SETTLED.search(said)
     told, said = told and told[1], _SETTLED.sub("", said)
-    d = call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=1024 if lean else 3072)
+    if is_mini(model):
+        text, shown = mini_user(said, items, parties)
+        d = call(model, PARSE_PROMPT_MINI, text, num_predict=160, num_ctx=1024)
+        d = mini_reply(dict(d), said, shown) if isinstance(d, dict) else d
+    else:
+        d = call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user(said, perms), num_predict=200, num_ctx=1024 if lean else 3072)
     if isinstance(d, dict):
         d = {k: v for k, v in d.items() if k in PARSE_SCHEMA["properties"]}
     if not isinstance(d, dict) or not d.get("action"):
