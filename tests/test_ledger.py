@@ -109,6 +109,28 @@ class LedgerTest(unittest.TestCase):
             p = ledger.profit(con, ago(0), ago(0))
         self.assertEqual((p["sales"], p["cost"], p["net"]), (3000, 1500, 1500))
 
+    def test_the_quick_stock_worth_is_the_full_one(self):
+        """After every kind of change: the worth from the changed items only, and the same worked out from nothing."""
+        rnd, n = random.Random(5), 0
+        for item in "ABCDEF":
+            self.do(action="add_item", name=item, unit="bag", buy_price=rnd.randint(5, 50), sell_price=90, stock=rnd.randint(0, 9))
+        for i in range(160):
+            item, kind = rnd.choice("ABCDEF"), rnd.choice(["sale", "sale", "purchase", "purchase", "cancel", "edit", "edit_item"])
+            try:
+                if kind in ("sale", "purchase"):
+                    self.do(action=kind, party="Asha", item=item, qty=rnd.randint(1, 9), rate=rnd.randint(5, 99), date=ago(rnd.randint(0, 9)), back=rnd.random() < .15)
+                elif kind == "edit_item":
+                    self.do(action="edit_item", name=item, buy_price=rnd.randint(5, 50))
+                else:
+                    self.do(action=kind, kind=rnd.choice(["sale", "purchase"]), id=rnd.randint(1, 30), **({"qty": rnd.randint(1, 9)} if kind == "edit" else {}))
+                n += 1
+            except ValueError:
+                continue
+            with books.db() as con:
+                quick, full = ledger.in_stock(con), ledger.stock_moves(con)[1]
+                self.assertEqual({k: v for k, v in quick.items() if v != [0, 0]}, {k: v for k, v in full.items() if v != [0, 0]}, (i, kind))
+        self.assertGreater(n, 80)
+
     def test_sold_before_it_was_bought(self):
         self.do(action="sale", party="Ramesh", item="Oil", qty=5, rate=150, date=ago(3))
         self.do(action="purchase", party="Kumar", item="Oil", qty=10, rate=100, date=ago(1))

@@ -13,7 +13,7 @@ Mistakes are corrected by cancelling (a reverse entry) or changing (a reverse en
 never erased. Items and people can be deleted only while no entry uses them. Every change goes in the audit log.
 The same check() guards every way in: forms, sentences, the main chat and file import (books_io.py).
 """
-import datetime, difflib, json, math, os, re, sqlite3, threading, time, urllib.parse
+import datetime, difflib, functools, json, math, os, re, sqlite3, threading, time, urllib.parse
 
 import accounts, banks, gujarati, ledger, lots, places, quotes, whatsapp
 from calc import fmt
@@ -1721,7 +1721,7 @@ def stock_worth(con):
 _soon = []
 
 
-def get_ready(wait=1.0):
+def get_ready(wait=3.0):
     """Works out the reports in the background, so the next one opens at once (server.py calls it after each change)."""
     def work():
         try:
@@ -1777,12 +1777,12 @@ def _balance_named(con, name):
 
 def money_now(con, to=None):
     """(cash in hand, money in the bank) at the end of a day."""
-    to, out = to or "9999", {}
+    out = {}
     for sql in ("SELECT paid, SUM(total) FROM sales WHERE date <= ? GROUP BY paid", "SELECT paid, -SUM(total) FROM purchases WHERE date <= ? GROUP BY paid",
                 "SELECT mode, SUM(CASE direction WHEN 'received' THEN amount ELSE -amount END) FROM payments WHERE date <= ? GROUP BY mode",
                 "SELECT mode, -SUM(amount) FROM expenses WHERE date <= ? GROUP BY mode", "SELECT dst, SUM(amount) FROM transfers WHERE date <= ? GROUP BY dst",
                 "SELECT src, -SUM(amount) FROM transfers WHERE date <= ? GROUP BY src"):
-        for k, x in con.execute(sql, (to,)):
+        for k, x in con.execute(sql, (to,)) if to else con.execute(sql.replace("WHERE date <= ? ", "")):  # all of it: no looking up day by day
             k = "bank" if str(k).startswith("bank:") else k
             out[k] = out.get(k, 0) + (x or 0)
     return r2(out.get("cash", 0)), r2(out.get("bank", 0))
@@ -2016,7 +2016,7 @@ def _pages(total, page, size=PAGE):
     return {"total": total, "page": min(max(1, page), pages), "pages": pages, "size": size}
 
 
-def _entries(con, perms, page=1, size=PAGE, kind="", find="", frm=None, to=None, cancelled=True):
+def _entries(con, perms, page=1, size=PAGE, kind="", find="", frm=None, to=None, cancelled=True, count=True):
     """One page of the entries this person may see, newest date first → (rows, where we are, kinds they may see).
     find: a name, item, expense or note, or an entry number (12, #12)."""
     parts, args = [], []
@@ -2047,7 +2047,10 @@ def _entries(con, perms, page=1, size=PAGE, kind="", find="", frm=None, to=None,
     if not parts:
         return [], _pages(0, 1, size), kinds
     union = " UNION ALL ".join(parts)
-    info = _pages(con.execute(f"SELECT COUNT(*) FROM ({union})", args).fetchone()[0], page, size)
+    info = _pages(con.execute(f"SELECT COUNT(*) FROM ({union})", args).fetchone()[0], page, size) if count else {"page": 1}
+    if not find:  # the newest of each list are enough to find the newest of all
+        last = info["page"] * size
+        union = " UNION ALL ".join(f"SELECT * FROM ({p} ORDER BY t.date DESC, t.created DESC, t.id DESC LIMIT {last})" for p in parts)
     found = con.execute(f"SELECT * FROM ({union}) ORDER BY date DESC, created DESC, id DESC LIMIT ? OFFSET ?",
                         args + [size, (info["page"] - 1) * size]).fetchall()
     return [_entry_row(con, perms, r["tbl"], r["id"]) for r in found], info, kinds
@@ -2127,7 +2130,7 @@ def view(name, user, ask=None):
         if perms:  # goes up with every change: the page asks for it now and then, and refreshes when it moved
             out["version"] = con.execute("SELECT MAX(id) FROM audit").fetchone()[0] or 0
         if name == "home":
-            out["entries"] = _entries(con, perms, size=8, cancelled=False)[0]
+            out["entries"] = _entries(con, perms, size=8, cancelled=False, count=False)[0]
         if name == "entries":
             frm, to = (_date(ask["from"]), _date(ask["to"])) if ask.get("from") and ask.get("to") else (None, None)
             out["entries"], out["pager"], out["kinds"] = _entries(con, perms, page, PAGE, kind if kind in VIEW_PERM else "", find, frm, to,
@@ -2143,9 +2146,10 @@ def view(name, user, ask=None):
         if name == "home" and "items.view" in perms:
             out["low"] = [dict(r) for r in con.execute("SELECT name, stock, unit FROM items WHERE low_alert > 0 AND "
                                                        "stock <= low_alert ORDER BY name")]
-            out["expiring"] = lots.listed(con, lots.SOON)
+            out["expiring"] = lots.listed(con, lots.SOON)[:4]  # the home page shows four; the rest is on the expiry screen
         if name == "expiry" and "items.view" in perms:
-            out["lots"] = lots.listed(con)
+            rows = lots.listed(con)
+            out["lots"], out["pager"] = _slice([r for r in rows if low in r["item"].lower() or low in r["batch"].lower()], page, 50)
         if name == "activity" and "admin" in perms:  # who did what: the superadmin only
             out["pager"] = _pages(con.execute("SELECT COUNT(*) FROM audit").fetchone()[0], page)
             out["activity"] = [{"t": r["t"], "user": r["user"], "what": _audit_words(r["action"], json.loads(r["detail"]))}
@@ -2389,6 +2393,67 @@ def _said_date(s):
     except ValueError:
         return False, s
     return (False, s) if day > now else (day.isoformat(), s[:m.start()] + " " + s[m.end():])
+
+
+_W = r"[a-z\u0a80-\u0aff]"  # a letter, in both scripts
+_BEFORE = rf"(?<!{_W})(?:on\s+)?(?<![\d.,:/@₹-])(\d{{1,2}})\s*(?:st|nd|rd|th|mi)?\s*"
+_MONTH_WORDS = [x.split() for x in (  # every way to write a month; long ones may also have a slip in them
+    "jan january janyuari જાન્યુઆરી", "feb february februari phebruari ફેબ્રુઆરી", "mar march maarch marc mach માર્ચ", "apr april epril aipril એપ્રિલ", "may mai mee મે",
+    "jun june joon jue જૂન જુન", "jul july juli julai julay jully juuly juy જુલાઈ જુલાઇ", "aug august agast ogast ogust ઓગસ્ટ ઑગસ્ટ", "sep sept september saptembar sitambar સપ્ટેમ્બર",
+    "oct october oktobar aktubar ઓક્ટોબર ઑક્ટોબર", "nov november navembar નવેમ્બર", "dec december disembar dicembar ડિસેમ્બર")]
+_DATE_SAID = re.compile(_BEFORE + rf"({_W}{{2,}})(?:\s+(20\d\d)\b)?")
+_ON_SAID = re.compile(rf"(?<!{_W})on\s+({_W}{{3,}})\s+(\d{{1,2}})(?:st|nd|rd|th)?(?![\d.,]*\d)(?:\s+(20\d\d)\b)?")
+
+
+@functools.lru_cache(5000)
+def _month(word):
+    """navembarae, disembre, Februay, જુલાઈએ → the number of the month, or None. "marchu" (chilli), "decorative" and "sepoy" are none."""
+    forms = [word] + [word[:-len(e)] for e in ("ae", "e", "na", "ni", "no", "ma", "એ", "ે", "ના", "ની", "નો", "માં") if word.endswith(e) and len(word) - len(e) > (3 if word.isascii() else 1)]  # "meena" is not "mee" + na
+    for n, names in enumerate(_MONTH_WORDS, 1):
+        if any(f in names for f in forms):
+            return n
+    for n, names in enumerate(_MONTH_WORDS, 1):
+        if any(len(f) > 6 and len(x) > 6 and f[0] == x[0] and difflib.SequenceMatcher(None, f, x).ratio() >= .8 for f in forms for x in names):
+            return n
+    return None
+
+
+_DAY_OF_MONTH = re.compile(_BEFORE + rf"(?:ta+r+i+k|ta+rik|tairk|tare+k|tra?i+kh?|tarkh|તારીખ|તારિખ){_W}*")
+_DAY_AGO = re.compile(rf"(?<!{_W})(?:(?:gai|gayi|gaye|gaya|gay|gi|ga|gia)\s*ka+l*e?|giakale|gaika+e?le?|gaikla?e|gai kalle|gai kae|y[a-z]{{3,6}}day|yest[a-z]{{3,6}}|kal|ગઈ\s*કાલ(?:ે|ની|નો|નું|ના)?|ગઇ\s*કાલ(?:ે|ની|નો|નું|ના)?|ગયા\s*કાલે)(?!{_W})(?:\s+(?:sha+m|subah|raat|dopahar|evening|morning|night|sanje|savare|રાત્રે|સાંજે|સવારે)(?!{_W}))?(?:\s+ko(?![a-z]))?")
+_TWO_AGO = re.compile(rf"(?<!{_W})(?:parso+n?|par(?:am)?\s*di(?:vas|wa[sh]?)e?|day before yesterday|પરમ\s*દિવસે|પરમદિવસે)(?!{_W})")
+
+
+def _day_meant(said):
+    """The day a sentence names, in any of the languages → like _said_date. Worked out here, never by the model: "4 tarikhe" is the last 4th there was."""
+    s, now = said.translate(gujarati._DIGITS).lower(), datetime.date.today()
+    cut = lambda m: s[:m.start()] + " " + s[m.end():]  # noqa: E731
+    for rx, n in ((_TWO_AGO, 2), (_DAY_AGO, 1)):
+        m = rx.search(s)
+        if m:
+            return (now - datetime.timedelta(days=n)).isoformat(), cut(m)
+    for m, d, word in [(m, m[2], m[1]) for m in _ON_SAID.finditer(s)] + [(m, m[1], m[2]) for m in _DATE_SAID.finditer(s)]:
+        mth = _month(word) if 0 < int(d) < 32 else None
+        if mth:
+            try:
+                day = datetime.date(int(m[3] or now.year), mth, int(d))
+                if day > now and not m[3]:
+                    day = datetime.date(now.year - 1, mth, int(d))
+            except ValueError:
+                return False, s
+            return (False, s) if day > now else (day.isoformat(), cut(m))
+    m = _DAY_OF_MONTH.search(s)
+    if m:
+        first = now.replace(day=1)
+        for _ in range(3):  # this month, else the last one that had such a day
+            try:
+                day = first.replace(day=int(m[1]))
+            except ValueError:
+                day = None
+            if day and day <= now:
+                return day.isoformat(), cut(m)
+            first = (first - datetime.timedelta(days=1)).replace(day=1)
+        return False, s
+    return _said_date(s)
 
 
 def _quick_entry(s, known_items, known_parties):
@@ -3254,15 +3319,27 @@ def _invented(d, said):
                for k in ("qty", "rate", "gst", "amount", "id", "buy_price", "sell_price", "stock", "low_alert") if d.get(k))
 
 
-def _for_model(names, said, most=60):
-    """The names the model gets to see. A small shop: all of them. A big one: those that look like something in the sentence, then the others."""
-    if len(names) <= most:
-        return names
-    words = {w for w in re.findall(r"\w{3,}", said.lower())}
-    def fits(n):
-        own = [w for w in re.findall(r"\w+", n.lower()) if len(w) > 2]
-        return max([2 if w in words else 1 if any(w[:4] == x[:4] for x in words) else 0 for w in own] or [0])
-    return sorted(sorted(names, key=lambda n: -fits(n))[:most], key=str.lower)
+def _for_model(names, said, most=10):
+    """The names the model gets to see: at most as many as in its training (never more than 11). With 60 it was 3 times slower, and read worse."""
+    return names if len(names) <= most else sorted(gujarati.nearest(names, said, most), key=str.lower)
+
+
+_warmed = {}
+
+
+def warm_up(user, call, model):
+    """Somebody is about to type: our own model is loaded and reads the names of the shop now, so the first sentence does not wait for it.
+    In the background, and not again within 20 minutes. Without enough free memory `call` does nothing."""
+    perms = perms_of(user)
+    if not str(model or "").startswith("edge-lab") or not perms or time.time() - _warmed.get(model, 0) < 1200:
+        return False
+    _warmed[model] = time.time()
+    lean = "lean" in str(model)
+
+    def work():  # the answer is not used: only the loading and reading count
+        call(model, PARSE_PROMPT_LEAN if lean else PARSE_PROMPT, parse_user("", perms), num_predict=1, num_ctx=1024 if lean else 3072)
+    threading.Thread(target=work, daemon=True).start()
+    return True
 
 
 def parse_user(said, perms):
@@ -3295,10 +3372,11 @@ def examples(perms):
     """What this person can type → {heading: [sentences]}: only things their role allows, with the shop's own names."""
     with db() as con:
         name = lambda sql: (con.execute(sql + " LIMIT 1").fetchone() or [None])[0]  # noqa: E731
-        item = con.execute("SELECT i.name, i.unit, i.sell_price, i.buy_price FROM items i LEFT JOIN sales s ON s.item_id = i.id GROUP BY i.id "
-                           "ORDER BY COUNT(s.id) DESC, i.id LIMIT 1").fetchone()
-        own = {"Ramesh": name("SELECT p.name FROM parties p JOIN sales s ON s.party_id = p.id GROUP BY p.id ORDER BY COUNT(*) DESC, p.id"),
-               "Kumar": name("SELECT p.name FROM parties p JOIN purchases s ON s.party_id = p.id GROUP BY p.id ORDER BY COUNT(*) DESC, p.id")}
+        most = lambda table, key: f"(SELECT {key} k, COUNT(*) n FROM {table} GROUP BY {key})"  # counted first, named after: 5 times faster  # noqa: E731
+        item = con.execute(f"SELECT i.name, i.unit, i.sell_price, i.buy_price FROM items i LEFT JOIN {most('sales', 'item_id')} s ON s.k = i.id "
+                           "ORDER BY COALESCE(s.n, 0) DESC, i.id LIMIT 1").fetchone()
+        own = {"Ramesh": name(f"SELECT p.name FROM parties p JOIN {most('sales', 'party_id')} s ON s.k = p.id ORDER BY s.n DESC, p.id"),
+               "Kumar": name(f"SELECT p.name FROM parties p JOIN {most('purchases', 'party_id')} s ON s.k = p.id ORDER BY s.n DESC, p.id")}
         if item and item["unit"].lower() in _UNITS.values():
             own.update({"rice": item["name"], "bags": item["unit"]})
             for usual, f in (("1200", "sell_price"), ("1000", "buy_price"), ("1300", "sell_price")):  # and its real prices
@@ -3460,7 +3538,7 @@ def _discounted(said, user, call=None, model=None):
         n = float((m["n1"] or m["n2"]).translate(str.maketrans("૦૧૨૩૪૫૬૭૮૯", "0123456789")))
         rest = re.sub(r"\s+([,.])", r"\1", re.sub(r"\s+", " ", said[:m.start()] + " " + said[m.end():])).strip(" ,")
         for text in dict.fromkeys((rest, _DISC_VERB.sub("", rest))):
-            a, question = _understand(text, user, call, model)
+            a, question = _with_day(text, user, call, model)
             sale = a and not a.get("back") and (a["action"] == "sale" or a["action"] == "bill" and a.get("kind") == "sale")
             if sale:
                 for x in a["lines"] if a["action"] == "bill" else [a]:
@@ -3468,7 +3546,16 @@ def _discounted(said, user, call=None, model=None):
                 return a, None
             if a and a["action"] in ("purchase", "bill"):
                 return None, "For a purchase with a discount, type the rate you really paid, after the discount."
-    return _understand(said, user, call, model)
+    return _with_day(said, user, call, model)
+
+
+def _with_day(said, user, call, model):
+    """An entry that came without a day, although the sentence names one in a way the rules don't know ("yeserday"), gets it here."""
+    a, question = _understand(said, user, call, model)
+    if a and a["action"] in ("sale", "purchase", "payment", "expense") and not a.get("date"):
+        day = _day_meant(said)[0]
+        a = dict(a, date=day) if day else a
+    return a, question
 
 
 def _understand(said, user, call=None, model=None):
@@ -3684,15 +3771,10 @@ def _by_model(said, perms, items, parties, call, model):
             who = d.get("party") or "they"
             return None, f"Did {who} pay you {fmt_plain(d.get('amount') or 0)}, or did you pay {who if d.get('party') else 'them'}?"
     if d.get("action") in ("sale", "purchase", "payment", "expense"):
-        day, rest = _said_date(said.lower())
+        day, rest = _day_meant(said)
         used = {float(d[k]) for k in ("qty", "rate", "amount", "gst") if isinstance(d.get(k), (int, float))}
-        if d.get("date") and not day:  # "4 tarikh ko", "ગઈકાલે": a day the model read. It must be in the sentence too
-            near = {(datetime.date.today() - datetime.timedelta(days=n)).isoformat() for n in (0, 1)}
-            on = float(str(d["date"])[8:10] or 0) if re.fullmatch(r"\d{4}-\d\d-\d\d", str(d["date"])) else None
-            if on and on in {float(n.replace(",", "")) for n in re.findall(_N, rest)} - used:
-                used.add(on)
-            elif d["date"] not in near:
-                return None, "Which day was that? Please add it like: \"... on 12 dec\"."
+        if day is None and d.pop("date", None) not in (None, "", today()):  # the model read a day that we can't find: it is often wrong there
+            return None, "Which day was that? Please add it like: \"... on 12 dec\"."
         if day is False or not _BIG.search(said) and any(float(n.replace(",", "")) not in used for n in re.findall(_N, rest)):
             return None, "That is more than one thing, or a date I can't read. Please enter one thing at a time, like: " \
                          "\"sold 5 bags rice to Ramesh at 1200 on 12 dec\"."

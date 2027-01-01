@@ -5,6 +5,8 @@ import calendar
 import datetime
 import re
 
+import ledger
+
 NONE = "-"  # "from no batch in particular", said on purpose
 SOON = 30  # days before the expiry date when it shows on the home page
 _MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
@@ -67,21 +69,22 @@ def free(con, code, item_id=None):
 
 # ── what is left of each batch ───────────────────────────────────────────────────────────────────────────────
 def left(con, item_id=None):
-    """{item id: [{"batch", "expiry", "left"}, …]}, first to expire first, only what is still there."""
+    """{item id: [{"batch", "expiry", "left"}, …]}, first to expire first, only what is still there. Read it, never change it."""
+    return _left(con, item_id) if item_id else ledger.keep(con, "lots", _left)
+
+
+def _left(con, item_id=None):
     only, args = (" AND item_id = ?", (item_id,)) if item_id else ("", ())
-    sums = {}
-    for sign, table in ((1, "purchases"), (-1, "sales"), (1, "adjustments")):
-        for i, b, x, q in con.execute(f"SELECT item_id, batch, expiry, SUM(qty) FROM {table} WHERE (batch != '' OR expiry != ''){only} GROUP BY 1, 2, 3", args):
-            sums[i, b, x] = sums.get((i, b, x), 0) + sign * (q or 0)
+    every = " UNION ALL ".join(f"SELECT item_id, batch, expiry, {sign}qty q FROM {table} WHERE (batch != '' OR expiry != ''){only}"
+                               for sign, table in (("", "purchases"), ("-", "sales"), ("", "adjustments")))
     out = {}
     stock = {r["id"]: r["stock"] for r in con.execute("SELECT id, stock FROM items" + (" WHERE id = ?" if item_id else ""), args)}
-    for (i, b, x), q in sums.items():
-        if q > 1e-9:
-            out.setdefault(i, []).append({"batch": b, "expiry": x, "left": round(q, 6)})
+    for i, b, x, q in con.execute(f"SELECT item_id, batch, expiry, SUM(q) s FROM ({every}) GROUP BY 1, 2, 3 HAVING s > 1e-9 "
+                                  "ORDER BY 1, CASE expiry WHEN '' THEN '9999' ELSE expiry END, batch", args * 3):
+        out.setdefault(i, []).append({"batch": b, "expiry": x, "left": round(q, 6)})
     for i, rows in out.items():
-        rows.sort(key=lambda r: (r["expiry"] or "9999", r["batch"]))
         over = sum(r["left"] for r in rows) - max(0, stock.get(i, 0))
-        for r in rows:  # sold or counted without a batch: the first to expire went first
+        for r in rows if over > 1e-9 else ():  # sold or counted without a batch: the first to expire went first
             cut = min(max(over, 0), r["left"])
             r["left"], over = round(r["left"] - cut, 6), over - cut
     return {i: rows for i, rows in ((i, [r for r in rows if r["left"] > 1e-9]) for i, rows in out.items()) if rows}
@@ -175,8 +178,9 @@ def listed(con, days=None):
     now = books.today()
     end = (datetime.date.fromisoformat(now) + datetime.timedelta(days=days)).isoformat() if days is not None else None
     items = {r["id"]: r for r in con.execute("SELECT id, name, unit FROM items")}
-    rows = [dict(r, item=items[i]["name"], unit=items[i]["unit"], old=bool(r["expiry"] and r["expiry"] < now)) for i, all_ in left(con).items() for r in all_]
-    return sorted((r for r in rows if end is None or r["expiry"] and r["expiry"] <= end), key=lambda r: (r["expiry"] or "9999", r["item"].lower(), r["batch"]))
+    rows = [dict(r, item=items[i]["name"], unit=items[i]["unit"], old=bool(r["expiry"] and r["expiry"] < now)) for i, all_ in left(con).items() for r in all_
+            if end is None or r["expiry"] and r["expiry"] <= end]
+    return sorted(rows, key=lambda r: (r["expiry"] or "9999", r["item"].lower(), r["batch"]))
 
 
 def report(con):

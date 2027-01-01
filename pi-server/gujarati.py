@@ -866,6 +866,47 @@ def goods_in(text, whole=False):
     return set() if whole and low.strip() else found
 
 
+@functools.lru_cache(20000)
+def _heard(word):
+    """A word of any script as (its letters, how it sounds, only the consonants of that)."""
+    w = norm(word) if SCRIPT.search(word) else word.lower()
+    s = (_sound_gu(w) if SCRIPT.search(w) else _sound_en(w)) or ""
+    return w, s, _bones(s)
+
+
+@functools.lru_cache(20000)
+def _name_heard(name):
+    return tuple(_heard(p) for p in _parts(name)), frozenset(goods_in(name))
+
+
+def nearest(names, said, most):
+    """The names of a big shop that a sentence may be about, the likeliest first: the same letters, the same sound in the other script
+    with any ending (રમેશે, rameshbhai → Ramesh), or the same goods (ખાંડ, khand → Sugar)."""
+    words, goods = {_heard(w) for w in re.findall(r"[^\s,.;:!?()@/]+", said.translate(_DIGITS)) if not re.match(r"\d", w)}, goods_in(said)
+
+    def like(part):
+        p, sound, bones = part
+        best = 0
+        for w, s, b in words:
+            if w == p:
+                return 4
+            if len(p) > 2 and w.startswith(p):
+                best = max(best, 3.5)
+            elif len(bones) > 1 and b.startswith(bones):
+                best = max(best, 2 + len(bones) / 10 + (s[:2] == sound[:2]) / 2)
+            elif sound and len(bones) < 2 and len(sound) > 1 and s.startswith(sound):
+                best = max(best, 2)
+            elif len(p) > 3 and len(w) > 3 and (p[:4] == w[:4] or len(b) > 1 and bones.startswith(b)):
+                best = max(best, 1)
+        return best
+
+    def score(name):
+        parts, kinds = _name_heard(name)
+        fit = [like(p) for p in parts] or [0]
+        return max(fit) + sum(fit) / len(fit) + (4 if kinds & goods else 0)
+    return sorted(names, key=lambda n: -score(n))[:most]
+
+
 def about_books(text, items, parties):
     """In the main chat: does an unread sentence still look like an entry (so ask, and do not let the assistant chat about it)?"""
     if not re.search(r"\d", text.translate(_DIGITS)):

@@ -1,5 +1,5 @@
 """The server version: books only (AI=0), behind a proxy, owner account, backups. Offline, no Docker."""
-import json, os, shutil, subprocess, sys, tarfile, tempfile, threading, time, unittest, urllib.error, urllib.request
+import gzip, json, os, shutil, subprocess, sys, tarfile, tempfile, threading, time, unittest, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PI = os.path.join(ROOT, "pi-server")
@@ -47,6 +47,20 @@ class BackupTest(Data):
         self.assertEqual(len(accounts.chats(self.owner)), 1)
         backup.restore(os.path.basename(was))  # and back again: nothing was lost
         self.assertEqual(self.sales(), [5, 7])
+
+    def test_the_home_list_is_the_start_of_the_full_list(self):
+        self.shop()
+        for i in range(30):
+            books.do({"action": ("sale", "purchase")[i % 2], "party": "Sita", "item": "Rice", "qty": i + 1, "rate": 100, "date": "2026-11-%02d" % (i * 7 % 28 + 1)}, self.owner)
+            books.do({"action": "expense", "category": "tea", "amount": 10 + i, "date": "2026-11-%02d" % (i * 5 % 28 + 1)}, self.owner)
+        every = lambda **k: [(e["table"], e["id"]) for n in range(1, 6) for e in books.view("entries", self.owner, dict(k, page=n))["entries"]]  # noqa: E731
+        rows = every()
+        self.assertEqual((len(rows) >= 61, len(set(rows))), (True, 61))
+        self.assertEqual([(e["table"], e["id"]) for e in books.view("home", self.owner)["entries"]], rows[:8])
+        with books.db() as con:
+            days = [con.execute(f"SELECT date, created, id FROM {t} WHERE id = ?", (i,)).fetchone() for t, i in rows[:61]]
+            self.assertEqual(books.money_now(con), books.money_now(con, "9999"))
+        self.assertEqual([tuple(d) for d in days], sorted((tuple(d) for d in days), reverse=True))
 
     def test_reports_follow_a_restore(self):
         self.shop()
@@ -196,6 +210,24 @@ class BooksOnlyTest(Data):
             me = h["Set-Cookie"].split(";")[0]
             self.assertEqual(call("/", cookie=me)[1]["Location"], "/books")
             self.assertFalse(json.loads(call("/api/books/state", {}, me)[2])["ai"])
+            # text travels packed, and the browser does not fetch the same page twice
+            def raw(path, **h):
+                h = dict({"X-Forwarded-Host": "shop.example.com", "X-Forwarded-Proto": "https", "X-Forwarded-For": "9.9.9.9", "Cookie": me}, **{k.replace("_", "-"): v for k, v in h.items()})
+                try:
+                    with web.open(urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers=h), timeout=10) as r:
+                        return r.status, r.headers, r.read()
+                except urllib.error.HTTPError as e:
+                    return e.code, e.headers, e.read()
+            for path in ("/books", "/words.js", "/ui.css"):
+                code, h, packed = raw(path, Accept_Encoding="gzip, br")
+                plain = raw(path)[2]
+                self.assertEqual((h["Content-Encoding"], gzip.decompress(packed), int(h["Content-Length"])), ("gzip", plain, len(packed)), path)
+                self.assertLess(len(packed), len(plain) * .6)
+                self.assertIsNone(raw(path, Accept_Encoding="gzip;q=0")[1]["Content-Encoding"])
+                self.assertEqual([raw(path, If_None_Match=h["ETag"])[i] for i in (0, 2)], [304, b""])
+                self.assertEqual(raw(path, If_None_Match='W/"old"')[0], 200)
+            self.assertIn("max-age", raw("/fonts/InterVariable.woff2")[1]["Cache-Control"])
+            self.assertEqual(json.loads(call("/api/books/view", {"view": "typing"}, me)[2]), {"warming": False})  # no AI here
             for path in ("/api/chat", "/ask", "/api/today", "/api/send", "/api/settings"):
                 self.assertEqual(call(path, {}, me)[0], 404, path)
             self.assertIn("card", json.loads(call("/api/books/say", {"text": "sold 5 bags rice to Sita at 1200"}, me)[2]))

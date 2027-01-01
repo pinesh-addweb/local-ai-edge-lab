@@ -81,6 +81,24 @@ def _version(con):
         for t in ("audit", "sales", "purchases", "payments", "expenses", "transfers", "adjustments", "items", "parties", "own_accounts"))
 
 
+_known, _known_lock = {}, threading.Lock()
+
+
+def keep(con, name, work):
+    """work(con), kept until the books change. For lists that several screens need. Read the result, never change it."""
+    if con.in_transaction or not con.execute("PRAGMA database_list").fetchone()[2]:
+        return work(con)
+    with _known_lock:
+        con.execute("BEGIN")
+        try:
+            at = _version(con)
+            if _known.get(name, (None,))[0] != at:
+                _known[name] = at, work(con)
+            return _known[name][1]
+        finally:
+            con.rollback()
+
+
 def _all(con):
     """(every posting, what is in stock) of the whole books. Worked out once, then kept until something changes."""
     if con.in_transaction or not con.execute("PRAGMA database_list").fetchone()[2]:
@@ -103,9 +121,49 @@ def postings(con, to="9999"):
     return lines if to == "9999" else [p for p in lines if p[0] <= to]
 
 
+_worth = {"file": None, "at": None, "was": {}, "have": {}}  # what each item was worth, and the entries that was worked out from
+
+
+def _by_item(con):
+    """Item id → everything its worth depends on, as text. The same text means the same worth."""
+    out = {r[0]: [repr(r[1])] for r in con.execute("SELECT id, buy_price FROM items")}
+    for sql in ("SELECT item_id, GROUP_CONCAT(id || ' ' || date || ' ' || qty || ' ' || COALESCE(rate, '') || ' ' || COALESCE(kind, ''), ';') FROM adjustments GROUP BY item_id",
+                f"SELECT item_id, GROUP_CONCAT(id || ' ' || date || ' ' || qty || ' ' || COALESCE(rate, ''), ';') FROM purchases t WHERE {LIVE} GROUP BY item_id",
+                f"SELECT item_id, GROUP_CONCAT(id || ' ' || date || ' ' || qty, ';') FROM sales t WHERE {LIVE} GROUP BY item_id"):
+        for k, text in out.items():
+            text.append("")
+        for item, text in con.execute(sql):
+            out.setdefault(item, [""])
+            out[item][-1] = text
+    return {k: "|".join(v) for k, v in out.items()}
+
+
 def in_stock(con):
-    """Item id → [quantity, worth] now."""
-    return _all(con)[1]
+    """Item id → [quantity, worth] now. After a sale only the items in it are worked out again, not the whole shop."""
+    path = con.execute("PRAGMA database_list").fetchone()[2]
+    if con.in_transaction or not path:
+        return stock_moves(con)[1]
+    with _one:
+        con.execute("BEGIN")  # the version and the entries are read from the same moment
+        try:
+            at = _version(con)
+            if _kept.get("at") == at:
+                return _kept["lines"][1]
+            if _worth["at"] == at:
+                return _worth["have"]
+            file, now = (path, os.stat(path).st_ino), _by_item(con)
+            was, have = (_worth["was"], dict(_worth["have"])) if _worth["file"] == file else ({}, {})
+            changed = [i for i in now.keys() | was.keys() if now.get(i) != was.get(i)]
+            if len(changed) > 50:
+                have = stock_moves(con)[1]
+            else:
+                for i in changed:
+                    have.pop(i, None)
+                    have.update(stock_moves(con, item=i)[1])
+            _worth.update(file=file, at=at, was=now, have=have)
+            return have
+        finally:
+            con.rollback()
 
 
 def _work_out(con, to="9999"):

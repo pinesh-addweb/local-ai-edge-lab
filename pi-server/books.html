@@ -316,6 +316,7 @@ async function ask(action, back) {  // an action that needs only a confirmation
   try { const j = await post('say', {action}); if (j.question) show('Not possible', '<p>' + esc(j.question) + '</p>', [[back ? 'Back' : 'Close', back || (() => panel.close()), true]]); else confirmCard(j, back); }
   catch (x) { toast(offline(x)); }
 }
+$('say').addEventListener('focus', () => { if (S.ai) post('view', {view: 'typing'}).catch(() => {}); });  // the model gets ready while you type
 $('sayf').onsubmit = e => { e.preventDefault(); const text = $('say').value.trim(), it = can('sale.add') && byCode(text); if (it) { $('say').value = ''; return trade('sale', null, {item: it.name, qty: 1, rate: it.sell_price || ''}); } if (text) read(text); };
 async function read(text, before, question) {  // before + question: text is the answer to what the books asked
   const my = show('Reading…', '<p class="said">“' + esc(text) + '”</p><p>Unusual sentences can take up to a minute.</p>', [['Cancel', () => panel.close()]]);
@@ -670,11 +671,12 @@ async function godownsPanel() {
   $('pbody').querySelectorAll('[data-gd]').forEach(b => b.onclick = () => FORMS.renamegodown(all[b.dataset.gd].name));
 }
 // ── batches: what expires first, and taking it out ──
-async function expiryPanel() {
-  let d; try { d = await post('view', {view: 'expiry'}); } catch (x) { return toast(offline(x)); }
+async function expiryPanel(page = 1) {
+  let d; try { d = await post('view', {view: 'expiry', page}); } catch (x) { return toast(offline(x)); }
   const all = d.lots || [], edit = can('items.edit'), soon = new Date(); soon.setDate(soon.getDate() + 30);
   show('Expiry dates', all.length ? '<ul class="rows">' + all.map((r, i) => `<li><div class="t"><b>${esc(r.item)}</b><span>${[r.batch && 'Batch ' + esc(r.batch), esc(qty(r.left) + ' ' + r.unit)].filter(Boolean).join(' · ')}</span></div>` +
-    `<span class="num ${r.old ? 'out' : ''} ${r.expiry && r.expiry <= iso(soon) ? 'tag' : 'dim'}">${r.expiry ? (r.old ? 'Expired ' : '') + esc(dayS(r.expiry)) : ''}</span>${edit ? `<button class="link" data-throw="${i}" aria-label="Take out ${esc(r.item)}">Take out</button>` : ''}</li>`).join('') + '</ul>' : empty('Nothing here yet', 'Give a batch or an expiry date with a purchase.'));
+    `<span class="num ${r.old ? 'out' : ''} ${r.expiry && r.expiry <= iso(soon) ? 'tag' : 'dim'}">${r.expiry ? (r.old ? 'Expired ' : '') + esc(dayS(r.expiry)) : ''}</span>${edit ? `<button class="link" data-throw="${i}" aria-label="Take out ${esc(r.item)}">Take out</button>` : ''}</li>`).join('') + '</ul>' + pager(d.pager) : empty('Nothing here yet', 'Give a batch or an expiry date with a purchase.'));
+  $('pbody').querySelectorAll('[data-page]').forEach(b => b.onclick = () => expiryPanel(+b.dataset.page));
   $('pbody').querySelectorAll('[data-throw]').forEach(b => b.onclick = () => { const r = all[b.dataset.throw];
     form('Take out of the stock', `<p class="said">${esc([r.item, r.batch && 'batch ' + r.batch, expiryS(r.expiry)].filter(Boolean).join(', '))}</p>` + field('Quantity', 'qty', {num: 1, req: 1, val: r.left}) + placeField('Goods from', 'place'), f => ({action: 'throw_out', item: r.item, batch: r.batch, expiry: r.expiry, ...f})); });
 }

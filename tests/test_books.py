@@ -288,6 +288,79 @@ class BooksTest(unittest.TestCase):
 
 
 
+class BigShopTest(unittest.TestCase):
+    def test_the_model_sees_the_names_that_were_meant(self):
+        items = ["Sugar", "Tea", "Wheat Flour", "Rice", "મીઠું"] + ["Article %d" % i for i in range(300)]
+        people = ["Ramesh", "Gupta Store", "Ali", "દિનેશ"] + ["Buyer %d" % i for i in range(300)]
+        for said, item, who in (("રમેશે 5 કિલો ખાંડ લીધી", "Sugar", "Ramesh"), ("rameshbhai ne 5 kilo khand aapi", "Sugar", "Ramesh"), ("ગુપ્તા સ્ટોરને 3 બોરી ચોખા આપ્યા", "Rice", "Gupta Store"),
+                                ("dinesh ko 2 kilo namak diya", "મીઠું", "દિનેશ"), ("sold 2 tea to Ali", "Tea", "Ali"), ("અલીને 4 ઘઉંનો લોટ આપ્યો", "Wheat Flour", "Ali")):
+            i, p = books._for_model(items, said), books._for_model(people, said)
+            self.assertIn(item, i, said)
+            self.assertIn(who, p, said)
+            self.assertLessEqual(max(len(i), len(p)), 10)  # as many as in the training, not more
+        self.assertEqual(books._for_model(["B", "A"], "anything"), ["B", "A"])  # a small shop: all of them
+
+
+class DayTest(unittest.TestCase):
+    """The day of an entry is worked out by code, in every language. The model wrote 15 January for 15 March."""
+    def setUp(self):
+        real = self.real = datetime.date
+
+        class Day(datetime.date):
+            now = real(2027, 1, 1)
+
+            @classmethod
+            def today(cls):
+                return cls.now
+        self.day = Day
+        p = mock.patch.object(books, "datetime", mock.Mock(wraps=datetime, date=Day))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_days(self):
+        for said, day in (("15 માર્ચએ નિલેશભાઈને 23,000 પહોંચાડ્યા", "2026-03-15"), ("ગઈ કાલે અલ્પેશે 36512 આપી દીધા", "2026-12-31"), ("૧૧ જુલાઈએ 320 કાર્ટન", "2026-07-11"),
+                          ("5 ogastae anitane 7000 pahonchadya", "2026-08-05"), ("gaikale sureshe 4500 aapya", "2026-12-31"), ("3 tarikhe jay agency ne 58 kigra dungli", "2026-12-03"),
+                          ("31 tarikh ko 500 diye", "2026-12-31"), ("1 tarikhe 500 aapya", "2027-01-01"), ("ramesh ko 500 diye kal shaam ko", "2026-12-31"), ("6 mee 297 boks sabu", "2026-05-06"),
+                          ("પરમ દિવસે 500 આપ્યા", "2026-12-30"), ("parso 500 diye", "2026-12-30"), ("sold 5 bags on 12 dec", "2026-12-12"), ("2 sep 2025 ko 500 diye", "2025-09-02")):
+            self.assertEqual(books._day_meant(said)[0], day, said)
+        for said in ("sold 5 marble tiles to Ramesh at 120", "5 sepoy caps", "5 marchu pavdar 40", "5 kilo marchi", "10 aprons", "5 desi ghee", "6 dish", "4 jav", "10 junior pen", "me 5 mangoes kharidya", "ramesh ne 10 no cheque aapyo", "10 decorative lamps at 50", "2 augers", "8 mari biscuit 40", "kalpesh ne 500 aapya", "12 novels at 30"):
+            self.assertIsNone(books._day_meant(said)[0], said)
+        self.assertIs(books._day_meant("30 feb ko 500 diye")[0], False)
+
+    def test_many_sentences(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "model", "data"))
+        import random, talk
+        right = missed = 0
+        for said, want, _, _, now, _ in talk.generate(random.Random(61), 1500, True):
+            if want.get("action") in ("sale", "purchase", "payment", "expense"):
+                self.day.now = self.real.fromisoformat(now)
+                day = books._day_meant(said)[0] or now
+                if day != (want.get("date") or now):
+                    self.assertEqual(day, now, said)  # not found is allowed (the app asks), another day is not
+                    missed += 1
+                else:
+                    right += 1
+        self.assertGreater(right, 50 * missed)
+
+
+class WarmUpTest(unittest.TestCase):
+    def test_the_model_gets_ready_once(self):
+        calls, done = [], books.threading.Event()
+        def call(*a, **k):
+            calls.append(a)
+            done.set()
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, ACCOUNTS_DIR=tmp), mock.patch.dict(books._warmed, clear=True):
+            who = {"name": "o", "admin": True}
+            self.assertFalse(books.warm_up(who, call, "qwen3:1.7b"))  # only our own model reads sentences
+            self.assertFalse(books.warm_up({"name": "nobody"}, call, "edge-lab-0.6b-lean"))
+            self.assertTrue(books.warm_up(who, call, "edge-lab-0.6b-lean"))
+            self.assertTrue(done.wait(5))
+            self.assertFalse(books.warm_up(who, call, "edge-lab-0.6b-lean"))  # the cursor comes and goes: once is enough
+            real = books.parse_user("sold 1 rice", {"admin"})
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(books.parse_user("sold 1 rice", books.perms_of(who)).startswith(calls[0][2].rstrip()), real)  # the same beginning: already read
+
+
 class WhoPaidTest(unittest.TestCase):
     def test_a_name_and_money_alone_say_nothing(self):
         for said in ("sita 400 rokda", "Ramesh 500 payment done", "sita: Rs 1,200/- gpay", "sita 400 રોકડા"):

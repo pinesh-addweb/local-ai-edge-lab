@@ -12,7 +12,7 @@ Limited-hardware protections:
   - one generation at a time (a second request waits instead of doubling RAM/CPU)
 """
 import traceback
-import base64, binascii, json, urllib.parse, os, re, sys, threading, time, urllib.error, urllib.request
+import base64, binascii, gzip, json, urllib.parse, os, re, sys, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -245,12 +245,35 @@ class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     timeout = 120  # a client that stops sending its request is dropped (socket timeout)
 
-    def _send(self, code, payload, ctype="application/json"):
+    def _send(self, code, payload, ctype="application/json", cache=None, tag=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if cache:
+            self.send_header("Cache-Control", cache)
+        if tag:
+            self.send_header("ETag", tag)
+        if len(payload) > 1400 and not ctype.startswith("font/"):  # text gets 4 to 10 times smaller: it counts on a phone
+            self.send_header("Vary", "Accept-Encoding")
+            if re.search(r"\bgzip\b(?!\s*;\s*q=0(?:\.0*)?\s*(?:,|$))", self.headers.get("Accept-Encoding") or ""):
+                payload = gzip.compress(payload, 4)
+                self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+
+    def _file(self, path, ctype, cache="no-cache"):
+        """A file of the page itself. The browser keeps it, asks each time whether it changed, and mostly gets a short "no"."""
+        s = os.stat(path)
+        tag = f'W/"{s.st_mtime_ns:x}-{s.st_size:x}"'
+        if tag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", tag)
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            return
+        with open(path, "rb") as f:
+            data = f.read()
+        self._send(200, data, ctype, cache, tag)
 
     def _err(self, code, msg):
         return self._send(code, (json.dumps({"error": msg}) + "\n").encode())
@@ -405,27 +428,22 @@ class H(BaseHTTPRequestHandler):
         if m:
             return self.books_invoice(int(m[2]), m[1])
         if self.path.split("?")[0] == "/books":
-            with open(BOOKS_HTML, "rb") as f:
-                return self._send(200, f.read(), "text/html; charset=utf-8")
+            return self._file(BOOKS_HTML, "text/html; charset=utf-8")
         if not AI and self._no_ai():
             return
         if self.path in ("/", "/index.html"):
-            with open(CHAT_HTML, "rb") as f:
-                return self._send(200, f.read(), "text/html; charset=utf-8")
+            return self._file(CHAT_HTML, "text/html; charset=utf-8")
         if self.path == "/favicon.ico":
             return self._send(204, b"")
         if self.path == "/words.js":  # the Books page in Gujarati and Hindi
-            with open(os.path.join(os.path.dirname(BOOKS_HTML), "words.js"), "rb") as f:
-                return self._send(200, f.read(), "text/javascript; charset=utf-8")
+            return self._file(os.path.join(os.path.dirname(BOOKS_HTML), "words.js"), "text/javascript; charset=utf-8")
         if self.path == "/ui.css":  # the look shared by all pages
-            with open(os.path.join(os.path.dirname(CHAT_HTML), "ui.css"), "rb") as f:
-                return self._send(200, f.read(), "text/css; charset=utf-8")
+            return self._file(os.path.join(os.path.dirname(CHAT_HTML), "ui.css"), "text/css; charset=utf-8")
         m = re.fullmatch(r"/fonts/([\w.-]+\.woff2)", self.path)
         if m:  # optional local font (e.g. Inter): the page stays offline-capable
             f = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", m[1])
             if os.path.isfile(f):
-                with open(f, "rb") as fh:
-                    return self._send(200, fh.read(), "font/woff2")
+                return self._file(f, "font/woff2", "public, max-age=2592000")  # a month: fonts do not change
             return self.send_error(404)
         if self.path == "/api/tags":
             try:
@@ -579,6 +597,8 @@ class H(BaseHTTPRequestHandler):
                 out = books_io.load(str(b.get("table")), str(b.get("name") or "file"), data, self.user, save=b.get("save") is True)
                 books.get_ready()
                 return self._send(200, json.dumps(out, ensure_ascii=False).encode())
+            if self.path == "/api/books/view" and b.get("view") == "typing":  # the cursor is in the sentence box
+                return self._send(200, json.dumps({"warming": books.warm_up(self.user, llm.json_call, BOOKS_MODEL or MODEL) if AI else False}).encode())
             if self.path == "/api/books/view":
                 return self._send(200, json.dumps(books.view(str(b.get("view")), self.user, b), ensure_ascii=False).encode())
             if self.path == "/api/books/say":
