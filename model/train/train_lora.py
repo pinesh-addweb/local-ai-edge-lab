@@ -56,6 +56,17 @@ def has_bf16():
     return torch.cuda.is_available() and torch.cuda.get_device_capability()[0] >= 8
 
 
+def half_fits(base):
+    """Granite multiplies its numbers up inside: in half precision (T4) they overflow, every gradient is nan and nothing is learned."""
+    return "granite" not in base.lower()
+
+
+def learns(logs):
+    """False when a log line of the trainer shows that nothing is being learned: a loss of exactly 0, or not a number."""
+    loss = logs.get("loss")
+    return loss is None or 0 < float(loss) < float("inf")
+
+
 def load_model(a):
     """(model with LoRA attached, tokenizer, engine name)"""
     cfg = a.cfg
@@ -73,7 +84,7 @@ def load_model(a):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
-    dtype = torch.bfloat16 if has_bf16() else torch.float16 if torch.cuda.is_available() else torch.float32
+    dtype = torch.bfloat16 if has_bf16() else torch.float16 if torch.cuda.is_available() and half_fits(a.base) else torch.float32
     kw = {"torch_dtype": dtype, "device_map": "auto"}
     if cfg["load_in_4bit"]:
         from transformers import BitsAndBytesConfig
@@ -193,7 +204,13 @@ def main():
     if not torch.cuda.is_available() and not os.environ.get("EDGE_LAB_CPU_TEST"):  # on a CPU one step takes many minutes
         sys.exit("No GPU here. In Colab: Runtime > Change runtime type > T4 GPU > Save, then run all cells again.")
     model, tok, engine = load_model(a)
-    from transformers import Trainer
+    from transformers import Trainer, TrainerCallback
+
+    class StopWhenNothingIsLearned(TrainerCallback):
+        def on_log(self, args, state, control, logs=None, **kw):
+            if not learns(logs or {}):
+                sys.exit("Stopped at step %d: loss %s, gradient %s. Nothing is being learned (see half_fits in train_lora.py)."
+                         % (state.global_step, logs.get("loss"), logs.get("grad_norm")))
     if tok.pad_token_id is None:
         tok.pad_token = tok.eos_token
     check_template(tok, train_rows[0])
@@ -204,8 +221,8 @@ def main():
     if dropped:
         print("dropped %d training examples longer than max_seq_len=%d" % (dropped, max_len))
 
-    trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16(), gpu()), train_dataset=train,
-                      eval_dataset=val or None, data_collator=collate(tok.pad_token_id))
+    trainer = Trainer(model=model, args=training_args(a, out, len(val), has_bf16(), gpu() and half_fits(a.base)), train_dataset=train,
+                      eval_dataset=val or None, data_collator=collate(tok.pad_token_id), callbacks=[StopWhenNothingIsLearned()])
     t0 = time.time()
     resume = last_checkpoint(trainer.args.output_dir)
     if resume:

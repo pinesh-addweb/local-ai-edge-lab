@@ -295,6 +295,17 @@ class OtherBaseTest(unittest.TestCase):
             train_lora.turn_end(mock.Mock(apply_chat_template=lambda *a, **k: "x"))
 
 
+class NothingLearnedTest(unittest.TestCase):
+    def test_a_run_that_learns_nothing_is_seen(self):
+        """2027-01-01: Granite in half precision logged loss 0 and gradient nan, and went on to the end."""
+        sys.path.insert(0, os.path.join(ROOT, "model", "train"))
+        import train_lora
+        for logs, good in (({"loss": "0", "grad_norm": "nan"}, False), ({"loss": 0.0}, False), ({"loss": float("nan")}, False), ({"loss": "1.84"}, True), ({"eval_loss": 2.7}, True)):
+            self.assertEqual(train_lora.learns(logs), good, logs)
+        self.assertFalse(train_lora.half_fits("ibm-granite/granite-4.0-350m"))
+        self.assertTrue(train_lora.half_fits("Qwen/Qwen3-0.6B"))
+
+
 class ResumeTest(unittest.TestCase):
     def test_last_complete_checkpoint(self):
         sys.path.insert(0, os.path.join(ROOT, "model", "train"))
