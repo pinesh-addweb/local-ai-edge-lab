@@ -306,6 +306,23 @@ class NothingLearnedTest(unittest.TestCase):
         self.assertTrue(train_lora.half_fits("Qwen/Qwen3-0.6B"))
 
 
+class LayerTypesTest(unittest.TestCase):
+    def test_layers_keep_the_names_of_the_base(self):
+        """2027-01-01: the Granite GGUF did not load, "ssm_in.weight not found"."""
+        sys.path.insert(0, os.path.join(ROOT, "model", "export"))
+        import merge_lora
+        with tempfile.TemporaryDirectory() as tmp:
+            base, saved = os.path.join(tmp, "base.json"), os.path.join(tmp, "config.json")
+            for kinds, want in ((["attention"] * 2, ["attention"] * 2), (None, ["full_attention"] * 2)):
+                with open(base, "w") as f:
+                    json.dump({"layer_types": kinds} if kinds else {}, f)
+                with open(saved, "w") as f:
+                    json.dump({"layer_types": ["full_attention"] * 2, "vocab_size": 9}, f)
+                merge_lora.keep_layer_types(tmp, base)
+                with open(saved) as f:
+                    self.assertEqual(json.load(f), {"layer_types": want, "vocab_size": 9})
+
+
 class ResumeTest(unittest.TestCase):
     def test_last_complete_checkpoint(self):
         sys.path.insert(0, os.path.join(ROOT, "model", "train"))

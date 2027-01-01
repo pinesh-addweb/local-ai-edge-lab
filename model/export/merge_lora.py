@@ -10,6 +10,20 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import common  # noqa: E402
 
 
+def keep_layer_types(merged, base_config):
+    """Name the layers as the base does. transformers 5 renames Granite's "attention" to "full_attention" when saving; llama.cpp
+    then takes every layer for another kind, and the GGUF is written but does not load."""
+    path = os.path.join(merged, "config.json")
+    with open(base_config, encoding="utf8") as f:
+        kinds = json.load(f).get("layer_types")
+    with open(path, encoding="utf8") as f:
+        config = json.load(f)
+    if kinds and config.get("layer_types") != kinds:
+        config["layer_types"] = kinds
+        with open(path, "w", encoding="utf8") as f:
+            json.dump(config, f, indent=2)
+
+
 def main():
     cfg = common.read_config()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -34,9 +48,10 @@ def main():
     merged = os.path.join(out, "merged")
     model.save_pretrained(merged)
     AutoTokenizer.from_pretrained(lora).save_pretrained(merged)
+    from huggingface_hub import hf_hub_download
+    keep_layer_types(merged, os.path.join(base, "config.json") if os.path.isdir(base) else hf_hub_download(base, "config.json"))
     try:  # Apache-2.0: recipients get a copy of the base model's license
         import shutil
-        from huggingface_hub import hf_hub_download
         shutil.copy(hf_hub_download(base, "LICENSE"), os.path.join(out, "LICENSE"))
     except Exception as e:
         print("could not copy the base LICENSE (%s): add it by hand before publishing" % e)
